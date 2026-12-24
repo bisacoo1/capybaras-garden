@@ -10,7 +10,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useAnimatedValue,
   useWindowDimensions,
   type StyleProp,
   type ViewStyle,
@@ -90,8 +89,8 @@ type CappyMotion = 'idle' | 'eat' | 'bath' | 'sleep' | 'happy';
 export default function HouseScreen({ onExit }: { onExit: () => void }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const opacity = useAnimatedValue(0);
-  const nightTintOpacity = useAnimatedValue(0);
+  const [opacity] = useState(() => new Animated.Value(0));
+  const [nightTintOpacity] = useState(() => new Animated.Value(0));
   const isExiting = useRef(false);
   const [sleeping, setSleeping] = useState(false);
   const [bathing, setBathing] = useState(false);
@@ -109,8 +108,8 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
   const [decorationMessage, setDecorationMessage] = useState('');
   const [flyingWardrobeItem, setFlyingWardrobeItem] = useState<string | null>(null);
   const [flightToCappy, setFlightToCappy] = useState(true);
-  const wardrobePanelProgress = useAnimatedValue(0);
-  const wardrobeFlightProgress = useAnimatedValue(0);
+  const [wardrobePanelProgress] = useState(() => new Animated.Value(0));
+  const [wardrobeFlightProgress] = useState(() => new Animated.Value(0));
   const wardrobeFlightGeneration = useRef(0);
   const motionTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bowlTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1160,7 +1159,7 @@ function WardrobeItemCard({
   equipped: boolean;
   onPress: (item: WardrobeItem) => void;
 }) {
-  const entrance = useAnimatedValue(0);
+  const [entrance] = useState(() => new Animated.Value(0));
   const label = wardrobeLabel(item.id);
   useEffect(() => {
     const animation = Animated.spring(entrance, {

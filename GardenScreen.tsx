@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Animated,
   Alert,
@@ -123,6 +123,43 @@ type CropGrowthIndicator = {
   progress: number;
   needsWater: boolean;
 };
+
+function PanelOverlay({
+  visible,
+  onRequestClose,
+  children,
+}: {
+  visible: boolean;
+  onRequestClose: () => void;
+  children: ReactNode;
+}) {
+  if (Platform.OS !== 'web') {
+    return (
+      <Modal
+        transparent
+        visible={visible}
+        animationType="fade"
+        onRequestClose={onRequestClose}
+      >
+        {children}
+      </Modal>
+    );
+  }
+
+  return (
+    <View
+      pointerEvents={visible ? 'auto' : 'none'}
+      style={[
+        StyleSheet.absoluteFill,
+        styles.panelOverlay,
+        !visible && styles.hiddenPanelOverlay,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
 const ANIMAL_IDS: AnimalId[] = ['bunny', 'duck'];
 const DAILY_TASK_IDS: DailyTaskId[] = ['water', 'harvest', 'care'];
 const ANIMAL_ART: Record<AnimalId, number> = {
@@ -2549,12 +2586,7 @@ export default function GardenScreen({
         </View>
       )}
 
-      <Modal
-        transparent
-        visible={panel !== null}
-        animationType="fade"
-        onRequestClose={() => changePanel(null)}
-      >
+      <PanelOverlay visible={panel !== null} onRequestClose={() => changePanel(null)}>
         <View style={styles.scrim}>
           <View style={[styles.panel, panel === 'market' && styles.marketPanel, { width: panelWidth }]}>
             {panel === 'market' && (
@@ -3441,7 +3473,7 @@ export default function GardenScreen({
             </ScrollView>
           </View>
         </View>
-      </Modal>
+      </PanelOverlay>
       {insideHouse && <HouseScreen onExit={() => setInsideHouse(false)} />}
       {visitedFriend && signedInUserId && (
         <FriendGardenVisitModal
@@ -3933,6 +3965,8 @@ function XpProgressBar({
 
 const styles = StyleSheet.create({
   game: { flex: 1, backgroundColor: '#73ad57', overflow: 'hidden' },
+  panelOverlay: { zIndex: 9999 },
+  hiddenPanelOverlay: { display: 'none' },
   goldenCarrotPopupBackdrop: {
     flex: 1,
     alignItems: 'center',
