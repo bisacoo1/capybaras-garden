@@ -1,0 +1,874 @@
+export type CropType = 'carrot' | 'daisy' | 'strawberry' | 'sunflower';
+export type Direction = 'up' | 'down' | 'left' | 'right';
+export type AnimalId = 'bunny' | 'duck';
+export type PlayerPosition = { col: number; row: number };
+export type MovementVector = { x: number; y: number };
+export type AnimalRequestState = Record<
+  AnimalId,
+  { quantity: number | null; nextRequestAt: number | null }
+>;
+export type PetCareState = {
+  hunger: number;
+  cleanliness: number;
+  energy: number;
+  mood: number;
+  updatedAt: number;
+};
+export type PetCareStat = Exclude<keyof PetCareState, 'updatedAt'>;
+export type FertilizerType = 'basic' | 'super';
+export type DailyTaskId = 'water' | 'harvest' | 'care';
+export type DailyProgressState = {
+  date: string;
+  giftClaimed: boolean;
+  taskProgress: Record<DailyTaskId, number>;
+};
+export type AnimalDeliveryResult =
+  | {
+      status: 'delivered';
+      requests: AnimalRequestState;
+      harvests: Record<CropType, number>;
+      crop: CropType;
+      quantity: number;
+      coins: number;
+      xp: number;
+    }
+  | { status: 'waiting' | 'insufficient' };
+
+export type GardenPlot = {
+  crop: CropType | null;
+  stage: 0 | 1 | 2;
+  wateredUntil: number | null;
+  fertilizer?: FertilizerType | null;
+  growthDuration?: number | null;
+  isGolden?: boolean;
+};
+export type GardenCell = { col: number; row: number };
+export type GardenFencePlacement = GardenCell & { orientation: 'horizontal' | 'vertical' };
+export type GardenBuildPlacementResult = 'placed' | 'not-owned' | 'blocked';
+
+export const TILE_SIZE = 24;
+export const PLAYER_SPEED_TILES_PER_SECOND = 4;
+export const GUARD_DOG_FEED_PRICE = 100;
+export const GUARD_DOG_POSITION = { x: 54, y: 154, width: 42, height: 42 } as const;
+const PLAYER_RADIUS = 0.62;
+export const PLAYER_CENTER_OFFSET_TILES = 0.75;
+export const PLOT_CELLS = [
+  { col: 5, row: 4 },
+  { col: 6, row: 4 },
+  { col: 7, row: 4 },
+  { col: 8, row: 4 },
+  { col: 5, row: 5 },
+  { col: 6, row: 5 },
+  { col: 7, row: 5 },
+  { col: 8, row: 5 },
+] as const;
+export const GARDEN_PATH_CELLS = [
+  ...Array.from({ length: 6 }, (_, index) => ({ col: 7 + index, row: 3 })),
+  ...Array.from({ length: 5 }, (_, index) => ({ col: 10, row: 3 + index })),
+  ...Array.from({ length: 6 }, (_, index) => ({ col: 5 + index, row: 6 })),
+];
+export const GARDEN_SCENERY_CELLS: readonly GardenCell[] = [
+  ...Array.from({ length: 4 }, (_, row) =>
+    [0, 1, 2].map((col) => ({ col, row })),
+  ).flat(),
+  ...Array.from({ length: 3 }, (_, index) =>
+    [13, 14, 15].map((col) => ({ col, row: index + 1 })),
+  ).flat(),
+  { col: 11, row: 2 },
+  { col: 12, row: 2 },
+  { col: 13, row: 2 },
+  { col: 4, row: 3 },
+  { col: 9, row: 7 },
+  { col: 4, row: 6 },
+  { col: 9, row: 8 },
+  { col: 12, row: 6 },
+  { col: 13, row: 6 },
+  { col: 12, row: 7 },
+  { col: 13, row: 7 },
+];
+export const MARKET_STALL_CELLS: readonly GardenCell[] = Array.from(
+  { length: 2 },
+  (_, row) => Array.from({ length: 3 }, (_, col) => ({ col: col + 12, row: row + 5 })),
+).flat();
+export const MARKET_STALL_POSITION = {
+  x: 12 * TILE_SIZE,
+  y: 4.5 * TILE_SIZE,
+  width: 3 * TILE_SIZE,
+  height: 2.625 * TILE_SIZE,
+} as const;
+export const SEED_STALL_POSITION = {
+  x: 4 * TILE_SIZE,
+  y: 7 * TILE_SIZE,
+  width: (16 / 7) * TILE_SIZE,
+  height: 2 * TILE_SIZE,
+} as const;
+export const SEED_STALL_CELLS: readonly GardenCell[] = Array.from(
+  { length: 2 },
+  (_, row) => Array.from({ length: 3 }, (_, col) => ({ col: col + 4, row: row + 7 })),
+).flat();
+export const CROPS: Record<
+  CropType,
+  { label: string; seedLabel: string; growMs: number; seedPrice: number; sellPrice: number; xp: number; unlockLevel: number }
+> = {
+  carrot: {
+    label: 'Carrot',
+    seedLabel: 'Carrot seeds',
+    growMs: 2 * 60 * 1000,
+    seedPrice: 100,
+    sellPrice: 150,
+    xp: 10,
+    unlockLevel: 1,
+  },
+  daisy: {
+    label: 'Daisy',
+    seedLabel: 'Daisy seeds',
+    growMs: 4 * 60 * 1000,
+    seedPrice: 115,
+    sellPrice: 200,
+    xp: 15,
+    unlockLevel: 2,
+  },
+  strawberry: {
+    label: 'Strawberry',
+    seedLabel: 'Strawberry seeds',
+    growMs: 5 * 60 * 1000,
+    seedPrice: 120,
+    sellPrice: 200,
+    xp: 20,
+    unlockLevel: 2,
+  },
+  sunflower: {
+    label: 'Sunflower',
+    seedLabel: 'Sunflower seeds',
+    growMs: 10 * 60 * 1000,
+    seedPrice: 150,
+    sellPrice: 280,
+    xp: 35,
+    unlockLevel: 3,
+  },
+};
+
+export const GOLDEN_CARROT_CHANCE = 0.25;
+export const GOLDEN_CARROT_SELL_PRICE = 500;
+export const rollGoldenCarrot = (random = Math.random) => random() < GOLDEN_CARROT_CHANCE;
+
+export const calculateHarvestSale = (
+  coins: number,
+  harvests: Record<CropType, number>,
+  requested: Partial<Record<CropType, number>>,
+) => {
+  const remainingHarvests = { ...harvests };
+  const sold: Record<CropType, number> = {
+    carrot: 0,
+    daisy: 0,
+    strawberry: 0,
+    sunflower: 0,
+  };
+  let coinsEarned = 0;
+  let totalSold = 0;
+
+  for (const crop of Object.keys(CROPS) as CropType[]) {
+    const requestedAmount = requested[crop] ?? 0;
+    const availableAmount = Number.isFinite(harvests[crop])
+      ? Math.max(0, Math.floor(harvests[crop]))
+      : 0;
+    const amount = Number.isFinite(requestedAmount)
+      ? Math.min(Math.max(0, Math.floor(requestedAmount)), availableAmount)
+      : 0;
+    sold[crop] = amount;
+    remainingHarvests[crop] = availableAmount - amount;
+    coinsEarned += amount * CROPS[crop].sellPrice;
+    totalSold += amount;
+  }
+
+  return {
+    coins: coins + coinsEarned,
+    coinsEarned,
+    harvests: remainingHarvests,
+    sold,
+    totalSold,
+  };
+};
+
+export const calculateGoldenCarrotSale = (inventory: number, requested: number) => {
+  const available = Number.isSafeInteger(inventory) && inventory > 0 ? inventory : 0;
+  const sold = Number.isFinite(requested)
+    ? Math.min(Math.max(0, Math.floor(requested)), available)
+    : 0;
+  return {
+    remaining: available - sold,
+    sold,
+    coinsEarned: sold * GOLDEN_CARROT_SELL_PRICE,
+  };
+};
+
+export const ANIMAL_REQUESTS: Record<AnimalId, { label: string; crop: 'carrot' | 'strawberry' }> = {
+  bunny: { label: 'Bunny', crop: 'carrot' },
+  duck: { label: 'Duck', crop: 'strawberry' },
+};
+export const ANIMAL_REQUEST_DELAY_MS = 5 * 60 * 1000;
+export const PET_CARE_HOUR_MS = 60 * 60 * 1000;
+export const PET_CARE_DECAY_PER_HOUR: Record<PetCareStat, number> = {
+  hunger: 4,
+  cleanliness: 4,
+  energy: 3,
+  mood: 2,
+};
+
+export const createPetCareState = (now = Date.now()): PetCareState => ({
+  hunger: 100,
+  cleanliness: 100,
+  energy: 100,
+  mood: 100,
+  updatedAt: now,
+});
+
+export const decayPetCare = (care: PetCareState, now: number): PetCareState => {
+  const elapsedHours = Math.floor((now - care.updatedAt) / PET_CARE_HOUR_MS);
+  if (elapsedHours <= 0) return care;
+  return {
+    hunger: Math.max(0, care.hunger - PET_CARE_DECAY_PER_HOUR.hunger * elapsedHours),
+    cleanliness: Math.max(
+      0,
+      care.cleanliness - PET_CARE_DECAY_PER_HOUR.cleanliness * elapsedHours,
+    ),
+    energy: Math.max(0, care.energy - PET_CARE_DECAY_PER_HOUR.energy * elapsedHours),
+    mood: Math.max(0, care.mood - PET_CARE_DECAY_PER_HOUR.mood * elapsedHours),
+    updatedAt: care.updatedAt + elapsedHours * PET_CARE_HOUR_MS,
+  };
+};
+
+export const restorePetCare = (
+  care: PetCareState,
+  stat: PetCareStat,
+  amount: number,
+  now: number,
+): PetCareState => {
+  const decayed = decayPetCare(care, now);
+  return {
+    ...decayed,
+    [stat]: Math.min(100, decayed[stat] + amount),
+  };
+};
+
+export const DAILY_TASKS: Record<
+  DailyTaskId,
+  { label: string; goal: number; gems: number }
+> = {
+  water: { label: 'Water plots 2 times', goal: 2, gems: 2 },
+  harvest: { label: 'Harvest 1 crop', goal: 1, gems: 2 },
+  care: { label: 'Care for Cappy once', goal: 1, gems: 2 },
+};
+export const DAILY_GIFT_REWARD = { coins: 100, gems: 1 };
+export const GARDEN_SOIL_PRICE = 50;
+export const GARDEN_FENCE_PRICE = 25;
+export const FERTILIZERS: Record<
+  FertilizerType,
+  { label: string; price: number; unlockLevel: number; growthReduction: number }
+> = {
+  basic: { label: 'Basic fertilizer', price: 80, unlockLevel: 1, growthReduction: 0.25 },
+  super: { label: 'Super fertilizer', price: 250, unlockLevel: 3, growthReduction: 0.5 },
+};
+export const createEmptyFertilizerInventory = () => ({ basic: 0, super: 0 });
+export const purchaseGardenItem = (coins: number, inventory: number, price: number) =>
+  coins < price
+    ? { result: 'poor' as const, coins, inventory }
+    : { result: 'bought' as const, coins: coins - price, inventory: inventory + 1 };
+export const purchaseFertilizer = (
+  coins: number,
+  inventory: number,
+  fertilizer: FertilizerType,
+  level: number,
+) => {
+  const item = FERTILIZERS[fertilizer];
+  if (level < item.unlockLevel) return { result: 'locked' as const, coins, inventory };
+  return purchaseGardenItem(coins, inventory, item.price);
+};
+export const purchaseSeeds = (
+  coins: number,
+  inventory: number,
+  price: number,
+  unlockLevel: number,
+  level: number,
+  quantity: number,
+) => {
+  if (
+    !Number.isSafeInteger(coins) ||
+    coins < 0 ||
+    !Number.isSafeInteger(inventory) ||
+    inventory < 0 ||
+    !Number.isSafeInteger(price) ||
+    price <= 0 ||
+    !Number.isSafeInteger(unlockLevel) ||
+    unlockLevel < 1 ||
+    !Number.isSafeInteger(level) ||
+    level < 1 ||
+    !Number.isSafeInteger(quantity) ||
+    quantity < 1
+  ) {
+    return { result: 'invalid' as const, coins, inventory };
+  }
+  if (level < unlockLevel) return { result: 'locked' as const, coins, inventory };
+
+  const total = price * quantity;
+  const nextInventory = inventory + quantity;
+  if (!Number.isSafeInteger(total) || !Number.isSafeInteger(nextInventory)) {
+    return { result: 'invalid' as const, coins, inventory };
+  }
+  if (coins < total) return { result: 'poor' as const, coins, inventory };
+  return { result: 'bought' as const, coins: coins - total, inventory: nextInventory };
+};
+
+const localDateKey = (now: number) => {
+  const date = new Date(now);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
+};
+
+export const createDailyProgressState = (now = Date.now()): DailyProgressState => ({
+  date: localDateKey(now),
+  giftClaimed: false,
+  taskProgress: { water: 0, harvest: 0, care: 0 },
+});
+
+export const refreshDailyProgressState = (
+  progress: DailyProgressState,
+  now: number,
+): DailyProgressState =>
+  progress.date === localDateKey(now) ? progress : createDailyProgressState(now);
+
+export const claimDailyGift = (
+  progress: DailyProgressState,
+  now: number,
+): { progress: DailyProgressState; claimed: boolean; coins: number; gems: number } => {
+  const current = refreshDailyProgressState(progress, now);
+  if (current.giftClaimed) return { progress: current, claimed: false, coins: 0, gems: 0 };
+  return {
+    progress: { ...current, giftClaimed: true },
+    claimed: true,
+    ...DAILY_GIFT_REWARD,
+  };
+};
+
+export const advanceDailyTask = (
+  progress: DailyProgressState,
+  task: DailyTaskId,
+  now: number,
+): { progress: DailyProgressState; completed: boolean; gems: number } => {
+  const current = refreshDailyProgressState(progress, now);
+  const definition = DAILY_TASKS[task];
+  const value = current.taskProgress[task];
+  if (value >= definition.goal) return { progress: current, completed: true, gems: 0 };
+  const nextValue = Math.min(definition.goal, value + 1);
+  const completed = nextValue >= definition.goal;
+  return {
+    progress: {
+      ...current,
+      taskProgress: { ...current.taskProgress, [task]: nextValue },
+    },
+    completed,
+    gems: completed ? definition.gems : 0,
+  };
+};
+
+const requestQuantity = (random: () => number) =>
+  Math.max(1, Math.min(5, Math.floor(random() * 5) + 1));
+
+export const createAnimalRequests = (random: () => number = Math.random): AnimalRequestState => ({
+  bunny: { quantity: requestQuantity(random), nextRequestAt: null },
+  duck: { quantity: requestQuantity(random), nextRequestAt: null },
+});
+
+export const refreshAnimalRequests = (
+  requests: AnimalRequestState,
+  now: number,
+  random: () => number = Math.random,
+): AnimalRequestState => {
+  let updated: AnimalRequestState | null = null;
+  for (const animal of Object.keys(ANIMAL_REQUESTS) as AnimalId[]) {
+    const request = requests[animal];
+    if (request.quantity !== null || request.nextRequestAt === null || now < request.nextRequestAt) {
+      continue;
+    }
+    updated ??= { ...requests };
+    updated[animal] = { quantity: requestQuantity(random), nextRequestAt: null };
+  }
+  return updated ?? requests;
+};
+
+export const getAnimalRequestReward = (animal: AnimalId, quantity: number) => {
+  const crop = ANIMAL_REQUESTS[animal].crop;
+  return {
+    coins: Math.ceil(CROPS[crop].sellPrice * 1.25) * quantity,
+    xp: CROPS[crop].xp * quantity,
+  };
+};
+
+export const completeAnimalRequest = (
+  requests: AnimalRequestState,
+  animal: AnimalId,
+  harvests: Record<CropType, number>,
+  now: number,
+): AnimalDeliveryResult => {
+  const quantity = requests[animal].quantity;
+  if (quantity === null) return { status: 'waiting' };
+  const crop = ANIMAL_REQUESTS[animal].crop;
+  if (harvests[crop] < quantity) return { status: 'insufficient' };
+  const reward = getAnimalRequestReward(animal, quantity);
+  return {
+    status: 'delivered',
+    requests: {
+      ...requests,
+      [animal]: { quantity: null, nextRequestAt: now + ANIMAL_REQUEST_DELAY_MS },
+    },
+    harvests: { ...harvests, [crop]: harvests[crop] - quantity },
+    crop,
+    quantity,
+    ...reward,
+  };
+};
+
+export const awardExperience = (level: number, xp: number, amount: number) => {
+  let nextLevel = level;
+  let nextXp = xp + amount;
+  while (nextXp >= nextLevel * 50) {
+    nextXp -= nextLevel * 50;
+    nextLevel += 1;
+  }
+  return { level: nextLevel, xp: nextXp };
+};
+
+export const createEmptyPlots = (): Record<string, GardenPlot> =>
+  Object.fromEntries(
+    PLOT_CELLS.map(({ col, row }) => [
+      `${col},${row}`,
+      { crop: null, stage: 0, wateredUntil: null, fertilizer: null, growthDuration: null },
+    ]),
+  );
+
+export const playerCell = (player: PlayerPosition) => ({
+  col: Math.floor(player.col + PLAYER_CENTER_OFFSET_TILES),
+  row: Math.floor(player.row + PLAYER_CENTER_OFFSET_TILES),
+});
+
+export const facingPlotKey = (
+  player: PlayerPosition,
+  facing: Direction,
+): string => {
+  const delta: Record<Direction, { col: number; row: number }> = {
+    up: { col: 0, row: -1 },
+    down: { col: 0, row: 1 },
+    left: { col: -1, row: 0 },
+    right: { col: 1, row: 0 },
+  };
+  const cell = playerCell(player);
+  return `${cell.col + delta[facing].col},${cell.row + delta[facing].row}`;
+};
+
+export const isBlocked = (
+  col: number,
+  row: number,
+  placedFences: readonly GardenFencePlacement[] = [],
+): boolean => {
+  if (col < 0 || col >= 16 || row < 0 || row >= 9) return true;
+  if (placedFences.some((fence) => fence.col === col && fence.row === row)) return true;
+
+  const atHouseDoorway = col >= 11 && col <= 13 && row === 2;
+  const inHouse = col >= 11 && col <= 14 && row <= 2 && !atHouseDoorway;
+  const inPond = col >= 1 && col <= 3 && row >= 3 && row <= 5;
+  const atWell = col >= 5 && col <= 7 && row <= 2;
+  const atLeftTree = col === 0 && row >= 2 && row <= 3;
+  const atRightTree =
+    col >= 13 && col <= 14 && row >= 3 && row <= 4 && !(col === 13 && row === 3);
+  const atFence = col >= 8 && col <= 10 && row === 2;
+  const atGardenFence = (col === 4 || col === 9) && (row === 4 || row === 5);
+  const atMarketStall = MARKET_STALL_CELLS.some(
+    (cell) => cell.col === col && cell.row === row,
+  );
+  const atSeedStall = SEED_STALL_CELLS.some(
+    (cell) => cell.col === col && cell.row === row,
+  );
+
+  return (
+    inHouse ||
+    inPond ||
+    atWell ||
+    atLeftTree ||
+    atRightTree ||
+    atFence ||
+    atGardenFence ||
+    atMarketStall ||
+    atSeedStall
+  );
+};
+
+export const canPlaceGardenCell = (
+  cell: GardenCell,
+  plots: Record<string, GardenPlot>,
+  placedFences: readonly GardenFencePlacement[],
+  blockedCells: readonly GardenCell[] = [],
+): boolean => {
+  const { col, row } = cell;
+  if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
+    return false;
+  }
+  const key = `${col},${row}`;
+  return (
+    !Object.prototype.hasOwnProperty.call(plots, key) &&
+    !GARDEN_PATH_CELLS.some((pathCell) => pathCell.col === col && pathCell.row === row) &&
+    !GARDEN_SCENERY_CELLS.some((sceneryCell) => sceneryCell.col === col && sceneryCell.row === row) &&
+    !blockedCells.some((blockedCell) => blockedCell.col === col && blockedCell.row === row) &&
+    !isBlocked(col, row, placedFences)
+  );
+};
+
+export const canPlayerOccupy = (
+  player: PlayerPosition,
+  placedFences: readonly GardenFencePlacement[] = [],
+): boolean => {
+  if (!Number.isFinite(player.col) || !Number.isFinite(player.row)) return false;
+  const centerCol = player.col + PLAYER_CENTER_OFFSET_TILES;
+  const centerRow = player.row + PLAYER_CENTER_OFFSET_TILES;
+  const minCol = Math.floor(centerCol - PLAYER_RADIUS);
+  const maxCol = Math.floor(centerCol + PLAYER_RADIUS - Number.EPSILON);
+  const minRow = Math.floor(centerRow - PLAYER_RADIUS);
+  const maxRow = Math.floor(centerRow + PLAYER_RADIUS - Number.EPSILON);
+  for (let row = minRow; row <= maxRow; row += 1) {
+    for (let col = minCol; col <= maxCol; col += 1) {
+      if (isBlocked(col, row, placedFences)) return false;
+    }
+  }
+  return true;
+};
+
+export const resolvePlayerPosition = (
+  player: PlayerPosition,
+  placedFences: readonly GardenFencePlacement[] = [],
+): PlayerPosition => {
+  if (canPlayerOccupy(player, placedFences)) return player;
+  for (let distance = 0.05; distance <= 2; distance += 0.05) {
+    for (let step = 0; step < 64; step += 1) {
+      const angle = (step * Math.PI) / 32;
+      const candidate = {
+        col: player.col + Math.cos(angle) * distance,
+        row: player.row + Math.sin(angle) * distance,
+      };
+      if (canPlayerOccupy(candidate, placedFences)) return candidate;
+    }
+  }
+  return { col: 7, row: 6 };
+};
+
+export const movePlayerByVector = (
+  player: PlayerPosition,
+  input: MovementVector,
+  deltaSeconds: number,
+  placedFences: readonly GardenFencePlacement[] = [],
+): PlayerPosition => {
+  const magnitude = Math.hypot(input.x, input.y);
+  if (magnitude === 0 || deltaSeconds <= 0) return player;
+
+  const distance =
+    Math.min(deltaSeconds, 0.05) * PLAYER_SPEED_TILES_PER_SECOND * Math.min(magnitude, 1);
+  const deltaCol = (input.x / magnitude) * distance;
+  const deltaRow = (input.y / magnitude) * distance;
+  let col = player.col;
+  let row = player.row;
+
+  if (canPlayerOccupy({ col: col + deltaCol, row }, placedFences)) {
+    col += deltaCol;
+  }
+  if (canPlayerOccupy({ col, row: row + deltaRow }, placedFences)) {
+    row += deltaRow;
+  }
+
+  return col === player.col && row === player.row ? player : { col, row };
+};
+
+export const findPlayerPath = (
+  start: PlayerPosition,
+  destination: PlayerPosition,
+  placedFences: readonly GardenFencePlacement[] = [],
+): PlayerPosition[] => {
+  const step = 0.25;
+  const columns = 64;
+  const rows = 36;
+  const nodeCount = columns * rows;
+  const toNode = (col: number, row: number) => row * columns + col;
+  const toPosition = (node: number): PlayerPosition => ({
+    col: (node % columns) * step,
+    row: Math.floor(node / columns) * step,
+  });
+  const positionDistanceSquared = (a: PlayerPosition, b: PlayerPosition) =>
+    (a.col - b.col) ** 2 + (a.row - b.row) ** 2;
+  const nearestSafeNode = (position: PlayerPosition) => {
+    const centerCol = Math.max(0, Math.min(columns - 1, Math.round(position.col / step)));
+    const centerRow = Math.max(0, Math.min(rows - 1, Math.round(position.row / step)));
+    let nearest: number | null = null;
+    let nearestDistance = Infinity;
+    for (let row = Math.max(0, centerRow - 8); row <= Math.min(rows - 1, centerRow + 8); row += 1) {
+      for (let col = Math.max(0, centerCol - 8); col <= Math.min(columns - 1, centerCol + 8); col += 1) {
+        const node = toNode(col, row);
+        const candidate = toPosition(node);
+        if (!canPlayerOccupy(candidate, placedFences)) continue;
+        const distance = positionDistanceSquared(candidate, position);
+        if (distance < nearestDistance) {
+          nearest = node;
+          nearestDistance = distance;
+        }
+      }
+    }
+    return nearest;
+  };
+
+  if (!Number.isFinite(destination.col) || !Number.isFinite(destination.row)) return [];
+  const safeStart = resolvePlayerPosition(start, placedFences);
+  const startNode = nearestSafeNode(safeStart);
+  if (startNode === null) return [];
+
+  const targetCol = Math.max(0, Math.min(columns - 1, Math.round(destination.col / step)));
+  const targetRow = Math.max(0, Math.min(rows - 1, Math.round(destination.row / step)));
+  const targetNode = toNode(targetCol, targetRow);
+  const targetIsWalkable = canPlayerOccupy(toPosition(targetNode), placedFences);
+  const costs = new Float64Array(nodeCount);
+  costs.fill(Infinity);
+  const parents = new Int32Array(nodeCount);
+  parents.fill(-1);
+  const closed = new Uint8Array(nodeCount);
+  const frontier: { node: number; cost: number; priority: number }[] = [];
+  const push = (entry: { node: number; cost: number; priority: number }) => {
+    let index = frontier.length;
+    frontier.push(entry);
+    while (index > 0) {
+      const parentIndex = Math.floor((index - 1) / 2);
+      const parent = frontier[parentIndex];
+      if (parent.priority <= entry.priority) break;
+      frontier[index] = parent;
+      index = parentIndex;
+    }
+    frontier[index] = entry;
+  };
+  const pop = () => {
+    const first = frontier[0];
+    const last = frontier.pop();
+    if (frontier.length > 0 && last) {
+      let index = 0;
+      while (true) {
+        const left = index * 2 + 1;
+        const right = left + 1;
+        if (left >= frontier.length) break;
+        const child =
+          right < frontier.length && frontier[right].priority < frontier[left].priority
+            ? right
+            : left;
+        if (frontier[child].priority >= last.priority) break;
+        frontier[index] = frontier[child];
+        index = child;
+      }
+      frontier[index] = last;
+    }
+    return first;
+  };
+
+  const target = destination;
+  const heuristic = (position: PlayerPosition) => Math.sqrt(positionDistanceSquared(position, target));
+  const startPosition = toPosition(startNode);
+  costs[startNode] = 0;
+  push({ node: startNode, cost: 0, priority: heuristic(startPosition) });
+
+  let bestNode = startNode;
+  let bestDistance = positionDistanceSquared(startPosition, target);
+  while (frontier.length > 0) {
+    const currentEntry = pop();
+    if (!currentEntry) break;
+    const current = currentEntry.node;
+    if (closed[current] || currentEntry.cost !== costs[current]) continue;
+    closed[current] = 1;
+
+    const currentPosition = toPosition(current);
+    const distanceToDestination = positionDistanceSquared(currentPosition, target);
+    if (
+      distanceToDestination < bestDistance ||
+      (distanceToDestination === bestDistance && costs[current] < costs[bestNode])
+    ) {
+      bestNode = current;
+      bestDistance = distanceToDestination;
+    }
+    if (targetIsWalkable && current === targetNode) {
+      bestNode = current;
+      break;
+    }
+
+    const currentCol = current % columns;
+    const currentRow = Math.floor(current / columns);
+    for (let deltaRow = -1; deltaRow <= 1; deltaRow += 1) {
+      for (let deltaCol = -1; deltaCol <= 1; deltaCol += 1) {
+        if (deltaCol === 0 && deltaRow === 0) continue;
+        const nextCol = currentCol + deltaCol;
+        const nextRow = currentRow + deltaRow;
+        if (nextCol < 0 || nextCol >= columns || nextRow < 0 || nextRow >= rows) continue;
+        const nextNode = toNode(nextCol, nextRow);
+        if (closed[nextNode]) continue;
+        const nextPosition = toPosition(nextNode);
+        if (!canPlayerOccupy(nextPosition, placedFences)) continue;
+        const diagonal = deltaCol !== 0 && deltaRow !== 0;
+        if (
+          diagonal &&
+          (!canPlayerOccupy({ col: currentPosition.col + deltaCol * step, row: currentPosition.row }, placedFences) ||
+            !canPlayerOccupy({ col: currentPosition.col, row: currentPosition.row + deltaRow * step }, placedFences))
+        ) {
+          continue;
+        }
+
+        const nextCost = currentEntry.cost + step * (diagonal ? Math.SQRT2 : 1);
+        if (nextCost >= costs[nextNode]) continue;
+        costs[nextNode] = nextCost;
+        parents[nextNode] = current;
+        push({ node: nextNode, cost: nextCost, priority: nextCost + heuristic(nextPosition) });
+      }
+    }
+  }
+
+  const route: PlayerPosition[] = [];
+  for (let node = bestNode; node !== -1; node = parents[node]) route.push(toPosition(node));
+  route.reverse();
+  if (route.length === 0) return [];
+
+  const waypoints: PlayerPosition[] = [];
+  if (positionDistanceSquared(safeStart, route[0]) > 0.0004) waypoints.push(route[0]);
+  for (let index = 1; index < route.length; index += 1) {
+    const previous = route[index - 1];
+    const current = route[index];
+    const next = route[index + 1];
+    const directionChanged =
+      !next ||
+      Math.sign(current.col - previous.col) !== Math.sign(next.col - current.col) ||
+      Math.sign(current.row - previous.row) !== Math.sign(next.row - current.row);
+    if (directionChanged) waypoints.push(current);
+  }
+  return waypoints;
+};
+
+export const findPlayerPathToAdjacentCell = (
+  start: PlayerPosition,
+  target: GardenCell,
+  placedFences: readonly GardenFencePlacement[] = [],
+): { path: PlayerPosition[]; destination: PlayerPosition; facing: Direction } | null => {
+  const candidates: {
+    cell: GardenCell;
+    facing: Direction;
+  }[] = [
+    { cell: { col: target.col - 1, row: target.row }, facing: 'right' },
+    { cell: { col: target.col + 1, row: target.row }, facing: 'left' },
+    { cell: { col: target.col, row: target.row - 1 }, facing: 'down' },
+    { cell: { col: target.col, row: target.row + 1 }, facing: 'up' },
+  ];
+  let best: { path: PlayerPosition[]; destination: PlayerPosition; facing: Direction } | null = null;
+  let bestDistance = Infinity;
+
+  for (const candidate of candidates) {
+    const destination = {
+      col: candidate.cell.col + 0.5 - PLAYER_CENTER_OFFSET_TILES,
+      row: candidate.cell.row + 0.5 - PLAYER_CENTER_OFFSET_TILES,
+    };
+    if (!canPlayerOccupy(destination, placedFences)) continue;
+
+    const path = findPlayerPath(start, destination, placedFences);
+    const endpoint = path[path.length - 1] ?? start;
+    if (Math.hypot(endpoint.col - destination.col, endpoint.row - destination.row) > 0.18) {
+      continue;
+    }
+
+    let distance = 0;
+    let previous = start;
+    for (const waypoint of path) {
+      distance += Math.hypot(waypoint.col - previous.col, waypoint.row - previous.row);
+      previous = waypoint;
+    }
+    if (distance >= bestDistance) continue;
+
+    bestDistance = distance;
+    best = { path, destination, facing: candidate.facing };
+  }
+
+  return best;
+};
+
+export const applyWatering = (plot: GardenPlot, now: number): GardenPlot | null => {
+  if (!plot.crop || plot.stage >= 2 || (plot.wateredUntil !== null && plot.wateredUntil > now)) {
+    return null;
+  }
+  const stageDuration = growthStageDuration(plot);
+  return {
+    ...plot,
+    wateredUntil: now + stageDuration,
+    ...(plot.fertilizer ? { growthDuration: stageDuration } : {}),
+  };
+};
+
+export const advanceGrowth = (
+  plot: GardenPlot,
+  now: number,
+): GardenPlot => {
+  if (plot.crop === null || plot.wateredUntil === null || now < plot.wateredUntil) {
+    return plot;
+  }
+  return {
+    ...plot,
+    stage: Math.min(plot.stage + 1, 2) as GardenPlot['stage'],
+    wateredUntil: null,
+    ...(plot.growthDuration === undefined ? {} : { growthDuration: null }),
+  };
+};
+
+const growthStageDuration = (plot: GardenPlot) => {
+  if (!plot.crop) return 0;
+  const reduction = plot.fertilizer ? FERTILIZERS[plot.fertilizer].growthReduction : 0;
+  return (CROPS[plot.crop].growMs / 2) * (1 - reduction);
+};
+
+export const applyFertilizer = (
+  plot: GardenPlot,
+  fertilizer: FertilizerType,
+  now: number,
+): GardenPlot | null => {
+  const currentPlot = advanceGrowth(plot, now);
+  if (!currentPlot.crop || currentPlot.stage >= 2 || currentPlot.fertilizer) return null;
+  const reduction = FERTILIZERS[fertilizer].growthReduction;
+  const currentDuration = currentPlot.growthDuration ?? CROPS[currentPlot.crop].growMs / 2;
+  const remaining =
+    currentPlot.wateredUntil === null ? 0 : Math.max(0, currentPlot.wateredUntil - now);
+  const reducedRemaining = remaining * (1 - reduction);
+  const wateredUntil =
+    currentPlot.wateredUntil !== null && currentPlot.wateredUntil > now
+      ? now + reducedRemaining
+      : currentPlot.wateredUntil;
+  const growthDuration =
+    currentPlot.wateredUntil !== null && currentPlot.wateredUntil > now
+      ? currentDuration - remaining + reducedRemaining
+      : currentPlot.growthDuration ?? null;
+  return { ...currentPlot, fertilizer, wateredUntil, growthDuration };
+};
+
+export const getCropGrowthProgress = (
+  plot: GardenPlot,
+  now: number,
+): { progress: number; needsWater: boolean } | null => {
+  const currentPlot = advanceGrowth(plot, now);
+  if (!currentPlot.crop) return null;
+  if (currentPlot.stage >= 2) {
+    return { progress: 1, needsWater: false };
+  }
+
+  const stageDuration = currentPlot.growthDuration ?? growthStageDuration(currentPlot);
+  const wateredUntil = currentPlot.wateredUntil;
+  const needsWater = wateredUntil === null;
+  const stageProgress = wateredUntil === null
+    ? 0
+    : 1 - Math.max(0, wateredUntil - now) / stageDuration;
+  return {
+    progress: Math.min(1, Math.max(0, (currentPlot.stage + stageProgress) / 2)),
+    needsWater,
+  };
+};

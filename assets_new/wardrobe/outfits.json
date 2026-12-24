@@ -1,0 +1,104 @@
+[
+ {
+  "id": "straw_hat",
+  "slot": "head",
+  "price": 100,
+  "currency": "coins"
+ },
+ {
+  "id": "flower",
+  "slot": "head",
+  "price": 80,
+  "currency": "coins"
+ },
+ {
+  "id": "cap",
+  "slot": "head",
+  "price": 150,
+  "currency": "coins"
+ },
+ {
+  "id": "party_hat",
+  "slot": "head",
+  "price": 200,
+  "currency": "coins"
+ },
+ {
+  "id": "santa_hat",
+  "slot": "head",
+  "price": 300,
+  "currency": "coins"
+ },
+ {
+  "id": "crown",
+  "slot": "head",
+  "price": 1000,
+  "currency": "coins"
+ },
+ {
+  "id": "red_bow",
+  "slot": "neck",
+  "price": 120,
+  "currency": "coins"
+ },
+ {
+  "id": "green_scarf",
+  "slot": "neck",
+  "price": 180,
+  "currency": "coins"
+ },
+ {
+  "id": "blue_scarf",
+  "slot": "neck",
+  "price": 180,
+  "currency": "coins"
+ },
+ {
+  "id": "round_glasses",
+  "slot": "face",
+  "price": 220,
+  "currency": "coins"
+ },
+ {
+  "id": "sunglasses",
+  "slot": "face",
+  "price": 260,
+  "currency": "coins"
+ },
+ {
+  "id": "red_shirt",
+  "slot": "body",
+  "price": 250,
+  "currency": "coins"
+ },
+ {
+  "id": "striped_shirt",
+  "slot": "body",
+  "price": 300,
+  "currency": "coins"
+ },
+ {
+  "id": "overalls",
+  "slot": "body",
+  "price": 400,
+  "currency": "coins"
+ },
+ {
+  "id": "raincoat",
+  "slot": "body",
+  "price": 450,
+  "currency": "coins"
+ },
+ {
+  "id": "pink_dress",
+  "slot": "body",
+  "price": 500,
+  "currency": "coins"
+ },
+ {
+  "id": "christmas_sweater",
+  "slot": "body",
+  "price": 600,
+  "currency": "coins"
+ }
+]

@@ -1,0 +1,146 @@
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
+import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
+import { isValidUsername, normalizeUsername } from './accountRules';
+import { getSupabaseClient } from './supabaseClient';
+
+WebBrowser.maybeCompleteAuthSession();
+
+export type OAuthProvider = 'google' | 'apple';
+
+export const signUpWithEmail = async (
+  email: string,
+  password: string,
+  username: string,
+) => {
+  const normalizedUsername = normalizeUsername(username);
+  if (!isValidUsername(normalizedUsername)) {
+    throw new Error('Username must be 3–20 characters, start with a letter, and use only letters, numbers, or _.');
+  }
+  if (password.length < 8) {
+    throw new Error('Password must be at least 8 characters.');
+  }
+  if (!email.trim()) {
+    throw new Error('Enter your email address.');
+  }
+  const { data, error } = await getSupabaseClient().auth.signUp({
+    email: email.trim(),
+    password,
+    options: {
+      data: {
+        nickname: normalizedUsername,
+        username: normalizedUsername,
+      },
+    },
+  });
+  if (error) throw error;
+  return { confirmationRequired: !data.session };
+};
+
+export const signInWithUsername = async (username: string, password: string) => {
+  const normalizedUsername = normalizeUsername(username);
+  if (!normalizedUsername) throw new Error('Enter your username.');
+  if (!password) throw new Error('Enter your password.');
+  const client = getSupabaseClient();
+
+  if (normalizedUsername.includes('@')) {
+    const { error } = await client.auth.signInWithPassword({
+      email: normalizedUsername,
+      password,
+    });
+    if (error) throw error;
+    return;
+  }
+
+  const { data, error } = await client.functions.invoke<{
+    access_token: string;
+    refresh_token: string;
+  }>('sign-in-with-username', {
+    body: { username: normalizedUsername, password },
+  });
+  if (error instanceof FunctionsFetchError) {
+    throw new Error(
+      'Could not reach username sign-in. Check your connection and deploy the sign-in-with-username Supabase function.',
+    );
+  }
+  if (error instanceof FunctionsHttpError) {
+    let responseBody: unknown;
+    try {
+      responseBody = await error.context.json();
+    } catch {
+      throw new Error(`Username sign-in failed (HTTP ${error.context.status}).`);
+    }
+    if (
+      responseBody !== null &&
+      typeof responseBody === 'object' &&
+      'error' in responseBody &&
+      typeof responseBody.error === 'string'
+    ) {
+      throw new Error(responseBody.error);
+    }
+    throw new Error(`Username sign-in failed (HTTP ${error.context.status}).`);
+  }
+  if (error) throw error;
+  if (!data?.access_token || !data.refresh_token) {
+    throw new Error('Username sign-in returned an incomplete session.');
+  }
+  const { error: sessionError } = await client.auth.setSession({
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+  });
+  if (sessionError) throw sessionError;
+};
+
+export const setAccountUsername = async (username: string) => {
+  const normalizedUsername = normalizeUsername(username);
+  if (!isValidUsername(normalizedUsername)) {
+    throw new Error('Username must be 3–20 characters, start with a letter, and use only letters, numbers, or _.');
+  }
+
+  const client = getSupabaseClient();
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Sign in before setting a username.');
+
+  const { data, error } = await client
+    .from('player_profiles')
+    .update({ username: normalizedUsername })
+    .eq('user_id', userData.user.id)
+    .select('username')
+    .maybeSingle();
+  if (error?.code === '23505') throw new Error('That username is already in use.');
+  if (error) throw error;
+  if (!data?.username) throw new Error('Could not save a username to this account. Please try again.');
+
+  return data.username;
+};
+
+export const signInWithProvider = async (provider: OAuthProvider) => {
+  const client = getSupabaseClient();
+  const redirectTo = Linking.createURL('auth/callback');
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo,
+      skipBrowserRedirect: Platform.OS !== 'web',
+    },
+  });
+  if (error) throw error;
+  if (Platform.OS === 'web') return;
+  if (!data.url) throw new Error('The sign-in provider did not return an authorization URL.');
+
+  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+  if (result.type === 'cancel' || result.type === 'dismiss') return;
+  if (result.type !== 'success') throw new Error('Sign-in did not complete.');
+
+  const code = new URL(result.url).searchParams.get('code');
+  if (!code) throw new Error('The sign-in callback did not include an authorization code.');
+  const { error: exchangeError } = await client.auth.exchangeCodeForSession(code);
+  if (exchangeError) throw exchangeError;
+};
+
+export const signOutAccount = async () => {
+  const { error } = await getSupabaseClient().auth.signOut();
+  if (error) throw error;
+};

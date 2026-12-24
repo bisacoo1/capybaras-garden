@@ -1,0 +1,1 @@
+Social pack, pixel art 6x. Buttons have no labels. Add names, friend codes and short messages in the app over friend_row, code_box and message_bubble. cappy/wave_* uses the wardrobe 'front' canvas, so front outfit layers fit.

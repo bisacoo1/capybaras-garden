@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "capybara-garden",
+    "slug": "capybara-garden",
+    "version": "1.0.0",
+    "scheme": "capybaragarden",
+    "orientation": "landscape",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png",
+      "name": "Capybara's Garden",
+      "shortName": "Capy Garden",
+      "description": "A cozy little garden to grow, explore, and relax with Cappy.",
+      "display": "standalone",
+      "startUrl": "/",
+      "orientation": "landscape",
+      "themeColor": "#78c6e7",
+      "backgroundColor": "#78c6e7"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
+    ]
+  }
+}

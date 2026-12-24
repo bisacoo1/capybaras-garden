@@ -1,0 +1,316 @@
+import {
+  getActiveSaveAccountId,
+  getDeviceId,
+  getGameSaveSnapshot,
+  installGameSaveSnapshot,
+  readDeviceGameSave,
+  setActiveSaveAccountId,
+  useGameStore,
+  writeDeviceGameSave,
+  DEFAULT_MUSIC_VOLUME,
+  type GameSaveSnapshot,
+} from './gameStore';
+import { areSavesEqual, resolveSaveForSync } from './saveSnapshotRules';
+import { getSupabaseClient } from './supabaseClient';
+import type { GardenCell, GardenFencePlacement } from './gameRules';
+import type { Json } from './supabaseDatabase';
+
+type CloudSaveRow = {
+  save: GameSaveSnapshot;
+  rawSave: Json;
+  save_version: number;
+};
+
+export type SaveSyncResult = { kind: 'synced'; snapshot: GameSaveSnapshot };
+const lastSyncedSaves = new Map<string, GameSaveSnapshot>();
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+const isNonNegativeInteger = (value: unknown) =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+const isGardenCellArray = (value: unknown): value is GardenCell[] =>
+  Array.isArray(value) &&
+  value.every(
+    (cell) =>
+      isRecord(cell) &&
+      Number.isInteger(cell.col) &&
+      Number.isInteger(cell.row) &&
+      Number(cell.col) >= 0 &&
+      Number(cell.col) < 16 &&
+      Number(cell.row) >= 0 &&
+      Number(cell.row) < 9,
+  );
+const isGardenFencePlacementArray = (value: unknown): value is GardenFencePlacement[] =>
+  Array.isArray(value) &&
+  value.every(
+    (fence) =>
+      isRecord(fence) &&
+      Number.isInteger(fence.col) &&
+      Number.isInteger(fence.row) &&
+      Number(fence.col) >= 0 &&
+      Number(fence.col) < 16 &&
+      Number(fence.row) >= 0 &&
+      Number(fence.row) < 9 &&
+      (fence.orientation === 'horizontal' || fence.orientation === 'vertical'),
+  );
+const hasNumericValues = (value: unknown) =>
+  isRecord(value) && Object.values(value).every(isFiniteNumber);
+const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => {
+  if (!isRecord(value)) return false;
+  const crops = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+  const directions = ['up', 'down', 'left', 'right'];
+  const plotsValid =
+    isRecord(value.plots) &&
+    Object.values(value.plots).every(
+      (plot) =>
+        isRecord(plot) &&
+        (plot.crop === null || crops.includes(String(plot.crop))) &&
+        [0, 1, 2].includes(Number(plot.stage)) &&
+        (plot.wateredUntil === null || isFiniteNumber(plot.wateredUntil)) &&
+        (plot.fertilizer === undefined ||
+          plot.fertilizer === null ||
+          plot.fertilizer === 'basic' ||
+          plot.fertilizer === 'super') &&
+        (plot.growthDuration === undefined ||
+          plot.growthDuration === null ||
+          (isFiniteNumber(plot.growthDuration) && plot.growthDuration >= 0)) &&
+        (plot.isGolden === undefined || typeof plot.isGolden === 'boolean'),
+    );
+  const daily = isRecord(value.daily) ? value.daily : null;
+  const petCare = isRecord(value.petCare) ? value.petCare : null;
+  const requests = isRecord(value.animalRequests) ? value.animalRequests : null;
+  const settings = isRecord(value.settings) ? value.settings : null;
+  const player = isRecord(value.player) ? value.player : null;
+  const outfits = isRecord(value.equippedOutfits) ? value.equippedOutfits : null;
+  const placements = isRecord(value.placedDecorations) ? value.placedDecorations : null;
+  const fertilizerInventory = isRecord(value.fertilizerInventory)
+    ? value.fertilizerInventory
+    : null;
+
+  return (
+    ['coins', 'gems', 'level', 'xp', 'walkFrame'].every((key) => isFiniteNumber(value[key])) &&
+    (value.soilInventory === undefined || isNonNegativeInteger(value.soilInventory)) &&
+    (value.fenceInventory === undefined || isNonNegativeInteger(value.fenceInventory)) &&
+    (value.goldenCarrots === undefined || isNonNegativeInteger(value.goldenCarrots)) &&
+    (value.fertilizerInventory === undefined ||
+      (fertilizerInventory !== null &&
+        ['basic', 'super'].every((type) =>
+          isNonNegativeInteger(fertilizerInventory[type]),
+        ))) &&
+    (value.gardenSoilTiles === undefined || isGardenCellArray(value.gardenSoilTiles)) &&
+    (value.placedGardenFences === undefined ||
+      isGardenFencePlacementArray(value.placedGardenFences)) &&
+    hasNumericValues(value.seeds) &&
+    hasNumericValues(value.harvests) &&
+    plotsValid &&
+    player !== null &&
+    isFiniteNumber(player.col) &&
+    isFiniteNumber(player.row) &&
+    directions.includes(String(value.facing)) &&
+    crops.includes(String(value.selectedSeed)) &&
+    settings !== null &&
+    typeof settings.musicEnabled === 'boolean' &&
+    typeof settings.soundEnabled === 'boolean' &&
+    (settings.musicVolume === undefined ||
+      (isFiniteNumber(settings.musicVolume) &&
+        settings.musicVolume >= 0 &&
+        settings.musicVolume <= 1)) &&
+    isStringArray(value.ownedOutfits) &&
+    isStringArray(value.ownedDecorations) &&
+    outfits !== null &&
+    ['body', 'neck', 'face', 'head'].every(
+      (slot) => outfits[slot] === null || typeof outfits[slot] === 'string',
+    ) &&
+    placements !== null &&
+    ['wallpapers', 'floors', 'rugs', 'lamps', 'plants', 'paintings', 'furniture'].every(
+      (spot) => placements[spot] === null || typeof placements[spot] === 'string',
+    ) &&
+    requests !== null &&
+    ['bunny', 'duck'].every(
+      (animal) =>
+        isRecord(requests[animal]) &&
+        (requests[animal].quantity === null || isFiniteNumber(requests[animal].quantity)) &&
+        (requests[animal].nextRequestAt === null || isFiniteNumber(requests[animal].nextRequestAt)),
+    ) &&
+    petCare !== null &&
+    ['hunger', 'cleanliness', 'energy', 'mood', 'updatedAt'].every((key) =>
+      isFiniteNumber(petCare[key]),
+    ) &&
+    daily !== null &&
+    typeof daily.date === 'string' &&
+    typeof daily.giftClaimed === 'boolean' &&
+    hasNumericValues(daily.taskProgress) &&
+    (value.appliedFriendGiftIds === undefined || isStringArray(value.appliedFriendGiftIds))
+  );
+};
+
+const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
+  if (!isGameSaveSnapshot(value)) return null;
+  return {
+    ...value,
+    soilInventory: value.soilInventory ?? 0,
+    fenceInventory: value.fenceInventory ?? 0,
+    fertilizerInventory: {
+      basic: value.fertilizerInventory?.basic ?? 0,
+      super: value.fertilizerInventory?.super ?? 0,
+    },
+    plots: Object.fromEntries(
+      Object.entries(value.plots).map(([key, plot]) => [
+        key,
+        {
+          ...plot,
+          fertilizer: plot.fertilizer ?? null,
+          growthDuration: plot.growthDuration ?? null,
+          isGolden: plot.isGolden === true,
+        },
+      ]),
+    ),
+    goldenCarrots: value.goldenCarrots ?? 0,
+    gardenSoilTiles: value.gardenSoilTiles ?? [],
+    placedGardenFences: value.placedGardenFences ?? [],
+    appliedFriendGiftIds: value.appliedFriendGiftIds ?? [],
+    settings: {
+      ...value.settings,
+      musicVolume: value.settings.musicVolume ?? DEFAULT_MUSIC_VOLUME,
+    },
+  };
+};
+
+const compareAndSetSave = async (
+  expectedSave: Json | null,
+  newSave: GameSaveSnapshot,
+) => {
+  const { data, error } = await getSupabaseClient().rpc('sync_player_save', {
+    p_expected_save: expectedSave,
+    p_new_save: newSave,
+  });
+  if (error) throw new Error(`Could not sync the garden save: ${error.message}`);
+  return data === true;
+};
+
+const fetchCloudSave = async (userId: string): Promise<CloudSaveRow | null> => {
+  const { data, error } = await getSupabaseClient()
+    .from('player_saves')
+    .select('save, save_version')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load account progress: ${error.message}`);
+  if (!data) return null;
+  if (data.save_version !== 1) {
+    throw new Error(`Account progress uses an unsupported version (${data.save_version}).`);
+  }
+  const save = normalizeGameSaveSnapshot(data.save);
+  if (!save) {
+    throw new Error('The account progress is not a valid garden snapshot.');
+  }
+  return { save, rawSave: data.save, save_version: data.save_version };
+};
+
+export const prepareAccountSave = async (
+  userId: string,
+): Promise<SaveSyncResult> => {
+  const previousOwnerId = await getActiveSaveAccountId();
+  const knownBaseline = lastSyncedSaves.get(userId);
+  if (previousOwnerId === userId && knownBaseline) {
+    return syncCurrentGameSave(userId, knownBaseline);
+  }
+
+  const deviceId = await getDeviceId();
+  let guestSave: GameSaveSnapshot | null = null;
+  if (!previousOwnerId) {
+    guestSave = getGameSaveSnapshot();
+    await writeDeviceGameSave(deviceId, guestSave);
+  }
+
+  const cloudSave = await fetchCloudSave(userId);
+  await setActiveSaveAccountId(userId);
+  if (cloudSave) {
+    await installGameSaveSnapshot(cloudSave.save);
+    lastSyncedSaves.set(userId, cloudSave.save);
+    return { kind: 'synced', snapshot: cloudSave.save };
+  }
+
+  let initialSave: GameSaveSnapshot;
+  if (previousOwnerId === userId) {
+    initialSave = getGameSaveSnapshot();
+  } else if (previousOwnerId === null && guestSave) {
+    initialSave = guestSave;
+  } else {
+    useGameStore.getState().resetSave();
+    initialSave = getGameSaveSnapshot();
+  }
+
+  if (!(await compareAndSetSave(null, initialSave))) {
+    const racedCloudSave = await fetchCloudSave(userId);
+    if (!racedCloudSave) throw new Error('The account save changed while it was being initialized.');
+    await installGameSaveSnapshot(racedCloudSave.save);
+    lastSyncedSaves.set(userId, racedCloudSave.save);
+    return { kind: 'synced', snapshot: racedCloudSave.save };
+  }
+  await installGameSaveSnapshot(initialSave);
+  lastSyncedSaves.set(userId, initialSave);
+  return { kind: 'synced', snapshot: initialSave };
+};
+
+export const syncCurrentGameSave = async (
+  userId: string,
+  expectedSave: GameSaveSnapshot,
+): Promise<SaveSyncResult> => {
+  const localSave = getGameSaveSnapshot();
+  const cloudSave = await fetchCloudSave(userId);
+  const resolution = resolveSaveForSync({
+    localSave,
+    cloudSave: cloudSave?.save ?? null,
+    baselineSave: expectedSave,
+  });
+  if (resolution.kind === 'restore-cloud') {
+    await installGameSaveSnapshot(resolution.snapshot);
+    lastSyncedSaves.set(userId, resolution.snapshot);
+    return { kind: 'synced', snapshot: resolution.snapshot };
+  }
+  if (cloudSave && areSavesEqual(cloudSave.save, resolution.snapshot)) {
+    lastSyncedSaves.set(userId, cloudSave.save);
+    return { kind: 'synced', snapshot: cloudSave.save };
+  }
+  const expected = cloudSave?.rawSave ?? null;
+  if (!(await compareAndSetSave(expected, resolution.snapshot))) {
+    const latestCloudSave = await fetchCloudSave(userId);
+    if (!latestCloudSave) throw new Error('Account progress disappeared during synchronization.');
+    await installGameSaveSnapshot(latestCloudSave.save);
+    lastSyncedSaves.set(userId, latestCloudSave.save);
+    return { kind: 'synced', snapshot: latestCloudSave.save };
+  }
+  lastSyncedSaves.set(userId, resolution.snapshot);
+  return { kind: 'synced', snapshot: resolution.snapshot };
+};
+
+export const getSyncedCloudSave = async (userId: string): Promise<Json> => {
+  let baselineSave = lastSyncedSaves.get(userId);
+  if (!baselineSave) {
+    baselineSave = (await prepareAccountSave(userId)).snapshot;
+  }
+  const syncResult = await syncCurrentGameSave(userId, baselineSave);
+  return syncResult.snapshot;
+};
+
+export const prepareGuestSave = async () => {
+  const deviceId = await getDeviceId();
+  const guestSave = await readDeviceGameSave(deviceId);
+  const activeAccountId = await getActiveSaveAccountId();
+  if (activeAccountId) lastSyncedSaves.delete(activeAccountId);
+  if (guestSave) {
+    await installGameSaveSnapshot(guestSave);
+  } else if (activeAccountId) {
+    useGameStore.getState().resetSave();
+    const initialSave = getGameSaveSnapshot();
+    await writeDeviceGameSave(deviceId, initialSave);
+    await installGameSaveSnapshot(initialSave);
+  } else {
+    await writeDeviceGameSave(deviceId, getGameSaveSnapshot());
+  }
+  await setActiveSaveAccountId(null);
+};

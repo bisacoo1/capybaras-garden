@@ -1,0 +1,194 @@
+[
+ {
+  "id": "cream_stripes",
+  "category": "wallpapers",
+  "price": 0,
+  "file": "wallpapers/cream_stripes.png"
+ },
+ {
+  "id": "pink_flowers",
+  "category": "wallpapers",
+  "price": 300,
+  "file": "wallpapers/pink_flowers.png"
+ },
+ {
+  "id": "mint_dots",
+  "category": "wallpapers",
+  "price": 300,
+  "file": "wallpapers/mint_dots.png"
+ },
+ {
+  "id": "starry_blue",
+  "category": "wallpapers",
+  "price": 500,
+  "file": "wallpapers/starry_blue.png"
+ },
+ {
+  "id": "oak",
+  "category": "floors",
+  "price": 0,
+  "file": "floors/oak.png"
+ },
+ {
+  "id": "dark_wood",
+  "category": "floors",
+  "price": 300,
+  "file": "floors/dark_wood.png"
+ },
+ {
+  "id": "checker_tile",
+  "category": "floors",
+  "price": 400,
+  "file": "floors/checker_tile.png"
+ },
+ {
+  "id": "green_carpet",
+  "category": "floors",
+  "price": 400,
+  "file": "floors/green_carpet.png"
+ },
+ {
+  "id": "red_rug",
+  "category": "rugs",
+  "price": 0,
+  "file": "rugs/red_rug.png"
+ },
+ {
+  "id": "blue_rug",
+  "category": "rugs",
+  "price": 200,
+  "file": "rugs/blue_rug.png"
+ },
+ {
+  "id": "flower_rug",
+  "category": "rugs",
+  "price": 350,
+  "file": "rugs/flower_rug.png"
+ },
+ {
+  "id": "carrot_rug",
+  "category": "rugs",
+  "price": 450,
+  "file": "rugs/carrot_rug.png"
+ },
+ {
+  "id": "yellow_lamp",
+  "category": "lamps",
+  "price": 0,
+  "file": "lamps/yellow_lamp.png"
+ },
+ {
+  "id": "pink_lamp",
+  "category": "lamps",
+  "price": 200,
+  "file": "lamps/pink_lamp.png"
+ },
+ {
+  "id": "mushroom_lamp",
+  "category": "lamps",
+  "price": 350,
+  "file": "lamps/mushroom_lamp.png"
+ },
+ {
+  "id": "daisy_painting",
+  "category": "paintings",
+  "price": 0,
+  "file": "paintings/daisy_painting.png"
+ },
+ {
+  "id": "meadow_painting",
+  "category": "paintings",
+  "price": 250,
+  "file": "paintings/meadow_painting.png"
+ },
+ {
+  "id": "carrot_painting",
+  "category": "paintings",
+  "price": 250,
+  "file": "paintings/carrot_painting.png"
+ },
+ {
+  "id": "cappy_portrait",
+  "category": "paintings",
+  "price": 600,
+  "file": "paintings/cappy_portrait.png"
+ },
+ {
+  "id": "leafy_plant",
+  "category": "plants",
+  "price": 150,
+  "file": "plants/leafy_plant.png"
+ },
+ {
+  "id": "cactus",
+  "category": "plants",
+  "price": 150,
+  "file": "plants/cactus.png"
+ },
+ {
+  "id": "sunflower_pot",
+  "category": "plants",
+  "price": 300,
+  "file": "plants/sunflower_pot.png"
+ },
+ {
+  "id": "sofa",
+  "category": "furniture",
+  "price": 600,
+  "file": "furniture/sofa.png"
+ },
+ {
+  "id": "bookshelf",
+  "category": "furniture",
+  "price": 450,
+  "file": "furniture/bookshelf.png"
+ },
+ {
+  "id": "fireplace",
+  "category": "furniture",
+  "price": 900,
+  "file": "furniture/fireplace.png"
+ },
+ {
+  "id": "wall_clock",
+  "category": "furniture",
+  "price": 250,
+  "file": "furniture/wall_clock.png"
+ },
+ {
+  "id": "teddy_bear",
+  "category": "furniture",
+  "price": 300,
+  "file": "furniture/teddy_bear.png"
+ },
+ {
+  "id": "fish_tank",
+  "category": "furniture",
+  "price": 500,
+  "file": "furniture/fish_tank.png"
+ },
+ {
+  "id": "christmas_tree",
+  "category": "christmas",
+  "price": 800,
+  "file": "christmas/christmas_tree.png"
+ },
+ {
+  "id": "stocking",
+  "category": "christmas",
+  "price": 150,
+  "file": "christmas/stocking.png"
+ },
+ {
+  "id": "wreath",
+  "category": "christmas",
+  "price": 250,
+  "file": "christmas/wreath.png"
+ },
+ {
+  "id": "gift_box",
+  "category": "christmas",
+  "price": 100,
+  "file": "christmas/gift_box.png"
+ }
+]

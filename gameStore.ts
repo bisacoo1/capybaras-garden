@@ -1,0 +1,953 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import {
+  advanceDailyTask,
+  advanceGrowth,
+  applyFertilizer,
+  awardExperience,
+  applyWatering,
+  calculateHarvestSale,
+  calculateGoldenCarrotSale,
+  canPlaceGardenCell,
+  canPlayerOccupy,
+  completeAnimalRequest,
+  claimDailyGift as claimDailyGiftState,
+  createDailyProgressState,
+  createEmptyFertilizerInventory,
+  createAnimalRequests,
+  createEmptyPlots,
+  createPetCareState,
+  CROPS,
+  decayPetCare,
+  purchaseFertilizer,
+  facingPlotKey,
+  GARDEN_FENCE_PRICE,
+  GARDEN_SOIL_PRICE,
+  GUARD_DOG_FEED_PRICE,
+  purchaseGardenItem,
+  purchaseSeeds,
+  refreshAnimalRequests as refreshAnimalRequestState,
+  refreshDailyProgressState,
+  restorePetCare,
+  rollGoldenCarrot,
+  type AnimalDeliveryResult,
+  type AnimalId,
+  type AnimalRequestState,
+  type DailyProgressState,
+  type DailyTaskId,
+  type GardenBuildPlacementResult,
+  type GardenCell,
+  type CropType,
+  type Direction,
+  type FertilizerType,
+  type GardenFencePlacement,
+  type GardenPlot,
+  type PlayerPosition,
+  type PetCareState,
+} from './gameRules';
+import {
+  createEmptyEquippedOutfits,
+  equipWardrobeItem,
+  getWardrobeItem,
+  purchaseWardrobeItem,
+  removeWardrobeItem,
+  type EquippedOutfits,
+} from './wardrobe';
+import {
+  createStarterDecorations,
+  getDecorationItem,
+  type PlacedDecorations,
+} from './decoration';
+import { placeOwnedDecoration, purchaseDecorationItem } from './decorationRules';
+import {
+  applyFriendGift,
+  spendFriendGift,
+  type FriendGiftContents,
+} from './friendGiftRules';
+import { clearFriendCollectedPlot } from './guardDog';
+
+export const DEFAULT_MUSIC_VOLUME = 0.4;
+
+type Settings = { musicEnabled: boolean; soundEnabled: boolean; musicVolume: number };
+type PlayerActionContext = { player: PlayerPosition; facing: Direction };
+export type { FriendGiftContents } from './friendGiftRules';
+export type GameSaveSnapshot = Pick<
+  GameState,
+  | 'coins'
+  | 'gems'
+  | 'level'
+  | 'xp'
+  | 'seeds'
+  | 'harvests'
+  | 'goldenCarrots'
+  | 'fertilizerInventory'
+  | 'plots'
+  | 'soilInventory'
+  | 'fenceInventory'
+  | 'gardenSoilTiles'
+  | 'placedGardenFences'
+  | 'player'
+  | 'facing'
+  | 'walkFrame'
+  | 'selectedSeed'
+  | 'settings'
+  | 'ownedOutfits'
+  | 'equippedOutfits'
+  | 'ownedDecorations'
+  | 'placedDecorations'
+  | 'animalRequests'
+  | 'petCare'
+  | 'daily'
+  | 'appliedFriendGiftIds'
+>;
+type PersistedGameState = GameSaveSnapshot;
+
+type GameState = {
+  coins: number;
+  gems: number;
+  level: number;
+  xp: number;
+  seeds: Record<CropType, number>;
+  harvests: Record<CropType, number>;
+  goldenCarrots: number;
+  fertilizerInventory: Record<FertilizerType, number>;
+  plots: Record<string, GardenPlot>;
+  soilInventory: number;
+  fenceInventory: number;
+  gardenSoilTiles: GardenCell[];
+  placedGardenFences: GardenFencePlacement[];
+  player: PlayerPosition;
+  facing: Direction;
+  walkFrame: number;
+  selectedSeed: CropType;
+  settings: Settings;
+  ownedOutfits: string[];
+  equippedOutfits: EquippedOutfits;
+  ownedDecorations: string[];
+  placedDecorations: PlacedDecorations;
+  animalRequests: AnimalRequestState;
+  petCare: PetCareState;
+  daily: DailyProgressState;
+  appliedFriendGiftIds: string[];
+  commitPlayerPosition: (player: PlayerPosition, facing: Direction) => void;
+  waterFacingPlot: (context?: PlayerActionContext, now?: number) => 'watered' | 'empty' | 'dry' | 'ripe';
+  plantOrHarvest: (context?: PlayerActionContext, now?: number) => 'planted' | 'harvested' | 'golden-harvested' | 'no-seeds' | 'not-ripe' | 'empty';
+  fertilizeFacingPlot: (
+    fertilizer: FertilizerType,
+    context?: PlayerActionContext,
+    now?: number,
+  ) => 'fertilized' | 'empty' | 'ripe' | 'already-fertilized' | 'no-fertilizer';
+  selectSeed: (crop: CropType) => void;
+  buySeed: (crop: CropType, quantity?: number) => 'bought' | 'locked' | 'poor' | 'invalid';
+  buyFertilizer: (fertilizer: FertilizerType) => 'bought' | 'locked' | 'poor';
+  buySoilTile: () => 'bought' | 'poor';
+  buyFenceSegment: () => 'bought' | 'poor';
+  placeSoilTile: (
+    cell: GardenCell,
+    blockedCells?: readonly GardenCell[],
+  ) => GardenBuildPlacementResult;
+  placeFenceSegment: (
+    cell: GardenCell,
+    orientation: GardenFencePlacement['orientation'],
+    blockedCells?: readonly GardenCell[],
+  ) => GardenBuildPlacementResult;
+  sellHarvest: (crop: CropType) => number;
+  sellHarvestBatch: (
+    requested: Partial<Record<CropType, number>>,
+    goldenCarrotsRequested?: number,
+  ) => {
+    coinsEarned: number;
+    sold: Record<CropType, number>;
+    goldenCarrotsSold: number;
+    totalSold: number;
+  };
+  buyOutfit: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
+  equipOutfit: (id: string) => 'equipped' | 'not-owned' | 'missing';
+  removeOutfit: (id: string) => 'removed' | 'not-equipped' | 'missing';
+  buyDecoration: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
+  placeDecoration: (id: string) => 'placed' | 'not-owned' | 'missing';
+  refreshAnimalRequests: (now?: number) => void;
+  submitAnimalRequest: (animal: AnimalId, now?: number) => AnimalDeliveryResult;
+  tickPetCare: (now?: number) => void;
+  feedCapy: (crop: CropType, now?: number) => boolean;
+  batheCapy: (now?: number) => void;
+  sleepCapy: (now?: number) => void;
+  cuddleCapy: (now?: number) => void;
+  refreshDailyProgress: (now?: number) => void;
+  claimDailyGift: (now?: number) => boolean;
+  payFriendGift: (contents: FriendGiftContents) => 'paid' | 'insufficient' | 'invalid';
+  collectFriendCrop: (crop: CropType) => void;
+  reconcileFriendCropCollection: (plotKey: string, crop: CropType, collectedAt: string) => void;
+  chargeGuardDogFeed: () => void;
+  claimFriendGift: (
+    giftId: string,
+    contents: FriendGiftContents,
+  ) => 'applied' | 'already-applied' | 'overflow' | 'invalid';
+  recordDailyTask: (task: DailyTaskId, now?: number) => void;
+  tickGrowth: (now?: number) => void;
+  toggleMusic: (enabled: boolean) => void;
+  setMusicVolume: (volume: number) => void;
+  toggleSound: (enabled: boolean) => void;
+  resetSave: () => void;
+};
+
+const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
+  coins: state.coins,
+  gems: state.gems,
+  level: state.level,
+  xp: state.xp,
+  seeds: state.seeds,
+  harvests: state.harvests,
+  goldenCarrots: state.goldenCarrots,
+  fertilizerInventory: state.fertilizerInventory,
+  plots: Object.fromEntries(
+    Object.entries(state.plots).map(([key, plot]) => [
+      key,
+      { ...plot, isGolden: plot.isGolden === true },
+    ]),
+  ),
+  soilInventory: state.soilInventory,
+  fenceInventory: state.fenceInventory,
+  gardenSoilTiles: state.gardenSoilTiles,
+  placedGardenFences: state.placedGardenFences,
+  player: state.player,
+  facing: state.facing,
+  walkFrame: state.walkFrame,
+  selectedSeed: state.selectedSeed,
+  settings: state.settings,
+  ownedOutfits: state.ownedOutfits,
+  equippedOutfits: state.equippedOutfits,
+  ownedDecorations: state.ownedDecorations,
+  placedDecorations: state.placedDecorations,
+  animalRequests: state.animalRequests,
+  petCare: state.petCare,
+  daily: state.daily,
+  appliedFriendGiftIds: state.appliedFriendGiftIds,
+});
+
+const initialState = () => {
+  const decorations = createStarterDecorations();
+  return {
+    coins: 500,
+    gems: 0,
+    level: 1,
+    xp: 0,
+    seeds: { carrot: 3, daisy: 0, strawberry: 0, sunflower: 0 },
+    harvests: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 },
+    goldenCarrots: 0,
+    fertilizerInventory: createEmptyFertilizerInventory(),
+    plots: createEmptyPlots(),
+    soilInventory: 0,
+    fenceInventory: 0,
+    gardenSoilTiles: [],
+    placedGardenFences: [],
+    player: { col: 7, row: 6 },
+    facing: 'up' as Direction,
+    walkFrame: 0,
+    selectedSeed: 'carrot' as CropType,
+    settings: { musicEnabled: true, soundEnabled: true, musicVolume: DEFAULT_MUSIC_VOLUME },
+    ownedOutfits: [],
+    equippedOutfits: createEmptyEquippedOutfits(),
+    ownedDecorations: decorations.owned,
+    placedDecorations: decorations.placed,
+    animalRequests: createAnimalRequests(),
+    petCare: createPetCareState(),
+    daily: createDailyProgressState(),
+    appliedFriendGiftIds: [],
+  };
+};
+
+const giveEmergencySeedIfNeeded = (
+  state: Pick<GameState, 'coins' | 'seeds' | 'harvests' | 'goldenCarrots' | 'plots'>,
+) => {
+  const hasSeeds = Object.values(state.seeds).some((amount) => amount > 0);
+  const hasHarvest =
+    state.goldenCarrots > 0 || Object.values(state.harvests).some((amount) => amount > 0);
+  const hasGrowingCrop = Object.values(state.plots).some((plot) => plot.crop !== null);
+  if (state.coins < 100 && !hasSeeds && !hasHarvest && !hasGrowingCrop) {
+    return { ...state.seeds, carrot: 1 };
+  }
+  return state.seeds;
+};
+
+export const useGameStore = create<GameState>()(
+  persist(
+    (set, get) => ({
+      ...initialState(),
+      commitPlayerPosition: (player, facing) => set({ player, facing }),
+      waterFacingPlot: (context, now = Date.now()) => {
+        const state = get();
+        const key = facingPlotKey(context?.player ?? state.player, context?.facing ?? state.facing);
+        const current = state.plots[key];
+        if (!current?.crop) return 'empty';
+        const currentPlot = advanceGrowth(current, now);
+        if (currentPlot.stage >= 2) {
+          if (currentPlot !== current) set({ plots: { ...state.plots, [key]: currentPlot } });
+          return 'ripe';
+        }
+        const watered = applyWatering(currentPlot, now);
+        if (!watered) return 'dry';
+        set({ plots: { ...state.plots, [key]: watered } });
+        get().recordDailyTask('water', now);
+        return 'watered';
+      },
+      plantOrHarvest: (context, now = Date.now()) => {
+        const state = get();
+        const key = facingPlotKey(context?.player ?? state.player, context?.facing ?? state.facing);
+        const plot = state.plots[key];
+        if (!plot) return 'empty';
+        if (!plot.crop) {
+          const crop = state.selectedSeed;
+          if (state.seeds[crop] <= 0) return 'no-seeds';
+          if (CROPS[crop].unlockLevel > state.level) return 'no-seeds';
+          set((current) => ({
+            seeds: { ...current.seeds, [crop]: current.seeds[crop] - 1 },
+            plots: {
+              ...current.plots,
+              [key]: {
+                crop,
+                stage: 0 as const,
+                wateredUntil: null,
+                fertilizer: null,
+                growthDuration: null,
+                isGolden: crop === 'carrot' && rollGoldenCarrot(),
+              },
+            },
+          }));
+          return 'planted';
+        }
+        const grown = advanceGrowth(plot, now);
+        if (grown.stage < 2) {
+          if (grown !== plot) set({ plots: { ...state.plots, [key]: grown } });
+          return 'not-ripe';
+        }
+        const crop = grown.crop;
+        if (!crop) return 'empty';
+        const progression = awardExperience(state.level, state.xp, CROPS[crop].xp);
+        const plots = {
+          ...state.plots,
+          [key]: {
+            crop: null,
+            stage: 0 as const,
+            wateredUntil: null,
+            fertilizer: null,
+            growthDuration: null,
+          },
+        };
+        const harvests = { ...state.harvests, [crop]: state.harvests[crop] + 1 };
+        const goldenHarvest = grown.isGolden === true;
+        set({
+          plots,
+          harvests: goldenHarvest ? state.harvests : harvests,
+          goldenCarrots: state.goldenCarrots + (goldenHarvest ? 1 : 0),
+          level: progression.level,
+          xp: progression.xp,
+          seeds: giveEmergencySeedIfNeeded({
+            ...state,
+            plots,
+            harvests: goldenHarvest ? state.harvests : harvests,
+            goldenCarrots: state.goldenCarrots + (goldenHarvest ? 1 : 0),
+          }),
+        });
+        get().recordDailyTask('harvest', now);
+        return goldenHarvest ? 'golden-harvested' : 'harvested';
+      },
+      fertilizeFacingPlot: (fertilizer, context, now = Date.now()) => {
+        const state = get();
+        const key = facingPlotKey(context?.player ?? state.player, context?.facing ?? state.facing);
+        const plot = state.plots[key];
+        if (!plot?.crop) return 'empty';
+        const currentPlot = advanceGrowth(plot, now);
+        if (currentPlot.stage >= 2) {
+          if (currentPlot !== plot) set({ plots: { ...state.plots, [key]: currentPlot } });
+          return 'ripe';
+        }
+        if (currentPlot.fertilizer) {
+          if (currentPlot !== plot) set({ plots: { ...state.plots, [key]: currentPlot } });
+          return 'already-fertilized';
+        }
+        if (state.fertilizerInventory[fertilizer] <= 0) {
+          if (currentPlot !== plot) set({ plots: { ...state.plots, [key]: currentPlot } });
+          return 'no-fertilizer';
+        }
+        const fertilizedPlot = applyFertilizer(currentPlot, fertilizer, now);
+        if (!fertilizedPlot) throw new Error('Fertilizer could not be applied to an eligible plot.');
+        set({
+          plots: { ...state.plots, [key]: fertilizedPlot },
+          fertilizerInventory: {
+            ...state.fertilizerInventory,
+            [fertilizer]: state.fertilizerInventory[fertilizer] - 1,
+          },
+        });
+        return 'fertilized';
+      },
+      selectSeed: (crop) => {
+        if (CROPS[crop].unlockLevel <= get().level) set({ selectedSeed: crop });
+      },
+      buySeed: (crop, quantity = 1) => {
+        const state = get();
+        const purchase = purchaseSeeds(
+          state.coins,
+          state.seeds[crop],
+          CROPS[crop].seedPrice,
+          CROPS[crop].unlockLevel,
+          state.level,
+          quantity,
+        );
+        if (purchase.result === 'bought') {
+          set({
+            coins: purchase.coins,
+            seeds: { ...state.seeds, [crop]: purchase.inventory },
+          });
+        }
+        return purchase.result;
+      },
+      buyFertilizer: (fertilizer) => {
+        const state = get();
+        const purchase = purchaseFertilizer(
+          state.coins,
+          state.fertilizerInventory[fertilizer],
+          fertilizer,
+          state.level,
+        );
+        if (purchase.result === 'bought') {
+          set({
+            coins: purchase.coins,
+            fertilizerInventory: {
+              ...state.fertilizerInventory,
+              [fertilizer]: purchase.inventory,
+            },
+          });
+        }
+        return purchase.result;
+      },
+      buySoilTile: () => {
+        const state = get();
+        const purchase = purchaseGardenItem(
+          state.coins,
+          state.soilInventory,
+          GARDEN_SOIL_PRICE,
+        );
+        if (purchase.result === 'bought') {
+          set({ coins: purchase.coins, soilInventory: purchase.inventory });
+        }
+        return purchase.result;
+      },
+      buyFenceSegment: () => {
+        const state = get();
+        const purchase = purchaseGardenItem(
+          state.coins,
+          state.fenceInventory,
+          GARDEN_FENCE_PRICE,
+        );
+        if (purchase.result === 'bought') {
+          set({ coins: purchase.coins, fenceInventory: purchase.inventory });
+        }
+        return purchase.result;
+      },
+      placeSoilTile: (cell, blockedCells = []) => {
+        const state = get();
+        if (state.soilInventory <= 0) return 'not-owned';
+        if (
+          !canPlaceGardenCell(
+            cell,
+            state.plots,
+            state.placedGardenFences,
+            [...state.gardenSoilTiles, ...blockedCells],
+          )
+        ) {
+          return 'blocked';
+        }
+        const key = `${cell.col},${cell.row}`;
+        set({
+          soilInventory: state.soilInventory - 1,
+          gardenSoilTiles: [...state.gardenSoilTiles, cell],
+          plots: {
+            ...state.plots,
+            [key]: {
+              crop: null,
+              stage: 0,
+              wateredUntil: null,
+              fertilizer: null,
+              growthDuration: null,
+            },
+          },
+        });
+        return 'placed';
+      },
+      placeFenceSegment: (cell, orientation, blockedCells = []) => {
+        const state = get();
+        if (state.fenceInventory <= 0) return 'not-owned';
+        if (
+          !canPlaceGardenCell(
+            cell,
+            state.plots,
+            state.placedGardenFences,
+            [...state.gardenSoilTiles, ...blockedCells],
+          )
+        ) {
+          return 'blocked';
+        }
+        const fence = { ...cell, orientation };
+        if (!canPlayerOccupy(state.player, [...state.placedGardenFences, fence])) {
+          return 'blocked';
+        }
+        set({
+          fenceInventory: state.fenceInventory - 1,
+          placedGardenFences: [...state.placedGardenFences, fence],
+        });
+        return 'placed';
+      },
+      sellHarvest: (crop) => get().sellHarvestBatch({ [crop]: get().harvests[crop] }).sold[crop],
+      sellHarvestBatch: (requested, goldenCarrotsRequested = 0) => {
+        const state = get();
+        const sale = calculateHarvestSale(state.coins, state.harvests, requested);
+        const goldenSale = calculateGoldenCarrotSale(
+          state.goldenCarrots,
+          goldenCarrotsRequested,
+        );
+        if (sale.totalSold === 0 && goldenSale.sold === 0) {
+          return { coinsEarned: 0, sold: sale.sold, goldenCarrotsSold: 0, totalSold: 0 };
+        }
+        const coins = sale.coins + goldenSale.coinsEarned;
+        const seeds = giveEmergencySeedIfNeeded({
+          ...state,
+          coins,
+          harvests: sale.harvests,
+          goldenCarrots: goldenSale.remaining,
+        });
+        set({
+          coins,
+          harvests: sale.harvests,
+          goldenCarrots: goldenSale.remaining,
+          seeds,
+        });
+        return {
+          coinsEarned: sale.coinsEarned + goldenSale.coinsEarned,
+          sold: sale.sold,
+          goldenCarrotsSold: goldenSale.sold,
+          totalSold: sale.totalSold + goldenSale.sold,
+        };
+      },
+      buyOutfit: (id) => {
+        const item = getWardrobeItem(id);
+        if (!item) return 'missing';
+        const state = get();
+        const purchase = purchaseWardrobeItem(state.ownedOutfits, state.coins, item);
+        if (purchase.result === 'bought') {
+          set({ coins: purchase.coins, ownedOutfits: purchase.ownedItems });
+        }
+        return purchase.result;
+      },
+      equipOutfit: (id) => {
+        const item = getWardrobeItem(id);
+        if (!item) return 'missing';
+        const state = get();
+        const equippedOutfits = equipWardrobeItem(state.ownedOutfits, state.equippedOutfits, item);
+        if (!equippedOutfits) return 'not-owned';
+        set({ equippedOutfits });
+        return 'equipped';
+      },
+      removeOutfit: (id) => {
+        const item = getWardrobeItem(id);
+        if (!item) return 'missing';
+        const equippedOutfits = removeWardrobeItem(get().equippedOutfits, item);
+        if (!equippedOutfits) return 'not-equipped';
+        set({ equippedOutfits });
+        return 'removed';
+      },
+      buyDecoration: (id) => {
+        const item = getDecorationItem(id);
+        if (!item) return 'missing';
+        const state = get();
+        const purchase = purchaseDecorationItem(state.ownedDecorations, state.coins, item);
+        if (purchase.result === 'bought') {
+          set({ coins: purchase.coins, ownedDecorations: purchase.ownedItems });
+        }
+        return purchase.result;
+      },
+      placeDecoration: (id) => {
+        const item = getDecorationItem(id);
+        if (!item) return 'missing';
+        const state = get();
+        const placedDecorations = placeOwnedDecoration(
+          state.ownedDecorations,
+          state.placedDecorations,
+          item,
+        );
+        if (!placedDecorations) return 'not-owned';
+        set({ placedDecorations });
+        return 'placed';
+      },
+      refreshAnimalRequests: (now = Date.now()) => {
+        const current = get().animalRequests;
+        const animalRequests = refreshAnimalRequestState(current, now);
+        if (animalRequests !== current) set({ animalRequests });
+      },
+      submitAnimalRequest: (animal, now = Date.now()) => {
+        const state = get();
+        const delivery = completeAnimalRequest(
+          state.animalRequests,
+          animal,
+          state.harvests,
+          now,
+        );
+        if (delivery.status !== 'delivered') return delivery;
+        const progression = awardExperience(state.level, state.xp, delivery.xp);
+        set({
+          animalRequests: delivery.requests,
+          harvests: delivery.harvests,
+          coins: state.coins + delivery.coins,
+          level: progression.level,
+          xp: progression.xp,
+        });
+        return delivery;
+      },
+      tickPetCare: (now = Date.now()) => {
+        const current = get().petCare;
+        const petCare = decayPetCare(current, now);
+        if (petCare !== current) set({ petCare });
+      },
+      feedCapy: (crop, now = Date.now()) => {
+        const state = get();
+        if (state.harvests[crop] <= 0) return false;
+        set({
+          harvests: { ...state.harvests, [crop]: state.harvests[crop] - 1 },
+          petCare: restorePetCare(state.petCare, 'hunger', 25, now),
+        });
+        get().recordDailyTask('care', now);
+        return true;
+      },
+      payFriendGift: (contents) => {
+        const state = get();
+        const result = spendFriendGift(
+          { coins: state.coins, gems: state.gems, seeds: state.seeds },
+          contents,
+        );
+        if (result.kind !== 'paid') return result.kind;
+        set(result.balances);
+        return 'paid';
+      },
+      collectFriendCrop: (crop) =>
+        set((state) => ({ harvests: { ...state.harvests, [crop]: state.harvests[crop] + 1 } })),
+      reconcileFriendCropCollection: (plotKey, crop, collectedAt) => {
+        if (!/^\d{1,2},\d{1,2}$/.test(plotKey)) return;
+        const plot = get().plots[plotKey];
+        if (!plot) return;
+        const clearedPlot = clearFriendCollectedPlot(plot, crop, collectedAt);
+        if (clearedPlot === plot) return;
+        set((state) => ({
+          plots: {
+            ...state.plots,
+            [plotKey]: clearedPlot,
+          },
+        }));
+      },
+      chargeGuardDogFeed: () =>
+        set((state) => ({ coins: state.coins - GUARD_DOG_FEED_PRICE })),
+      claimFriendGift: (giftId, contents) => {
+        const state = get();
+        const result = applyFriendGift(
+          { coins: state.coins, gems: state.gems, seeds: state.seeds },
+          state.appliedFriendGiftIds,
+          giftId,
+          contents,
+        );
+        if (result.kind !== 'applied') return result.kind;
+        set({
+          ...result.balances,
+          appliedFriendGiftIds: result.appliedGiftIds,
+        });
+        return 'applied';
+      },
+      batheCapy: (now = Date.now()) => {
+        const state = get();
+        set({ petCare: restorePetCare(state.petCare, 'cleanliness', 100, now) });
+        get().recordDailyTask('care', now);
+      },
+      sleepCapy: (now = Date.now()) => {
+        const state = get();
+        set({ petCare: restorePetCare(state.petCare, 'energy', 100, now) });
+        get().recordDailyTask('care', now);
+      },
+      cuddleCapy: (now = Date.now()) => {
+        const state = get();
+        set({ petCare: restorePetCare(state.petCare, 'mood', 12, now) });
+        get().recordDailyTask('care', now);
+      },
+      refreshDailyProgress: (now = Date.now()) => {
+        const current = get().daily;
+        const daily = refreshDailyProgressState(current, now);
+        if (daily !== current) set({ daily });
+      },
+      claimDailyGift: (now = Date.now()) => {
+        const state = get();
+        const result = claimDailyGiftState(state.daily, now);
+        if (result.progress !== state.daily || result.claimed) {
+          set({
+            daily: result.progress,
+            coins: state.coins + result.coins,
+            gems: state.gems + result.gems,
+          });
+        }
+        return result.claimed;
+      },
+      recordDailyTask: (task, now = Date.now()) => {
+        const state = get();
+        const result = advanceDailyTask(state.daily, task, now);
+        if (result.progress !== state.daily) {
+          set({ daily: result.progress, gems: state.gems + result.gems });
+        }
+      },
+      tickGrowth: (now = Date.now()) => {
+        const state = get();
+        let changed = false;
+        const plots = { ...state.plots };
+        for (const [key, plot] of Object.entries(state.plots)) {
+          const advanced = advanceGrowth(plot, now);
+          if (advanced !== plot) {
+            plots[key] = advanced;
+            changed = true;
+          }
+        }
+        if (changed) set({ plots });
+      },
+      toggleMusic: (musicEnabled) => set((state) => ({ settings: { ...state.settings, musicEnabled } })),
+      setMusicVolume: (musicVolume) =>
+        set((state) => ({
+          settings: { ...state.settings, musicVolume: Math.max(0, Math.min(1, musicVolume)) },
+        })),
+      toggleSound: (soundEnabled) => set((state) => ({ settings: { ...state.settings, soundEnabled } })),
+      resetSave: () => set({ ...initialState(), settings: get().settings }),
+    }),
+    {
+      name: 'capybaras-garden-save',
+      storage: createJSONStorage(() => AsyncStorage),
+      version: 8,
+      migrate: (persistedState, version) => {
+        if (version >= 8) return persistedState as PersistedGameState;
+        const savedState =
+          persistedState && typeof persistedState === 'object' && !Array.isArray(persistedState)
+            ? (persistedState as Partial<PersistedGameState>)
+            : {};
+        const starterDecorations = createStarterDecorations();
+        return {
+          ...savedState,
+          goldenCarrots: savedState.goldenCarrots ?? 0,
+          fertilizerInventory: {
+            ...createEmptyFertilizerInventory(),
+            ...savedState.fertilizerInventory,
+          },
+          plots: Object.fromEntries(
+            Object.entries(savedState.plots ?? {}).map(([key, plot]) => [
+              key,
+              {
+                ...plot,
+                fertilizer: plot.fertilizer ?? null,
+                growthDuration: plot.growthDuration ?? null,
+                isGolden: plot.isGolden === true,
+              },
+            ]),
+          ),
+          petCare: savedState.petCare ?? createPetCareState(),
+          daily: savedState.daily ?? createDailyProgressState(),
+          soilInventory: savedState.soilInventory ?? 0,
+          fenceInventory: savedState.fenceInventory ?? 0,
+          gardenSoilTiles: savedState.gardenSoilTiles ?? [],
+          placedGardenFences: savedState.placedGardenFences ?? [],
+          appliedFriendGiftIds: savedState.appliedFriendGiftIds ?? [],
+          ownedDecorations: savedState.ownedDecorations ?? starterDecorations.owned,
+          placedDecorations: {
+            ...starterDecorations.placed,
+            ...savedState.placedDecorations,
+          },
+        } as PersistedGameState;
+      },
+      merge: (persistedState, currentState) => {
+        const savedState =
+          persistedState && typeof persistedState === 'object' && !Array.isArray(persistedState)
+            ? (persistedState as Partial<PersistedGameState>)
+            : {};
+        const plots = { ...currentState.plots, ...savedState.plots };
+
+        return {
+          ...currentState,
+          ...savedState,
+          seeds: { ...currentState.seeds, ...savedState.seeds },
+          harvests: { ...currentState.harvests, ...savedState.harvests },
+          goldenCarrots:
+            typeof savedState.goldenCarrots === 'number' &&
+            Number.isSafeInteger(savedState.goldenCarrots) &&
+            savedState.goldenCarrots >= 0
+              ? savedState.goldenCarrots
+              : currentState.goldenCarrots,
+          fertilizerInventory: {
+            basic:
+              savedState.fertilizerInventory?.basic ?? currentState.fertilizerInventory.basic,
+            super:
+              savedState.fertilizerInventory?.super ?? currentState.fertilizerInventory.super,
+          },
+          plots: Object.fromEntries(
+            Object.entries(plots).map(([key, plot]) => [
+              key,
+              {
+                ...plot,
+                fertilizer: plot.fertilizer ?? null,
+                growthDuration: plot.growthDuration ?? null,
+                isGolden: plot.isGolden === true,
+              },
+            ]),
+          ),
+          soilInventory: savedState.soilInventory ?? currentState.soilInventory,
+          fenceInventory: savedState.fenceInventory ?? currentState.fenceInventory,
+          gardenSoilTiles: savedState.gardenSoilTiles ?? currentState.gardenSoilTiles,
+          placedGardenFences: savedState.placedGardenFences ?? currentState.placedGardenFences,
+          appliedFriendGiftIds:
+            savedState.appliedFriendGiftIds ?? currentState.appliedFriendGiftIds,
+          settings: {
+            ...currentState.settings,
+            ...savedState.settings,
+            musicVolume:
+              typeof savedState.settings?.musicVolume === 'number' &&
+              Number.isFinite(savedState.settings.musicVolume)
+                ? Math.max(0, Math.min(1, savedState.settings.musicVolume))
+                : currentState.settings.musicVolume,
+          },
+          ownedOutfits: savedState.ownedOutfits ?? currentState.ownedOutfits,
+          ownedDecorations: savedState.ownedDecorations ?? currentState.ownedDecorations,
+          placedDecorations: {
+            ...currentState.placedDecorations,
+            ...savedState.placedDecorations,
+          },
+          equippedOutfits: {
+            ...currentState.equippedOutfits,
+            ...savedState.equippedOutfits,
+          },
+          animalRequests: {
+            bunny: savedState.animalRequests?.bunny ?? currentState.animalRequests.bunny,
+            duck: savedState.animalRequests?.duck ?? currentState.animalRequests.duck,
+          },
+          petCare: {
+            ...currentState.petCare,
+            ...savedState.petCare,
+          },
+          daily: {
+            ...currentState.daily,
+            ...savedState.daily,
+            taskProgress: {
+              ...currentState.daily.taskProgress,
+              ...savedState.daily?.taskProgress,
+            },
+          },
+        };
+      },
+      partialize: selectPersistedGameState,
+      onRehydrateStorage: () => (_state, error) => {
+        if (error) console.error('Unable to load the garden save.', error);
+      },
+    },
+  ),
+);
+
+const GAME_SAVE_STORAGE_KEY = 'capybaras-garden-save';
+const DEVICE_ID_STORAGE_KEY = 'capybaras-garden-device-id';
+const DEVICE_SAVE_STORAGE_PREFIX = 'capybaras-garden-device-save:';
+const ACTIVE_ACCOUNT_STORAGE_KEY = 'capybaras-garden-active-account';
+let deviceIdPromise: Promise<string> | null = null;
+let guestSaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+export const getGameSaveSnapshot = (): GameSaveSnapshot =>
+  JSON.parse(JSON.stringify(selectPersistedGameState(useGameStore.getState()))) as GameSaveSnapshot;
+
+export const getActiveSaveAccountId = () => AsyncStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY);
+
+export const setActiveSaveAccountId = (userId: string | null) =>
+  userId
+    ? AsyncStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, userId)
+    : AsyncStorage.removeItem(ACTIVE_ACCOUNT_STORAGE_KEY);
+
+export const getDeviceId = () => {
+  if (!deviceIdPromise) {
+    deviceIdPromise = (async () => {
+      const savedId = await AsyncStorage.getItem(DEVICE_ID_STORAGE_KEY);
+      if (savedId) return savedId;
+      const createdId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      await AsyncStorage.setItem(DEVICE_ID_STORAGE_KEY, createdId);
+      return createdId;
+    })().catch((error: unknown) => {
+      deviceIdPromise = null;
+      throw error;
+    });
+  }
+  return deviceIdPromise;
+};
+
+export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnapshot | null> => {
+  const serialized = await AsyncStorage.getItem(`${DEVICE_SAVE_STORAGE_PREFIX}${deviceId}`);
+  if (!serialized) return null;
+  const parsed: unknown = JSON.parse(serialized);
+  if (!parsed || typeof parsed !== 'object' || !('state' in parsed)) {
+    throw new Error('The saved guest copy is not a valid garden save.');
+  }
+  const state = parsed.state as Partial<GameSaveSnapshot>;
+  return {
+    ...state,
+    fertilizerInventory: {
+      ...createEmptyFertilizerInventory(),
+      ...state.fertilizerInventory,
+    },
+    plots: Object.fromEntries(
+      Object.entries(state.plots ?? {}).map(([key, plot]) => [
+        key,
+        {
+          ...plot,
+          fertilizer: plot.fertilizer ?? null,
+          growthDuration: plot.growthDuration ?? null,
+          isGolden: plot.isGolden === true,
+        },
+      ]),
+    ),
+    goldenCarrots: state.goldenCarrots ?? 0,
+    soilInventory: state.soilInventory ?? 0,
+    fenceInventory: state.fenceInventory ?? 0,
+    gardenSoilTiles: state.gardenSoilTiles ?? [],
+    placedGardenFences: state.placedGardenFences ?? [],
+    appliedFriendGiftIds: state.appliedFriendGiftIds ?? [],
+    settings: {
+      ...state.settings,
+      musicVolume:
+        typeof state.settings?.musicVolume === 'number' &&
+        Number.isFinite(state.settings.musicVolume)
+          ? Math.max(0, Math.min(1, state.settings.musicVolume))
+          : DEFAULT_MUSIC_VOLUME,
+    },
+  } as GameSaveSnapshot;
+};
+
+export const writeDeviceGameSave = async (deviceId: string, save: GameSaveSnapshot) =>
+  AsyncStorage.setItem(
+    `${DEVICE_SAVE_STORAGE_PREFIX}${deviceId}`,
+    JSON.stringify({ state: save, version: 8 }),
+  );
+
+export const installGameSaveSnapshot = async (save: GameSaveSnapshot) => {
+  await AsyncStorage.setItem(
+    GAME_SAVE_STORAGE_KEY,
+    JSON.stringify({ state: save, version: 8 }),
+  );
+  await useGameStore.persist.rehydrate();
+};
+
+useGameStore.subscribe(() => {
+  if (guestSaveTimer) clearTimeout(guestSaveTimer);
+  guestSaveTimer = setTimeout(() => {
+    void (async () => {
+      if (await AsyncStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY)) return;
+      const deviceId = await getDeviceId();
+      await writeDeviceGameSave(deviceId, getGameSaveSnapshot());
+    })().catch((error: unknown) => {
+      console.error('Unable to save the guest garden for this device.', error);
+    });
+  }, 700);
+});

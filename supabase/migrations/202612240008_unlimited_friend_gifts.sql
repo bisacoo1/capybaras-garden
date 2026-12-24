@@ -1,0 +1,1 @@
+drop index if exists public.friend_gifts_one_per_friend_per_utc_day;
