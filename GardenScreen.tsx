@@ -15,8 +15,8 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type ImageStyle,
   type StyleProp,
-  type ViewStyle,
 } from 'react-native';
 import {
   Atlas,
@@ -188,6 +188,8 @@ const TOP_HUD_DESIGN_WIDTH = 426;
 const UI_REFERENCE_HEIGHT = 360;
 const MAX_UI_SCALE = 1.5;
 const SAMPLING = { filter: FilterMode.Nearest, mipmap: MipmapMode.None };
+const PIXEL_IMAGE_STYLE: ImageStyle & { imageRendering?: 'pixelated' } =
+  Platform.OS === 'web' ? { imageRendering: 'pixelated' } : {};
 const CHARACTER_SIZE_TILES = 1.5;
 const HOUSE_DOOR_CELL = { col: 12, row: 2 };
 const HOUSE_OUTSIDE_POSITION = { col: 11.75, row: 2.25 };
@@ -3842,57 +3844,43 @@ function PixelIcon({
   height = size,
 }: {
   source: number;
-  style: StyleProp<ViewStyle>;
+  style: StyleProp<ImageStyle>;
   size?: number;
   width?: number;
   height?: number;
 }) {
-  const image = useImage(source);
+  // Keep static HUD art off separate Skia canvases to avoid exhausting mobile WebGL contexts.
   return (
-    <Canvas style={style}>
-      {image && (
-        <SkiaImage
-          image={image}
-          x={0}
-          y={0}
-          width={width}
-          height={height}
-          fit="contain"
-          sampling={SAMPLING}
-        />
-      )}
-    </Canvas>
+    <Image
+      source={source}
+      resizeMode="contain"
+      style={[style, PIXEL_IMAGE_STYLE, { width, height }]}
+    />
   );
 }
 
 function CapybaraPortrait({ size }: { size: number }) {
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   return (
-    <Canvas style={{ width: size, height: size }}>
-      <CharacterLayer
+    <View style={{ width: size, height: size }}>
+      <Image
         source={WARDROBE_BODY_ASSETS.front_2}
-        x={0}
-        y={0}
-        width={size}
-        height={size}
-        flipX={false}
+        resizeMode="contain"
+        style={[StyleSheet.absoluteFill, PIXEL_IMAGE_STYLE, { width: size, height: size }]}
       />
       {WARDROBE_SLOTS.map((slot) => {
         const id = equippedOutfits[slot];
         const source = id ? WARDROBE_ITEM_ASSETS[id]?.front_2 : undefined;
         return source === undefined ? null : (
-          <CharacterLayer
+          <Image
             key={`portrait-${slot}-${id}`}
             source={source}
-            x={0}
-            y={0}
-            width={size}
-            height={size}
-            flipX={false}
+            resizeMode="contain"
+            style={[StyleSheet.absoluteFill, PIXEL_IMAGE_STYLE, { width: size, height: size }]}
           />
         );
       })}
-    </Canvas>
+    </View>
   );
 }
 
@@ -3911,8 +3899,6 @@ function XpProgressBar({
   fontSize: number;
   lineHeight: number;
 }) {
-  const frame = useImage(require('./assets_new/ui/bar_frame.png'));
-  const fill = useImage(require('./assets_new/ui/bar_fill_xp.png'));
   const insetX = (width * 50) / 1300;
   const insetY = (height * 45) / 200;
   const fillWidth = (width * 1200) / 1300;
@@ -3920,20 +3906,13 @@ function XpProgressBar({
 
   return (
     <View style={{ width, height, justifyContent: 'center' }}>
-      <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {frame && (
-          <SkiaImage
-            image={frame}
-            x={0}
-            y={0}
-            width={width}
-            height={height}
-            fit="contain"
-            sampling={SAMPLING}
-          />
-        )}
-      </Canvas>
-      {fill && progress > 0 && (
+      <Image
+        pointerEvents="none"
+        source={require('./assets_new/ui/bar_frame.png')}
+        resizeMode="contain"
+        style={[StyleSheet.absoluteFill, PIXEL_IMAGE_STYLE, { width, height }]}
+      />
+      {progress > 0 && (
         <View
           pointerEvents="none"
           style={{
@@ -3945,17 +3924,11 @@ function XpProgressBar({
             overflow: 'hidden',
           }}
         >
-          <Canvas style={{ width: fillWidth, height: fillHeight }}>
-            <SkiaImage
-              image={fill}
-              x={0}
-              y={0}
-              width={fillWidth}
-              height={fillHeight}
-              fit="contain"
-              sampling={SAMPLING}
-            />
-          </Canvas>
+          <Image
+            source={require('./assets_new/ui/bar_fill_xp.png')}
+            resizeMode="contain"
+            style={[PIXEL_IMAGE_STYLE, { width: fillWidth, height: fillHeight }]}
+          />
         </View>
       )}
       <Text style={[styles.xpText, { fontSize, lineHeight }]}>{label}</Text>
