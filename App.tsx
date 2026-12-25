@@ -32,6 +32,12 @@ import Snowfall from './Snowfall';
 import MusicVolumeControl from './MusicVolumeControl';
 import { useGameStore } from './gameStore';
 import {
+  cancelGardenAlerts,
+  getGardenAlertsPreference,
+  scheduleGardenAlertsForBackground,
+  setGardenAlertsPreference,
+} from './gardenAlerts';
+import {
   clearDeferredInstallPrompt,
   getDeferredInstallPrompt,
   INSTALL_PROMPT_CHANGE_EVENT,
@@ -92,6 +98,7 @@ function AppContent() {
   );
   const [audioModeReady, setAudioModeReady] = useState(false);
   const [snowPreference, setSnowPreference] = useState<boolean | null>(null);
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
   const snowEnabled = snowPreference ?? christmasTheme;
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
   const [screen, setScreen] = useState<'menu' | 'garden'>('menu');
@@ -145,6 +152,20 @@ function AppContent() {
       disposeSoundEffects();
     };
   }, []);
+
+  useEffect(() => {
+    getGardenAlertsPreference()
+      .then(setAlertsEnabled)
+      .catch(() => setAlertsEnabled(false));
+  }, []);
+
+  // Alerts are scheduled only while the app is in the background, so they never fire over live play.
+  useEffect(() => {
+    const task = appIsActive
+      ? cancelGardenAlerts()
+      : scheduleGardenAlertsForBackground();
+    task.catch(() => {});
+  }, [appIsActive]);
 
   useEffect(() => {
     if (!settings.soundEnabled || !appIsActive) stopAllSoundEffects();
@@ -315,6 +336,14 @@ function AppContent() {
     playSoundEffect('button_tap');
     toggleMusic(enabled);
   };
+  const toggleMenuAlerts = async (enabled: boolean) => {
+    playSoundEffect('button_tap');
+    try {
+      setAlertsEnabled(await setGardenAlertsPreference(enabled));
+    } catch {
+      setAlertsEnabled(false);
+    }
+  };
   const toggleMenuSound = (enabled: boolean) => {
     toggleSound(enabled);
     if (enabled) playSoundEffect('button_tap');
@@ -482,6 +511,9 @@ function AppContent() {
                     onChange={setMusicVolume}
                   />
                   <SettingRow label="Sound" enabled={settings.soundEnabled} onToggle={toggleMenuSound} />
+                  {Platform.OS !== 'web' && (
+                    <SettingRow label="Alerts" enabled={alertsEnabled} onToggle={toggleMenuAlerts} />
+                  )}
                   <SettingRow
                     label="Snow"
                     enabled={snowEnabled}

@@ -31,6 +31,7 @@ import {
   type WardrobeItem,
 } from './wardrobe';
 import { WARDROBE_ICON_ASSETS, WARDROBE_ITEM_ASSETS } from './wardrobeAssets';
+import { isHolidayDecoration, isHolidayDecorationOnSale } from './decorationRules';
 import {
   DECORATION_ASSETS,
   DECORATION_ITEMS,
@@ -45,6 +46,8 @@ import {
 } from './soundEffects';
 
 const SCENE_WIDTH = 1920;
+// The hint stays left of this scene x-coordinate so it never covers the bed (x 820) or food bowl (x 560).
+const HINT_RIGHT_LIMIT_SCENE_X = 540;
 const SCENE_HEIGHT = 1080;
 const ART_SCALE = 5 / 6;
 const SAMPLING = { filter: FilterMode.Nearest, mipmap: MipmapMode.None };
@@ -215,8 +218,13 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
     const source = id ? WARDROBE_ITEM_ASSETS[id]?.sitting : undefined;
     return source === undefined ? [] : [source];
   });
+  const now = new Date();
   const decorationItems = decorationSpot
-    ? DECORATION_ITEMS.filter((item) => item.category === decorationSpot)
+    ? DECORATION_ITEMS.filter(
+        (item) =>
+          item.category === decorationSpot &&
+          (ownedDecorations.includes(item.id) || isHolidayDecorationOnSale(item.id, now)),
+      )
     : [];
 
   const scale = Math.min(width / SCENE_WIDTH, height / SCENE_HEIGHT);
@@ -864,14 +872,22 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
         )}
       </View>
 
+      {/* Keep the hint left of the bed and bowl, whatever the screen shape or font scale. */}
       <Text
         pointerEvents="none"
+        maxFontSizeMultiplier={1.3}
         style={[
           styles.hint,
           {
             left: insets.left + 12,
             bottom: insets.bottom + 14,
-            maxWidth: Math.max(150, width - inventoryWidth - insets.left - insets.right - 42),
+            maxWidth: Math.max(
+              150,
+              Math.min(
+                width - inventoryWidth - insets.left - insets.right - 42,
+                offsetX + HINT_RIGHT_LIMIT_SCENE_X * scale - insets.left - 12,
+              ),
+            ),
           },
         ]}
       >
@@ -1067,6 +1083,7 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
                           <Text style={styles.decorationItemPrice}>
                             {item.price === 0 ? 'Free' : `${item.price} coins`}
                             {owned ? ' · Owned' : ''}
+                            {isHolidayDecoration(item.id) ? ' · Holiday' : ''}
                           </Text>
                         </View>
                         <Pressable
@@ -1750,7 +1767,11 @@ const styles = StyleSheet.create({
     color: '#573722',
     fontSize: 10,
     fontWeight: '800',
-    textShadowColor: '#fff3d6',
-    textShadowRadius: 4,
+    lineHeight: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 243, 214, 0.88)',
+    overflow: 'hidden',
   },
 });

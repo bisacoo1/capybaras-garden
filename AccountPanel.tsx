@@ -14,6 +14,7 @@ import {
   prepareAccountSave,
   prepareGuestSave,
   syncCurrentGameSave,
+  type SaveSyncResult,
 } from './accountSave';
 import {
   setAccountUsername,
@@ -24,6 +25,11 @@ import {
 import { isValidUsername, normalizeUsername } from './accountRules';
 import { useGameStore } from './gameStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+
+const describeSyncResult = (result: SaveSyncResult) =>
+  result.discardedLocalChanges
+    ? 'Your progress changed on another device. Unsynced changes here were backed up.'
+    : 'Account progress is up to date.';
 
 type SyncStatus = 'guest' | 'syncing' | 'synced' | 'pending' | 'offline' | 'error';
 type AuthMode = 'sign-in' | 'sign-up';
@@ -116,9 +122,9 @@ export default function AccountPanel({
     setSyncMessage('Checking your account progress…');
 
     try {
-      await prepareAccountSave(userId);
+      const result = await prepareAccountSave(userId);
       updateSyncStatus('synced');
-      setSyncMessage('Account progress is up to date.');
+      setSyncMessage(describeSyncResult(result));
       cloudReadyRef.current = true;
     } catch (error) {
       const message = errorMessage(error);
@@ -146,9 +152,9 @@ export default function AccountPanel({
     setSyncMessage('Syncing your account progress…');
 
     try {
-      await syncCurrentGameSave(userId, expectedSave);
+      const result = await syncCurrentGameSave(userId, expectedSave);
       updateSyncStatus('synced');
-      setSyncMessage('Account progress is up to date.');
+      setSyncMessage(describeSyncResult(result));
       cloudReadyRef.current = true;
     } catch (error) {
       updateSyncStatus(onlineRef.current ? 'error' : 'offline');
@@ -249,10 +255,10 @@ export default function AccountPanel({
             if (!baseline) throw new Error('The cloud sync baseline is missing.');
             return syncCurrentGameSave(userId, baseline);
           })
-          .then(() => {
+          .then((result) => {
             cloudReadyRef.current = true;
             updateSyncStatus('synced');
-            setSyncMessage('Account progress is up to date.');
+            setSyncMessage(describeSyncResult(result));
           })
           .catch((error: unknown) => {
             const message = errorMessage(error);

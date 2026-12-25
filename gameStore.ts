@@ -17,6 +17,8 @@ import {
   createEmptyFertilizerInventory,
   createAnimalRequests,
   createEmptyPlots,
+  getPlantingBlockReason,
+  mergeSavedPlots,
   createPetCareState,
   CROPS,
   decayPetCare,
@@ -59,7 +61,11 @@ import {
   getDecorationItem,
   type PlacedDecorations,
 } from './decoration';
-import { placeOwnedDecoration, purchaseDecorationItem } from './decorationRules';
+import {
+  isHolidayDecorationOnSale,
+  placeOwnedDecoration,
+  purchaseDecorationItem,
+} from './decorationRules';
 import {
   applyFriendGift,
   spendFriendGift,
@@ -132,7 +138,10 @@ type GameState = {
   appliedFriendGiftIds: string[];
   commitPlayerPosition: (player: PlayerPosition, facing: Direction) => void;
   waterFacingPlot: (context?: PlayerActionContext, now?: number) => 'watered' | 'empty' | 'dry' | 'ripe';
-  plantOrHarvest: (context?: PlayerActionContext, now?: number) => 'planted' | 'harvested' | 'golden-harvested' | 'no-seeds' | 'not-ripe' | 'empty';
+  plantOrHarvest: (
+    context?: PlayerActionContext,
+    now?: number,
+  ) => 'planted' | 'harvested' | 'golden-harvested' | 'no-seeds' | 'locked' | 'not-ripe' | 'empty';
   fertilizeFacingPlot: (
     fertilizer: FertilizerType,
     context?: PlayerActionContext,
@@ -299,8 +308,8 @@ export const useGameStore = create<GameState>()(
         if (!plot) return 'empty';
         if (!plot.crop) {
           const crop = state.selectedSeed;
-          if (state.seeds[crop] <= 0) return 'no-seeds';
-          if (CROPS[crop].unlockLevel > state.level) return 'no-seeds';
+          const blocked = getPlantingBlockReason(crop, state.level, state.seeds);
+          if (blocked) return blocked;
           set((current) => ({
             seeds: { ...current.seeds, [crop]: current.seeds[crop] - 1 },
             plots: {
@@ -561,6 +570,9 @@ export const useGameStore = create<GameState>()(
         const item = getDecorationItem(id);
         if (!item) return 'missing';
         const state = get();
+        if (!state.ownedDecorations.includes(id) && !isHolidayDecorationOnSale(id, new Date())) {
+          return 'missing';
+        }
         const purchase = purchaseDecorationItem(state.ownedDecorations, state.coins, item);
         if (purchase.result === 'bought') {
           set({ coins: purchase.coins, ownedDecorations: purchase.ownedItems });
@@ -769,7 +781,7 @@ export const useGameStore = create<GameState>()(
           persistedState && typeof persistedState === 'object' && !Array.isArray(persistedState)
             ? (persistedState as Partial<PersistedGameState>)
             : {};
-        const plots = { ...currentState.plots, ...savedState.plots };
+        const plots = mergeSavedPlots(currentState.plots, savedState.plots);
 
         return {
           ...currentState,

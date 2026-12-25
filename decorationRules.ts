@@ -1,4 +1,18 @@
 import type { DecorationItem, PlacedDecorations } from './decoration';
+import { isChristmasSeason } from './seasonalTheme.ts';
+
+// Holiday decorations are sold only during the Christmas season. Owned pieces stay placeable all year.
+export const HOLIDAY_DECORATION_IDS: readonly string[] = [
+  'christmas_tree',
+  'stocking',
+  'wreath',
+  'gift_box',
+];
+
+export const isHolidayDecoration = (id: string) => HOLIDAY_DECORATION_IDS.includes(id);
+
+export const isHolidayDecorationOnSale = (id: string, date: Date) =>
+  !isHolidayDecoration(id) || isChristmasSeason(date);
 
 export type DecorationPurchaseResult =
   | { result: 'bought'; coins: number; ownedItems: string[] }

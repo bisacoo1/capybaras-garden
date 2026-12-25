@@ -439,6 +439,24 @@ export const awardExperience = (level: number, xp: number, amount: number) => {
   return { level: nextLevel, xp: nextXp };
 };
 
+// Plots come only from the save being loaded. Keeping the previous plots for missing keys would
+// carry one account's crops into another account's garden.
+// Why a seed cannot be planted right now, or null when planting is allowed.
+export const getPlantingBlockReason = (
+  crop: CropType,
+  level: number,
+  seeds: Record<CropType, number>,
+): 'locked' | 'no-seeds' | null => {
+  if (CROPS[crop].unlockLevel > level) return 'locked';
+  if (seeds[crop] <= 0) return 'no-seeds';
+  return null;
+};
+
+export const mergeSavedPlots = (
+  _currentPlots: Record<string, GardenPlot>,
+  savedPlots: Record<string, GardenPlot> | undefined,
+): Record<string, GardenPlot> => (savedPlots ? { ...createEmptyPlots(), ...savedPlots } : {});
+
 export const createEmptyPlots = (): Record<string, GardenPlot> =>
   Object.fromEntries(
     PLOT_CELLS.map(({ col, row }) => [

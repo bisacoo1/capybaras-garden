@@ -79,7 +79,11 @@ import { isChristmasSeason } from './seasonalTheme';
 import { WINTER_SCENERY_PLACEMENTS } from './winterGarden';
 import HouseScreen from './HouseScreen';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
-import { getSyncedCloudSave, refreshSyncedSaveBaseline } from './accountSave';
+import {
+  applyGuardDogCollectionToSyncedSave,
+  getSyncedCloudSave,
+  refreshSyncedSaveBaseline,
+} from './accountSave';
 import {
   parseGuardDogCollectionNotices,
   parseFriendCropCollectionResult,
@@ -1003,6 +1007,12 @@ export default function GardenScreen({
             notice.crop,
             notice.collectedAt,
           );
+          void applyGuardDogCollectionToSyncedSave(
+            targetUserId,
+            notice.plotKey,
+            notice.crop,
+            notice.collectedAt,
+          );
         }
         setDogNotices(notices);
       } catch (error) {
@@ -1716,6 +1726,7 @@ export default function GardenScreen({
       harvested: 'Harvest collected!',
       'golden-harvested': 'Golden Carrot discovered! Added to your collection.',
       'no-seeds': `No ${CROPS[selectedSeed].seedLabel.toLowerCase()} available.`,
+      locked: `${CROPS[selectedSeed].label} seeds unlock at level ${CROPS[selectedSeed].unlockLevel}.`,
       'not-ripe': 'This crop needs more water before harvest.',
       empty: 'Face an empty soil plot to plant.',
     };
