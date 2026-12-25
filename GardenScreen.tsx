@@ -2922,6 +2922,30 @@ export default function GardenScreen({
         </View>
       )}
 
+      {gardenPlacementMode === 'shovel' && !shovelTarget && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close shovel"
+          onPress={() => {
+            setGardenPlacementMode(null);
+            setShovelTarget(null);
+            setPlacementCell(null);
+          }}
+          style={[
+            styles.placementConfirmButton,
+            styles.placementConfirmCancel,
+            {
+              position: 'absolute',
+              zIndex: 21,
+              top: insets.top + topHudMargin + 48 * topHudScale,
+              left: width / 2 + 118 * layout.uiScale,
+            },
+          ]}
+        >
+          <Text style={styles.placementConfirmCancelText}>✕</Text>
+        </Pressable>
+      )}
+
       <PanelOverlay visible={panel !== null} onRequestClose={() => changePanel(null)}>
         <View style={styles.scrim}>
           <View style={[styles.panel, panel === 'market' && styles.marketPanel, { width: panelWidth }]}>
