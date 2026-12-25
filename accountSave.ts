@@ -15,6 +15,7 @@ import { clearFriendCollectedPlot } from './guardDog';
 import { areSavesEqual, resolveSaveForSync } from './saveSnapshotRules';
 import { getSupabaseClient } from './supabaseClient';
 import type { GardenCell, GardenFencePlacement } from './gameRules';
+import { normalizeStallPositions } from './gameRules';
 import type { Json } from './supabaseDatabase';
 
 type CloudSaveRow = {
@@ -189,6 +190,7 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
     unlockedCells: value.unlockedCells ?? [],
     removedObstacles: value.removedObstacles ?? [],
     expandedParcels: value.expandedParcels ?? [],
+    stallPositions: normalizeStallPositions(value.stallPositions),
     appliedFriendGiftIds: value.appliedFriendGiftIds ?? [],
     settings: {
       ...value.settings,

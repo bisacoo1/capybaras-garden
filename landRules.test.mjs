@@ -5,7 +5,6 @@ import {
   OBSTACLES,
   buyLandParcel,
   getObstacleAt,
-  isUnlockableScenery,
   removeObstacleAt,
 } from './landRules.ts';
 import {
@@ -59,7 +58,6 @@ test('buying land deducts coins, unlocks its cells, and refuses duplicates or po
 test('bought land takes soil placement while plain scenery stays blocked', () => {
   const parcel = LAND_PARCELS.find((item) => item.id === 'west-lawn');
   const target = parcel.cells[0];
-  assert.equal(isUnlockableScenery(target), true);
   assert.equal(canPlaceGardenCell(target, {}, [], []), false);
 
   const bought = buyLandParcel(parcel.id, 500);

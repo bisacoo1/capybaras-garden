@@ -47,6 +47,12 @@ import {
   type GardenPlot,
   type PlayerPosition,
   type PetCareState,
+  DEFAULT_STALL_POSITIONS,
+  canPlaceStallAt,
+  normalizeStallPositions,
+  setActiveStallPositions,
+  type StallId,
+  type StallPositions,
 } from './gameRules';
 import {
   createEmptyEquippedOutfits,
@@ -98,6 +104,7 @@ export type GameSaveSnapshot = Pick<
   | 'gardenSoilTiles'
   | 'placedGardenFences'
   | 'unlockedCells'
+  | 'stallPositions'
   | 'removedObstacles'
   | 'expandedParcels'
   | 'player'
@@ -131,6 +138,7 @@ type GameState = {
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
   unlockedCells: GardenCell[];
+  stallPositions: StallPositions;
   removedObstacles: string[];
   expandedParcels: string[];
   player: PlayerPosition;
@@ -210,6 +218,9 @@ type GameState = {
   toggleSound: (enabled: boolean) => void;
   resetSave: () => void;
   removeObstacleAt: (cell: GardenCell) => 'removed' | 'none';
+  removeSoilTile: (cell: GardenCell) => 'removed' | 'has-crop' | 'none';
+  moveStall: (stall: StallId, anchor: GardenCell) => 'moved' | 'blocked';
+  removeFenceAt: (cell: GardenCell) => 'removed' | 'none';
   buyLandParcel: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
   grantTestingCurrency: (coins: number, gems: number) => void;
 };
@@ -234,6 +245,7 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   gardenSoilTiles: state.gardenSoilTiles,
   placedGardenFences: state.placedGardenFences,
   unlockedCells: state.unlockedCells,
+  stallPositions: state.stallPositions,
   removedObstacles: state.removedObstacles,
   expandedParcels: state.expandedParcels,
   player: state.player,
@@ -268,6 +280,7 @@ const initialState = () => {
     gardenSoilTiles: [],
     placedGardenFences: [],
     unlockedCells: [],
+    stallPositions: { ...DEFAULT_STALL_POSITIONS },
     removedObstacles: [],
     expandedParcels: [],
     player: { col: 7, row: 6 },
@@ -538,6 +551,55 @@ export const useGameStore = create<GameState>()(
           unlockedCells: removal.unlockedCells,
         });
         return 'removed';
+      },
+      // Removing empty purchased soil returns the tile to the soil inventory.
+      removeSoilTile: (cell) => {
+        const state = get();
+        const isPurchased = state.gardenSoilTiles.some(
+          (tile) => tile.col === cell.col && tile.row === cell.row,
+        );
+        if (!isPurchased) return 'none';
+        const key = `${cell.col},${cell.row}`;
+        if (state.plots[key]?.crop) return 'has-crop';
+        const plots = { ...state.plots };
+        delete plots[key];
+        set({
+          gardenSoilTiles: state.gardenSoilTiles.filter(
+            (tile) => !(tile.col === cell.col && tile.row === cell.row),
+          ),
+          plots,
+          soilInventory: state.soilInventory + 1,
+        });
+        return 'removed';
+      },
+      // Removing a placed fence returns the segment to the fence inventory.
+      removeFenceAt: (cell) => {
+        const state = get();
+        const isPlaced = state.placedGardenFences.some(
+          (fence) => fence.col === cell.col && fence.row === cell.row,
+        );
+        if (!isPlaced) return 'none';
+        set({
+          placedGardenFences: state.placedGardenFences.filter(
+            (fence) => !(fence.col === cell.col && fence.row === cell.row),
+          ),
+          fenceInventory: state.fenceInventory + 1,
+        });
+        return 'removed';
+      },
+      // Shop stalls can be moved to any open grass so the player can organize the farm.
+      moveStall: (stall, anchor) => {
+        const state = get();
+        const allowed = canPlaceStallAt(stall, anchor, {
+          plots: state.plots,
+          placedFences: state.placedGardenFences,
+          soilTiles: state.gardenSoilTiles,
+          unlockedCells: state.unlockedCells,
+          player: state.player,
+        });
+        if (!allowed) return 'blocked';
+        set({ stallPositions: { ...state.stallPositions, [stall]: { col: anchor.col, row: anchor.row } } });
+        return 'moved';
       },
       buyLandParcel: (id) => {
         const state = get();
@@ -820,6 +882,7 @@ export const useGameStore = create<GameState>()(
           gardenSoilTiles: savedState.gardenSoilTiles ?? [],
           placedGardenFences: savedState.placedGardenFences ?? [],
           unlockedCells: savedState.unlockedCells ?? [],
+          stallPositions: normalizeStallPositions(savedState.stallPositions),
           removedObstacles: savedState.removedObstacles ?? [],
           expandedParcels: savedState.expandedParcels ?? [],
           appliedFriendGiftIds: savedState.appliedFriendGiftIds ?? [],
@@ -870,6 +933,7 @@ export const useGameStore = create<GameState>()(
           gardenSoilTiles: savedState.gardenSoilTiles ?? currentState.gardenSoilTiles,
           placedGardenFences: savedState.placedGardenFences ?? currentState.placedGardenFences,
           unlockedCells: savedState.unlockedCells ?? currentState.unlockedCells,
+          stallPositions: normalizeStallPositions(savedState.stallPositions),
           removedObstacles: savedState.removedObstacles ?? currentState.removedObstacles,
           expandedParcels: savedState.expandedParcels ?? currentState.expandedParcels,
           appliedFriendGiftIds:
@@ -983,6 +1047,7 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
     gardenSoilTiles: state.gardenSoilTiles ?? [],
     placedGardenFences: state.placedGardenFences ?? [],
     unlockedCells: state.unlockedCells ?? [],
+    stallPositions: normalizeStallPositions(state.stallPositions),
     removedObstacles: state.removedObstacles ?? [],
     expandedParcels: state.expandedParcels ?? [],
     appliedFriendGiftIds: state.appliedFriendGiftIds ?? [],
@@ -1022,4 +1087,11 @@ useGameStore.subscribe(() => {
       console.error('Unable to save the guest garden for this device.', error);
     });
   }, 700);
+});
+
+// Keep the walking and placement rules in step with the saved stall positions.
+useGameStore.subscribe((state, previous) => {
+  if (state.stallPositions !== previous.stallPositions) {
+    setActiveStallPositions(state.stallPositions);
+  }
 });

@@ -106,6 +106,54 @@ export const SEED_STALL_CELLS: readonly GardenCell[] = Array.from(
   { length: 2 },
   (_, row) => Array.from({ length: 3 }, (_, col) => ({ col: col + 4, row: row + 7 })),
 ).flat();
+export type StallId = 'market' | 'seed';
+export type StallPositions = Record<StallId, GardenCell>;
+export const DEFAULT_STALL_POSITIONS: StallPositions = {
+  market: { col: 12, row: 5 },
+  seed: { col: 4, row: 7 },
+};
+// Every stall is a 3 × 2 block of cells. Its anchor is the top-left cell.
+export const STALL_FOOTPRINT = { cols: 3, rows: 2 } as const;
+const STALL_SPRITE_RECTS = { market: MARKET_STALL_POSITION, seed: SEED_STALL_POSITION } as const;
+let activeStallPositions: StallPositions = DEFAULT_STALL_POSITIONS;
+export const setActiveStallPositions = (positions: StallPositions) => {
+  activeStallPositions = positions;
+};
+export const getStallFootprint = (anchor: GardenCell): GardenCell[] =>
+  Array.from({ length: STALL_FOOTPRINT.rows }, (_, rowOffset) =>
+    Array.from({ length: STALL_FOOTPRINT.cols }, (_, colOffset) => ({
+      col: anchor.col + colOffset,
+      row: anchor.row + rowOffset,
+    })),
+  ).flat();
+// The stall art keeps its offset from the anchor cell when the stall moves.
+export const getStallSpriteRect = (stall: StallId, anchor: GardenCell) => {
+  const base = DEFAULT_STALL_POSITIONS[stall];
+  const rect = STALL_SPRITE_RECTS[stall];
+  return {
+    x: rect.x + (anchor.col - base.col) * TILE_SIZE,
+    y: rect.y + (anchor.row - base.row) * TILE_SIZE,
+    width: rect.width,
+    height: rect.height,
+  };
+};
+const isStallAnchor = (value: unknown): value is GardenCell =>
+  typeof value === 'object' &&
+  value !== null &&
+  Number.isInteger((value as GardenCell).col) &&
+  Number.isInteger((value as GardenCell).row) &&
+  (value as GardenCell).col >= 0 &&
+  (value as GardenCell).col <= 16 - STALL_FOOTPRINT.cols &&
+  (value as GardenCell).row >= 0 &&
+  (value as GardenCell).row <= 9 - STALL_FOOTPRINT.rows;
+// Saved stall positions from older saves or bad data fall back to the defaults.
+export const normalizeStallPositions = (value: unknown): StallPositions => {
+  const record = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  return {
+    market: isStallAnchor(record.market) ? { ...record.market } : { ...DEFAULT_STALL_POSITIONS.market },
+    seed: isStallAnchor(record.seed) ? { ...record.seed } : { ...DEFAULT_STALL_POSITIONS.seed },
+  };
+};
 export const CROPS: Record<
   CropType,
   { label: string; seedLabel: string; growMs: number; seedPrice: number; sellPrice: number; xp: number; unlockLevel: number }
@@ -489,6 +537,7 @@ export const isBlocked = (
   row: number,
   placedFences: readonly GardenFencePlacement[] = [],
   unlockedCells: readonly GardenCell[] = [],
+  ignoreStalls = false,
 ): boolean => {
   if (col < 0 || col >= 16 || row < 0 || row >= 9) return true;
   if (placedFences.some((fence) => fence.col === col && fence.row === row)) return true;
@@ -504,12 +553,11 @@ export const isBlocked = (
     !cleared && col >= 13 && col <= 14 && row >= 3 && row <= 4 && !(col === 13 && row === 3);
   const atFence = !cleared && col >= 8 && col <= 10 && row === 2;
   const atGardenFence = (col === 4 || col === 9) && (row === 4 || row === 5);
-  const atMarketStall = MARKET_STALL_CELLS.some(
-    (cell) => cell.col === col && cell.row === row,
-  );
-  const atSeedStall = SEED_STALL_CELLS.some(
-    (cell) => cell.col === col && cell.row === row,
-  );
+  const atStall =
+    !ignoreStalls &&
+    [activeStallPositions.market, activeStallPositions.seed].some((anchor) =>
+      getStallFootprint(anchor).some((cell) => cell.col === col && cell.row === row),
+    );
 
   return (
     inHouse ||
@@ -519,9 +567,38 @@ export const isBlocked = (
     atRightTree ||
     atFence ||
     atGardenFence ||
-    atMarketStall ||
-    atSeedStall
+    atStall
   );
+};
+
+export type StallPlacementContext = {
+  plots: Record<string, GardenPlot>;
+  placedFences: readonly GardenFencePlacement[];
+  soilTiles: readonly GardenCell[];
+  unlockedCells: readonly GardenCell[];
+  player: PlayerPosition;
+};
+// A stall can go on any open grass that is not the other stall, a plot, a path, a fence, or the capybara.
+export const canPlaceStallAt = (
+  stall: StallId,
+  anchor: GardenCell,
+  context: StallPlacementContext,
+): boolean => {
+  const otherStall = stall === 'market' ? 'seed' : 'market';
+  const otherCells = getStallFootprint(activeStallPositions[otherStall]);
+  const player = playerCell(context.player);
+  return getStallFootprint(anchor).every(({ col, row }) => {
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) return false;
+    const same = (cell: GardenCell) => cell.col === col && cell.row === row;
+    if (Object.prototype.hasOwnProperty.call(context.plots, `${col},${row}`)) return false;
+    if (GARDEN_PATH_CELLS.some(same)) return false;
+    if (context.soilTiles.some(same)) return false;
+    if (otherCells.some(same)) return false;
+    if (player.col === col && player.row === row) return false;
+    if (context.placedFences.some((fence) => fence.col === col && fence.row === row)) return false;
+    if (!context.unlockedCells.some(same) && GARDEN_SCENERY_CELLS.some(same)) return false;
+    return !isBlocked(col, row, context.placedFences, context.unlockedCells, true);
+  });
 };
 
 export const canPlaceGardenCell = (
