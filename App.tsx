@@ -31,6 +31,7 @@ import GardenScreen from './GardenScreen';
 import Snowfall from './Snowfall';
 import MusicVolumeControl from './MusicVolumeControl';
 import { useGameStore } from './gameStore';
+import HowToPlay, { hasSeenTutorial, markTutorialSeen } from './HowToPlay';
 import {
   cancelGardenAlerts,
   getGardenAlertsPreference,
@@ -99,6 +100,8 @@ function AppContent() {
   const [audioModeReady, setAudioModeReady] = useState(false);
   const [snowPreference, setSnowPreference] = useState<boolean | null>(null);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [tutorialVisible, setTutorialVisible] = useState(false);
+  const tutorialCheckedRef = useRef(false);
   const snowEnabled = snowPreference ?? christmasTheme;
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
   const [screen, setScreen] = useState<'menu' | 'garden'>('menu');
@@ -152,6 +155,27 @@ function AppContent() {
       disposeSoundEffects();
     };
   }, []);
+
+  // Show the guide the first time the garden opens. Later it is opened from Settings.
+  useEffect(() => {
+    if (screen !== 'garden' || !saveLoaded || tutorialCheckedRef.current) return;
+    tutorialCheckedRef.current = true;
+    hasSeenTutorial()
+      .then((seen) => {
+        if (!seen) setTutorialVisible(true);
+      })
+      .catch(() => {});
+  }, [screen, saveLoaded]);
+
+  const openTutorial = () => {
+    playSoundEffect('panel_open');
+    setPanel(null);
+    setTutorialVisible(true);
+  };
+  const closeTutorial = () => {
+    setTutorialVisible(false);
+    markTutorialSeen().catch(() => {});
+  };
 
   useEffect(() => {
     getGardenAlertsPreference()
@@ -379,11 +403,13 @@ function AppContent() {
   return (
     <View style={styles.screen}>
         <StatusBar hidden />
+        <HowToPlay visible={tutorialVisible} onClose={closeTutorial} />
         {screen === 'garden' ? (
           <GardenScreen
             snowEnabled={snowEnabled}
             onToggleSnow={setSnowPreference}
             onPreviewMusicVolume={previewMusicVolume}
+            onOpenTutorial={openTutorial}
           />
         ) : (
           <>
@@ -514,6 +540,14 @@ function AppContent() {
                   {Platform.OS !== 'web' && (
                     <SettingRow label="Alerts" enabled={alertsEnabled} onToggle={toggleMenuAlerts} />
                   )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Open how to play"
+                    onPress={openTutorial}
+                    style={styles.helpButton}
+                  >
+                    <Text style={styles.helpText}>How to play</Text>
+                  </Pressable>
                   <SettingRow
                     label="Snow"
                     enabled={snowEnabled}
@@ -664,6 +698,17 @@ const styles = StyleSheet.create({
   },
   panelTitle: { color: '#573722', fontSize: 24, fontWeight: '800' },
   settingsContent: { paddingBottom: 4 },
+  helpButton: {
+    minHeight: 42,
+    marginTop: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#c29a69',
+    borderRadius: 14,
+    backgroundColor: '#f4e6c8',
+  },
+  helpText: { color: '#573722', fontSize: 16, fontWeight: '800' },
   closeButton: {
     width: 36,
     height: 36,

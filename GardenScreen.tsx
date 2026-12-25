@@ -870,9 +870,11 @@ export default function GardenScreen({
   snowEnabled,
   onToggleSnow,
   onPreviewMusicVolume,
+  onOpenTutorial,
 }: {
   snowEnabled: boolean;
   onToggleSnow: (enabled: boolean) => void;
+  onOpenTutorial: () => void;
   onPreviewMusicVolume: (volume: number) => void;
 }) {
   const { width, height } = useWindowDimensions();
@@ -3471,6 +3473,18 @@ export default function GardenScreen({
                   }}
                 />
                 <AccountPanel />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Open how to play"
+                  onPress={() => {
+                    playSoundEffect('button_tap');
+                    changePanel(null);
+                    onOpenTutorial();
+                  }}
+                  style={styles.helpButton}
+                >
+                  <Text style={styles.helpText}>How to play</Text>
+                </Pressable>
                 <Pressable onPress={() => {
                   playSoundEffect('button_tap');
                   resetGame();
@@ -4569,6 +4583,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#f4a39a',
   },
   resetText: { color: '#573722', fontSize: 16, fontWeight: '800' },
+  helpButton: {
+    minHeight: 42,
+    marginTop: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#c29a69',
+    borderRadius: 14,
+    backgroundColor: '#f4e6c8',
+  },
+  helpText: { color: '#573722', fontSize: 16, fontWeight: '800' },
   friendGardenVisit: { flex: 1, overflow: 'hidden', backgroundColor: '#78c6e7' },
   friendGardenLoading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   friendGardenHeader: {
