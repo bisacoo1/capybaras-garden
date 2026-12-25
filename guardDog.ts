@@ -197,8 +197,16 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
     return null;
   }
   if (!['up', 'down', 'left', 'right'].includes(String(value.facing))) return null;
-  const gardenSoilTiles = parseCells(value.garden_soil_tiles);
-  if (!gardenSoilTiles || !Array.isArray(value.placed_garden_fences)) return null;
+  // This view is read-only, so entries that fail validation are skipped instead of hiding the
+  // whole garden. Skipped entries are logged so the cause can be found.
+  const skipped: string[] = [];
+  const gardenSoilTiles: GardenCell[] = [];
+  for (const tile of Array.isArray(value.garden_soil_tiles) ? value.garden_soil_tiles : []) {
+    const cell = parseCell(tile);
+    if (cell) gardenSoilTiles.push(cell);
+    else skipped.push(`soil tile ${JSON.stringify(tile)}`);
+  }
+  if (!Array.isArray(value.placed_garden_fences)) return null;
   const validPlotKeys = new Set(
     [...PLOT_CELLS, ...gardenSoilTiles].map(({ col, row }) => `${col},${row}`),
   );
@@ -210,7 +218,8 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
       !isRecord(fence) ||
       (fence.orientation !== 'horizontal' && fence.orientation !== 'vertical')
     ) {
-      return null;
+      skipped.push(`fence ${JSON.stringify(fence)}`);
+      continue;
     }
     placedGardenFences.push({ ...cell, orientation: fence.orientation });
   }
@@ -218,13 +227,15 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
 
   const plots: Record<string, GardenPlot> = {};
   for (const [key, plot] of Object.entries(value.plots)) {
-    if (!validPlotKeys.has(key) || !isRecord(plot)) return null;
-    const crop = plot.crop;
+    const crop = isRecord(plot) ? plot.crop : undefined;
     if (
-      crop !== null &&
-      (typeof crop !== 'string' || !Object.prototype.hasOwnProperty.call(CROPS, crop))
+      !validPlotKeys.has(key) ||
+      !isRecord(plot) ||
+      (crop !== null &&
+        (typeof crop !== 'string' || !Object.prototype.hasOwnProperty.call(CROPS, crop)))
     ) {
-      return null;
+      skipped.push(`plot ${key} ${JSON.stringify(plot)}`);
+      continue;
     }
     if (
       !Number.isInteger(plot.stage) ||
@@ -242,7 +253,8 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
         (!isFiniteNumber(plot.growthDuration) || plot.growthDuration < 0)) ||
       (plot.isGolden !== undefined && typeof plot.isGolden !== 'boolean')
     ) {
-      return null;
+      skipped.push(`plot ${key} ${JSON.stringify(plot)}`);
+      continue;
     }
     plots[key] = {
       crop: crop as CropType | null,
@@ -268,6 +280,9 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
   }
   const dog = parseGuardDogStatus(value.dog_status);
   if (!dog) return null;
+  if (skipped.length > 0) {
+    console.warn(`Friend garden: skipped ${skipped.length} invalid entries`, skipped);
+  }
 
   return {
     ownerId: value.owner_id,

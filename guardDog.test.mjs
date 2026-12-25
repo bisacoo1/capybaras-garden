@@ -162,9 +162,10 @@ test('friend garden response validates plot data before exposing it to visitors'
     equippedOutfits: { body: null, neck: null, face: null, head: null },
     dog: { isAwake: false, awakeUntil: null, freeFeedAvailable: true },
   });
-  assert.equal(
-    parseFriendGarden({ ...garden, plots: { '99,4': { crop: 'carrot', stage: 2, wateredUntil: null } } }),
-    null,
+  assert.deepEqual(
+    parseFriendGarden({ ...garden, plots: { '99,4': { crop: 'carrot', stage: 2, wateredUntil: null } } })
+      ?.plots,
+    {},
   );
   const fertilizedGarden = parseFriendGarden({
     ...garden,
@@ -261,4 +262,30 @@ test('friend garden accepts the shapes the server validator allows', () => {
     plots: { '5,4': { crop: 'carrot', stage: 1, wateredUntil: 5, fertilizer: 'none' } },
   });
   assert.equal(noneFertilizer?.plots['5,4'].fertilizer, null);
+});
+
+test('friend garden skips invalid plots, fences, and soil tiles instead of hiding the garden', () => {
+  const garden = {
+    owner_id: 'owner-id',
+    owner_nickname: 'Mochi',
+    plots: {
+      '5,4': { crop: 'carrot', stage: 2, wateredUntil: null },
+      '99,4': { crop: 'carrot', stage: 2, wateredUntil: null },
+      '6,4': { crop: 'mystery', stage: 1, wateredUntil: null },
+    },
+    garden_soil_tiles: [{ col: 6, row: 4 }, { col: 99, row: 99 }],
+    placed_garden_fences: [
+      { col: 4, row: 4, orientation: 'horizontal' },
+      { col: 4, row: 5, orientation: 'diagonal' },
+    ],
+    player: { col: 7, row: 6 },
+    facing: 'up',
+    equipped_outfits: { body: null, neck: null, face: null, head: null },
+    dog_status: asleepStatus,
+  };
+  const parsed = parseFriendGarden(garden);
+  assert.ok(parsed, 'invalid entries should not reject the garden');
+  assert.deepEqual(Object.keys(parsed.plots), ['5,4']);
+  assert.deepEqual(parsed.gardenSoilTiles, [{ col: 6, row: 4 }]);
+  assert.deepEqual(parsed.placedGardenFences, [{ col: 4, row: 4, orientation: 'horizontal' }]);
 });
