@@ -120,17 +120,6 @@ const parseCell = (value: unknown): GardenCell | null => {
   return { col, row };
 };
 
-const parseCells = (value: unknown): GardenCell[] | null => {
-  if (!Array.isArray(value)) return null;
-  const cells: GardenCell[] = [];
-  for (const entry of value) {
-    const cell = parseCell(entry);
-    if (!cell) return null;
-    cells.push(cell);
-  }
-  return cells;
-};
-
 export const parseGuardDogStatus = (value: unknown): GuardDogStatus | null => {
   if (
     !isRecord(value) ||

@@ -1560,10 +1560,17 @@ export default function GardenScreen({
     Math.max(1, width - insets.left - insets.right) / TOP_HUD_DESIGN_WIDTH,
   );
   const topHudMargin = 5 * topHudScale;
-  const controlSize = Math.max(44, 40 * layout.uiScale);
   const controlGap = 8 * layout.uiScale;
   const settingsSize = Math.max(44, 34 * topHudScale);
   const friendsHudSize = Math.max(44, settingsSize);
+  // The action column sits under the Friends button on the left. On short screens, shrink the
+  // buttons so the column stays on screen instead of running off the top.
+  const friendsBottomY =
+    insets.top + margin + 46 * layout.uiScale + Math.max(36, 22 * layout.uiScale) + 6 * layout.uiScale + friendsHudSize;
+  const actionColumnRoom = height - friendsBottomY - insets.bottom - margin - 12;
+  // Six buttons of controlSize, plus the feed button (controlSize + 11), plus six gaps.
+  const fitControlSize = (actionColumnRoom - 11 - 6 * controlGap) / 7;
+  const controlSize = Math.max(36, Math.min(Math.max(44, 40 * layout.uiScale), fitControlSize));
   const hudIconSize = 14 * topHudScale;
   const hudTextSize = 9 * topHudScale;
 
@@ -2456,8 +2463,8 @@ export default function GardenScreen({
           style={[
             styles.friendsHudButton,
             {
-              right: insets.right + topHudMargin + (settingsSize - friendsHudSize) / 2,
-              top: insets.top + topHudMargin + settingsSize + 4 * topHudScale,
+              left: insets.left + margin,
+              top: insets.top + margin + 46 * layout.uiScale + Math.max(36, 22 * layout.uiScale) + 6 * layout.uiScale,
               width: friendsHudSize,
               height: friendsHudSize,
               borderRadius: friendsHudSize / 2,
@@ -2482,7 +2489,7 @@ export default function GardenScreen({
           style={[
             styles.actionStack,
             {
-              right: insets.right + margin,
+              left: insets.left + margin,
               bottom: insets.bottom + margin,
               gap: controlGap,
             },
