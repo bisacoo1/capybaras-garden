@@ -210,6 +210,8 @@ type GameState = {
   toggleSound: (enabled: boolean) => void;
   resetSave: () => void;
   removeObstacleAt: (cell: GardenCell) => 'removed' | 'none';
+  removeSoilTile: (cell: GardenCell) => 'removed' | 'has-crop' | 'none';
+  removeFenceAt: (cell: GardenCell) => 'removed' | 'none';
   buyLandParcel: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
   grantTestingCurrency: (coins: number, gems: number) => void;
 };
@@ -536,6 +538,41 @@ export const useGameStore = create<GameState>()(
         set({
           removedObstacles: removal.removedObstacles,
           unlockedCells: removal.unlockedCells,
+        });
+        return 'removed';
+      },
+      // Removing empty purchased soil returns the tile to the soil inventory.
+      removeSoilTile: (cell) => {
+        const state = get();
+        const isPurchased = state.gardenSoilTiles.some(
+          (tile) => tile.col === cell.col && tile.row === cell.row,
+        );
+        if (!isPurchased) return 'none';
+        const key = `${cell.col},${cell.row}`;
+        if (state.plots[key]?.crop) return 'has-crop';
+        const plots = { ...state.plots };
+        delete plots[key];
+        set({
+          gardenSoilTiles: state.gardenSoilTiles.filter(
+            (tile) => !(tile.col === cell.col && tile.row === cell.row),
+          ),
+          plots,
+          soilInventory: state.soilInventory + 1,
+        });
+        return 'removed';
+      },
+      // Removing a placed fence returns the segment to the fence inventory.
+      removeFenceAt: (cell) => {
+        const state = get();
+        const isPlaced = state.placedGardenFences.some(
+          (fence) => fence.col === cell.col && fence.row === cell.row,
+        );
+        if (!isPlaced) return 'none';
+        set({
+          placedGardenFences: state.placedGardenFences.filter(
+            (fence) => !(fence.col === cell.col && fence.row === cell.row),
+          ),
+          fenceInventory: state.fenceInventory + 1,
         });
         return 'removed';
       },

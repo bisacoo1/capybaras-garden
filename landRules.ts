@@ -12,7 +12,15 @@ const cellsInRect = (colStart: number, colEnd: number, rowStart: number, rowEnd:
     })),
   ).flat();
 
-export type ObstacleId = 'left-tree' | 'right-tree' | 'well' | 'north-fence';
+export type ObstacleId =
+  | 'left-tree'
+  | 'right-tree'
+  | 'well'
+  | 'north-fence'
+  | 'sunflower-left'
+  | 'sunflower-right'
+  | 'daisy-left'
+  | 'daisy-right';
 
 export const OBSTACLES: readonly { id: ObstacleId; label: string; cells: readonly GardenCell[] }[] = [
   { id: 'left-tree', label: 'Apple tree', cells: cellsInRect(0, 2, 0, 3) },
@@ -23,6 +31,10 @@ export const OBSTACLES: readonly { id: ObstacleId; label: string; cells: readonl
   },
   { id: 'well', label: 'Well', cells: cellsInRect(5, 7, 0, 2) },
   { id: 'north-fence', label: 'Fence', cells: cellsInRect(8, 10, 2, 2) },
+  { id: 'sunflower-left', label: 'Sunflower', cells: [{ col: 4, row: 3 }] },
+  { id: 'daisy-left', label: 'Daisy', cells: [{ col: 4, row: 6 }] },
+  { id: 'sunflower-right', label: 'Sunflower', cells: [{ col: 9, row: 7 }] },
+  { id: 'daisy-right', label: 'Daisy', cells: [{ col: 9, row: 8 }] },
 ];
 
 export type LandParcelId = 'pond-side' | 'west-lawn' | 'south-meadow' | 'east-meadow';

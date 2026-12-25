@@ -73,7 +73,7 @@ import {
   type PlayerPosition,
 } from './gameRules';
 import { useGameStore } from './gameStore';
-import { LAND_PARCELS, OBSTACLES, type ObstacleId } from './landRules';
+import { LAND_PARCELS, OBSTACLES } from './landRules';
 import Snowfall from './Snowfall';
 import MusicVolumeControl from './MusicVolumeControl';
 import { isChristmasSeason } from './seasonalTheme';
@@ -166,6 +166,58 @@ function PanelOverlay({
 }
 
 const ANIMAL_IDS: AnimalId[] = ['bunny', 'duck'];
+
+type ShovelBounds = { minCol: number; maxCol: number; minRow: number; maxRow: number };
+type ShovelTarget = {
+  key: string;
+  kind: 'obstacle' | 'soil' | 'fence';
+  label: string;
+  cell: GardenCell;
+  bounds: ShovelBounds;
+};
+const boundsOf = (cells: readonly GardenCell[]): ShovelBounds => ({
+  minCol: Math.min(...cells.map((item) => item.col)),
+  maxCol: Math.max(...cells.map((item) => item.col)),
+  minRow: Math.min(...cells.map((item) => item.row)),
+  maxRow: Math.max(...cells.map((item) => item.row)),
+});
+
+// The rabbit wanders to a random open grass cell each time the garden opens.
+const pickRabbitCell = (winter: boolean): GardenCell => {
+  const state = useGameStore.getState();
+  const winterCells: GardenCell[] = [];
+  if (winter) {
+    for (const placement of WINTER_SCENERY_PLACEMENTS) {
+      const firstCol = Math.floor(placement.x / TILE_SIZE);
+      const lastCol = Math.ceil((placement.x + placement.width) / TILE_SIZE) - 1;
+      const firstRow = Math.floor(placement.y / TILE_SIZE);
+      const lastRow = Math.ceil((placement.y + placement.height) / TILE_SIZE) - 1;
+      for (let row = firstRow; row <= lastRow; row += 1) {
+        for (let col = firstCol; col <= lastCol; col += 1) winterCells.push({ col, row });
+      }
+    }
+  }
+  const options: GardenCell[] = [];
+  for (let row = 0; row < 9; row += 1) {
+    for (let col = 0; col < 16; col += 1) {
+      const cell = { col, row };
+      if (
+        canPlaceGardenCell(
+          cell,
+          state.plots,
+          state.placedGardenFences,
+          [...state.gardenSoilTiles, ...winterCells],
+          state.unlockedCells,
+        )
+      ) {
+        options.push(cell);
+      }
+    }
+  }
+  return options.length > 0
+    ? options[Math.floor(Math.random() * options.length)]
+    : { col: 3, row: 1 };
+};
 const DAILY_TASK_IDS: DailyTaskId[] = ['water', 'harvest', 'care'];
 const ANIMAL_ART: Record<AnimalId, number> = {
   bunny: require('./assets_new/characters/bunny.png'),
@@ -309,6 +361,7 @@ function GardenCanvas({
   gardenSoilTiles,
   placedGardenFences,
   removedObstacles,
+  rabbitCell = { col: 3, row: 1 },
   dogAwake,
   dogBarking,
   dogHappy,
@@ -335,6 +388,7 @@ function GardenCanvas({
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
   removedObstacles: string[];
+  rabbitCell?: GardenCell;
   dogAwake: boolean;
   dogBarking: boolean;
   dogHappy: boolean;
@@ -622,12 +676,12 @@ function GardenCanvas({
           orientation === 'vertical' ? Math.PI / 2 : 0,
         ),
       )}
-      {drawImage(sunflower, 96, 72, 1, 1, 'garden-sunflower-left')}
-      {drawImage(sunflower, 216, 168, 1, 1, 'garden-sunflower-right')}
-      {drawImage(daisy, 96, 144, 1, 1, 'garden-flower-left')}
-      {drawImage(daisy, 216, 192, 1, 1, 'garden-flower-right')}
+      {!removedObstacles.includes('sunflower-left') && drawImage(sunflower, 96, 72, 1, 1, 'garden-sunflower-left')}
+      {!removedObstacles.includes('sunflower-right') && drawImage(sunflower, 216, 168, 1, 1, 'garden-sunflower-right')}
+      {!removedObstacles.includes('daisy-left') && drawImage(daisy, 96, 144, 1, 1, 'garden-flower-left')}
+      {!removedObstacles.includes('daisy-right') && drawImage(daisy, 216, 192, 1, 1, 'garden-flower-right')}
       {drawImage(duck, 45, 95, 1.25, 1.25, 'pond-duck')}
-      {drawImage(bunny, 72, 128, 1.5, 1.5, 'request-bunny')}
+      {drawImage(bunny, rabbitCell.col * TILE_SIZE, rabbitCell.row * TILE_SIZE, 1.5, 1.5, 'request-bunny')}
       {drawImage(dogHouse, 10, 148, 2, 2, 'guard-dog-house')}
       {drawImage(
         pendingFriendGiftCount > 0 ? mailboxNew : winterTheme ? mailbox : mailboxEmpty,
@@ -892,7 +946,8 @@ export default function GardenScreen({
   const [shopTab, setShopTab] = useState<ShopTab>('seeds');
   const [gardenPlacementMode, setGardenPlacementMode] = useState<GardenPlacementMode>(null);
   const [placementCell, setPlacementCell] = useState<GardenCell | null>(null);
-  const [shovelTarget, setShovelTarget] = useState<ObstacleId | null>(null);
+  const [shovelTarget, setShovelTarget] = useState<string | null>(null);
+  const [rabbitCell] = useState<GardenCell>(() => pickRabbitCell(winterTheme));
   const [fenceOrientation, setFenceOrientation] =
     useState<GardenFencePlacement['orientation']>('horizontal');
   const [selectedWardrobeItem, setSelectedWardrobeItem] = useState(WARDROBE_OUTFITS[0]?.id ?? '');
@@ -1112,7 +1167,6 @@ export default function GardenScreen({
   const removedObstacles = useGameStore((state) => state.removedObstacles);
   const expandedParcels = useGameStore((state) => state.expandedParcels);
   const buyLandParcel = useGameStore((state) => state.buyLandParcel);
-  const removeObstacleAt = useGameStore((state) => state.removeObstacleAt);
   const ownedOutfits = useGameStore((state) => state.ownedOutfits);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   const animalRequests = useGameStore((state) => state.animalRequests);
@@ -1741,13 +1795,40 @@ export default function GardenScreen({
     }
   };
 
+  // Everything the shovel can remove: obstacles, empty purchased soil, and placed fences.
+  const shovelTargets: ShovelTarget[] = [
+    ...OBSTACLES.filter((item) => !removedObstacles.includes(item.id)).map((item) => {
+      const bounds = boundsOf(item.cells);
+      return {
+        key: `obstacle:${item.id}`,
+        kind: 'obstacle' as const,
+        label: item.label,
+        cell: { col: bounds.minCol, row: bounds.minRow },
+        bounds,
+      };
+    }),
+    ...gardenSoilTiles
+      .filter((tile) => !plots[`${tile.col},${tile.row}`]?.crop)
+      .map((tile) => ({
+        key: `soil:${tile.col},${tile.row}`,
+        kind: 'soil' as const,
+        label: 'Soil tile',
+        cell: { col: tile.col, row: tile.row },
+        bounds: boundsOf([tile]),
+      })),
+    ...placedGardenFences.map((fence) => ({
+      key: `fence:${fence.col},${fence.row}`,
+      kind: 'fence' as const,
+      label: 'Fence',
+      cell: { col: fence.col, row: fence.row },
+      bounds: boundsOf([fence]),
+    })),
+  ];
+
   const startShovelMode = () => {
-    const remaining = OBSTACLES.filter(
-      (item) => !useGameStore.getState().removedObstacles.includes(item.id),
-    );
-    if (remaining.length === 0) {
+    if (shovelTargets.length === 0) {
       playSoundEffect('error');
-      showHint('Nothing left to clear.');
+      showHint('Nothing left to remove.');
       return;
     }
     finishPath();
@@ -1755,17 +1836,12 @@ export default function GardenScreen({
     setPlacementCell(null);
     setGardenPlacementMode('shovel');
     changePanel(null);
-    showHint('Tap a tree, the well, or the fence to clear it.');
+    showHint('Tap a tree, flower, fence, or empty soil to remove it.');
   };
 
-  const chooseShovelTarget = (id: ObstacleId) => {
-    const obstacle = OBSTACLES.find((item) => item.id === id);
-    if (!obstacle) return;
-    setShovelTarget(id);
-    setPlacementCell({
-      col: Math.min(...obstacle.cells.map((item) => item.col)),
-      row: Math.min(...obstacle.cells.map((item) => item.row)),
-    });
+  const chooseShovelTarget = (target: ShovelTarget) => {
+    setShovelTarget(target.key);
+    setPlacementCell(target.cell);
   };
 
   const useHand = () => {
@@ -1915,15 +1991,34 @@ export default function GardenScreen({
       ], unlockedCells));
 
   const confirmShovel = () => {
-    const obstacle = OBSTACLES.find((item) => item.id === shovelTarget);
-    const result = obstacle ? removeObstacleAt(obstacle.cells[0]) : 'none';
-    if (!obstacle || result !== 'removed') {
+    const target = shovelTargets.find((item) => item.key === shovelTarget);
+    if (!target) {
       playSoundEffect('error');
-      showHint('Nothing to clear there.');
+      showHint('Nothing to remove there.');
+      return;
+    }
+    const store = useGameStore.getState();
+    const outcome =
+      target.kind === 'obstacle'
+        ? store.removeObstacleAt(target.cell)
+        : target.kind === 'soil'
+          ? store.removeSoilTile(target.cell)
+          : store.removeFenceAt(target.cell);
+    if (outcome !== 'removed') {
+      playSoundEffect('error');
+      showHint(
+        outcome === 'has-crop'
+          ? 'Harvest the crop before removing this soil.'
+          : 'Nothing to remove there.',
+      );
       return;
     }
     playSoundEffect('button_tap');
-    showHint(`Cleared the ${obstacle.label.toLowerCase()}. Buy soil to plant here.`);
+    showHint(
+      target.kind === 'obstacle'
+        ? `Cleared the ${target.label.toLowerCase()}. Buy soil to plant here.`
+        : `Removed the ${target.label.toLowerCase()}. It went back to your inventory.`,
+    );
     setGardenPlacementMode(null);
     setShovelTarget(null);
     setPlacementCell(null);
@@ -2172,6 +2267,7 @@ export default function GardenScreen({
         gardenSoilTiles={gardenSoilTiles}
         placedGardenFences={placedGardenFences}
         removedObstacles={removedObstacles}
+        rabbitCell={rabbitCell}
         dogAwake={dogStatus.isAwake}
         dogBarking={false}
         dogHappy={dogHappy}
@@ -2234,33 +2330,29 @@ export default function GardenScreen({
         />
       )}
       {gardenPlacementMode === 'shovel' &&
-        OBSTACLES.filter((item) => !removedObstacles.includes(item.id)).map((obstacle) => {
-          const minCol = Math.min(...obstacle.cells.map((item) => item.col));
-          const maxCol = Math.max(...obstacle.cells.map((item) => item.col));
-          const minRow = Math.min(...obstacle.cells.map((item) => item.row));
-          const maxRow = Math.max(...obstacle.cells.map((item) => item.row));
-          const selected = shovelTarget === obstacle.id;
+        shovelTargets.map((target) => {
           const tile = TILE_SIZE * layout.scale;
+          const selected = shovelTarget === target.key;
           return (
             <Pressable
-              key={obstacle.id}
+              key={target.key}
               accessibilityRole="button"
-              accessibilityLabel={`Select the ${obstacle.label.toLowerCase()} to clear`}
+              accessibilityLabel={`Select the ${target.label.toLowerCase()} to remove`}
               accessibilityState={{ selected }}
-              onPress={() => chooseShovelTarget(obstacle.id)}
+              onPress={() => chooseShovelTarget(target)}
               style={[
                 styles.shovelTarget,
                 {
-                  left: layout.offsetX + minCol * tile,
-                  top: layout.offsetY + minRow * tile,
-                  width: (maxCol - minCol + 1) * tile,
-                  height: (maxRow - minRow + 1) * tile,
+                  left: layout.offsetX + target.bounds.minCol * tile,
+                  top: layout.offsetY + target.bounds.minRow * tile,
+                  width: (target.bounds.maxCol - target.bounds.minCol + 1) * tile,
+                  height: (target.bounds.maxRow - target.bounds.minRow + 1) * tile,
                   borderColor: selected ? '#267d38' : '#f2c14e',
                   backgroundColor: selected ? 'rgba(119, 206, 91, 0.45)' : 'rgba(242, 193, 78, 0.35)',
                 },
               ]}
             >
-              <Text style={styles.placementPreviewLabel}>{obstacle.label}</Text>
+              <Text style={styles.placementPreviewLabel}>{target.label}</Text>
             </Pressable>
           );
         })}
@@ -2394,7 +2486,7 @@ export default function GardenScreen({
         accessibilityRole="button"
         accessibilityLabel="Talk to the bunny about its request"
         onPress={() => openAnimalRequests('bunny', 'wave_hello')}
-        style={worldPosition(68, 124, 44, 44)}
+        style={worldPosition(rabbitCell.col * TILE_SIZE - 4, rabbitCell.row * TILE_SIZE - 4, 44, 44)}
       />
 
       <View
@@ -2728,7 +2820,7 @@ export default function GardenScreen({
             {gardenPlacementMode === 'shovel'
               ? shovelTarget
                 ? 'Tap ✓ to clear it · ✕ cancel'
-                : 'Tap a tree, the well, or the fence'
+                : 'Tap something to remove it'
               : placementIsValid
                 ? 'Drag to move · ✓ place · ✕ cancel'
                 : 'Red preview is blocked. Drag to another spot.'}
