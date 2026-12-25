@@ -62,6 +62,10 @@ import {
   type PlacedDecorations,
 } from './decoration';
 import {
+  removeObstacleAt as removeObstacleAtCell,
+  buyLandParcel as buyLandParcelRule,
+} from './landRules';
+import {
   isHolidayDecorationOnSale,
   placeOwnedDecoration,
   purchaseDecorationItem,
@@ -93,6 +97,9 @@ export type GameSaveSnapshot = Pick<
   | 'fenceInventory'
   | 'gardenSoilTiles'
   | 'placedGardenFences'
+  | 'unlockedCells'
+  | 'removedObstacles'
+  | 'expandedParcels'
   | 'player'
   | 'facing'
   | 'walkFrame'
@@ -123,6 +130,9 @@ type GameState = {
   fenceInventory: number;
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
+  unlockedCells: GardenCell[];
+  removedObstacles: string[];
+  expandedParcels: string[];
   player: PlayerPosition;
   facing: Direction;
   walkFrame: number;
@@ -199,6 +209,9 @@ type GameState = {
   setMusicVolume: (volume: number) => void;
   toggleSound: (enabled: boolean) => void;
   resetSave: () => void;
+  removeObstacleAt: (cell: GardenCell) => 'removed' | 'none';
+  buyLandParcel: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
+  grantTestingCurrency: (coins: number, gems: number) => void;
 };
 
 const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
@@ -220,6 +233,9 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   fenceInventory: state.fenceInventory,
   gardenSoilTiles: state.gardenSoilTiles,
   placedGardenFences: state.placedGardenFences,
+  unlockedCells: state.unlockedCells,
+  removedObstacles: state.removedObstacles,
+  expandedParcels: state.expandedParcels,
   player: state.player,
   facing: state.facing,
   walkFrame: state.walkFrame,
@@ -251,6 +267,9 @@ const initialState = () => {
     fenceInventory: 0,
     gardenSoilTiles: [],
     placedGardenFences: [],
+    unlockedCells: [],
+    removedObstacles: [],
+    expandedParcels: [],
     player: { col: 7, row: 6 },
     facing: 'up' as Direction,
     walkFrame: 0,
@@ -464,6 +483,7 @@ export const useGameStore = create<GameState>()(
             state.plots,
             state.placedGardenFences,
             [...state.gardenSoilTiles, ...blockedCells],
+            state.unlockedCells,
           )
         ) {
           return 'blocked';
@@ -494,12 +514,13 @@ export const useGameStore = create<GameState>()(
             state.plots,
             state.placedGardenFences,
             [...state.gardenSoilTiles, ...blockedCells],
+            state.unlockedCells,
           )
         ) {
           return 'blocked';
         }
         const fence = { ...cell, orientation };
-        if (!canPlayerOccupy(state.player, [...state.placedGardenFences, fence])) {
+        if (!canPlayerOccupy(state.player, [...state.placedGardenFences, fence], state.unlockedCells)) {
           return 'blocked';
         }
         set({
@@ -508,6 +529,36 @@ export const useGameStore = create<GameState>()(
         });
         return 'placed';
       },
+      removeObstacleAt: (cell) => {
+        const state = get();
+        const removal = removeObstacleAtCell(cell, state.removedObstacles, state.unlockedCells);
+        if (removal.result !== 'removed') return 'none';
+        set({
+          removedObstacles: removal.removedObstacles,
+          unlockedCells: removal.unlockedCells,
+        });
+        return 'removed';
+      },
+      buyLandParcel: (id) => {
+        const state = get();
+        const purchase = buyLandParcelRule(
+          id,
+          state.coins,
+          state.expandedParcels,
+          state.unlockedCells,
+        );
+        if (purchase.result === 'bought') {
+          set({
+            coins: purchase.coins,
+            expandedParcels: purchase.expandedParcels,
+            unlockedCells: purchase.unlockedCells,
+          });
+        }
+        return purchase.result;
+      },
+      // Testing grant used by the account panel for the BRAD001 test account.
+      grantTestingCurrency: (coins, gems) =>
+        set((state) => ({ coins: state.coins + coins, gems: state.gems + gems })),
       sellHarvest: (crop) => get().sellHarvestBatch({ [crop]: get().harvests[crop] }).sold[crop],
       sellHarvestBatch: (requested, goldenCarrotsRequested = 0) => {
         const state = get();
@@ -768,6 +819,9 @@ export const useGameStore = create<GameState>()(
           fenceInventory: savedState.fenceInventory ?? 0,
           gardenSoilTiles: savedState.gardenSoilTiles ?? [],
           placedGardenFences: savedState.placedGardenFences ?? [],
+          unlockedCells: savedState.unlockedCells ?? [],
+          removedObstacles: savedState.removedObstacles ?? [],
+          expandedParcels: savedState.expandedParcels ?? [],
           appliedFriendGiftIds: savedState.appliedFriendGiftIds ?? [],
           ownedDecorations: savedState.ownedDecorations ?? starterDecorations.owned,
           placedDecorations: {
@@ -815,6 +869,9 @@ export const useGameStore = create<GameState>()(
           fenceInventory: savedState.fenceInventory ?? currentState.fenceInventory,
           gardenSoilTiles: savedState.gardenSoilTiles ?? currentState.gardenSoilTiles,
           placedGardenFences: savedState.placedGardenFences ?? currentState.placedGardenFences,
+          unlockedCells: savedState.unlockedCells ?? currentState.unlockedCells,
+          removedObstacles: savedState.removedObstacles ?? currentState.removedObstacles,
+          expandedParcels: savedState.expandedParcels ?? currentState.expandedParcels,
           appliedFriendGiftIds:
             savedState.appliedFriendGiftIds ?? currentState.appliedFriendGiftIds,
           settings: {
@@ -925,6 +982,9 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
     fenceInventory: state.fenceInventory ?? 0,
     gardenSoilTiles: state.gardenSoilTiles ?? [],
     placedGardenFences: state.placedGardenFences ?? [],
+    unlockedCells: state.unlockedCells ?? [],
+    removedObstacles: state.removedObstacles ?? [],
+    expandedParcels: state.expandedParcels ?? [],
     appliedFriendGiftIds: state.appliedFriendGiftIds ?? [],
     settings: {
       ...state.settings,

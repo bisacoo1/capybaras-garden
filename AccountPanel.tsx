@@ -204,6 +204,9 @@ export default function AccountPanel({
   const accountProfileForSession =
     userId && accountProfile?.userId === userId ? accountProfile : null;
   const accountUsername = accountProfileForSession?.username ?? null;
+  // Testing grant for the BRAD001 account. It changes only the signed-in save, which syncs as usual.
+  const isTestingAccount = accountUsername?.toLowerCase() === 'brad001';
+  const grantTestingCurrency = useGameStore((state) => state.grantTestingCurrency);
 
   useEffect(() => {
     sessionIdRef.current = userId ?? null;
@@ -511,6 +514,18 @@ export default function AccountPanel({
           </Text>
           {(syncStatus === 'offline' || syncStatus === 'error') && (
             <AccountButton label="Retry account progress save" disabled={busy || !online} onPress={retrySync} />
+          )}
+          {isTestingAccount && (
+            <>
+              <AccountButton
+                label="Add 10,000 coins and 10,000 gems"
+                disabled={busy || syncStatus !== 'synced'}
+                onPress={() => grantTestingCurrency(10000, 10000)}
+              />
+              <Text style={styles.description}>
+                Testing account: each press adds 10,000 coins and 10,000 gems to this account.
+              </Text>
+            </>
           )}
           {onContinue && (
             <AccountButton

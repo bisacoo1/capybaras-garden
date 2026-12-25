@@ -488,18 +488,21 @@ export const isBlocked = (
   col: number,
   row: number,
   placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
 ): boolean => {
   if (col < 0 || col >= 16 || row < 0 || row >= 9) return true;
   if (placedFences.some((fence) => fence.col === col && fence.row === row)) return true;
 
+  // Cells the player cleared with the shovel or bought as land no longer hold the obstacle.
+  const cleared = unlockedCells.some((cell) => cell.col === col && cell.row === row);
   const atHouseDoorway = col >= 11 && col <= 13 && row === 2;
   const inHouse = col >= 11 && col <= 14 && row <= 2 && !atHouseDoorway;
   const inPond = col >= 1 && col <= 3 && row >= 3 && row <= 5;
-  const atWell = col >= 5 && col <= 7 && row <= 2;
-  const atLeftTree = col === 0 && row >= 2 && row <= 3;
+  const atWell = !cleared && col >= 5 && col <= 7 && row <= 2;
+  const atLeftTree = !cleared && col === 0 && row >= 2 && row <= 3;
   const atRightTree =
-    col >= 13 && col <= 14 && row >= 3 && row <= 4 && !(col === 13 && row === 3);
-  const atFence = col >= 8 && col <= 10 && row === 2;
+    !cleared && col >= 13 && col <= 14 && row >= 3 && row <= 4 && !(col === 13 && row === 3);
+  const atFence = !cleared && col >= 8 && col <= 10 && row === 2;
   const atGardenFence = (col === 4 || col === 9) && (row === 4 || row === 5);
   const atMarketStall = MARKET_STALL_CELLS.some(
     (cell) => cell.col === col && cell.row === row,
@@ -526,6 +529,7 @@ export const canPlaceGardenCell = (
   plots: Record<string, GardenPlot>,
   placedFences: readonly GardenFencePlacement[],
   blockedCells: readonly GardenCell[] = [],
+  unlockedCells: readonly GardenCell[] = [],
 ): boolean => {
   const { col, row } = cell;
   if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
@@ -535,15 +539,17 @@ export const canPlaceGardenCell = (
   return (
     !Object.prototype.hasOwnProperty.call(plots, key) &&
     !GARDEN_PATH_CELLS.some((pathCell) => pathCell.col === col && pathCell.row === row) &&
-    !GARDEN_SCENERY_CELLS.some((sceneryCell) => sceneryCell.col === col && sceneryCell.row === row) &&
+    (unlockedCells.some((unlocked) => unlocked.col === col && unlocked.row === row) ||
+      !GARDEN_SCENERY_CELLS.some((sceneryCell) => sceneryCell.col === col && sceneryCell.row === row)) &&
     !blockedCells.some((blockedCell) => blockedCell.col === col && blockedCell.row === row) &&
-    !isBlocked(col, row, placedFences)
+    !isBlocked(col, row, placedFences, unlockedCells)
   );
 };
 
 export const canPlayerOccupy = (
   player: PlayerPosition,
   placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
 ): boolean => {
   if (!Number.isFinite(player.col) || !Number.isFinite(player.row)) return false;
   const centerCol = player.col + PLAYER_CENTER_OFFSET_TILES;
@@ -554,7 +560,7 @@ export const canPlayerOccupy = (
   const maxRow = Math.floor(centerRow + PLAYER_RADIUS - Number.EPSILON);
   for (let row = minRow; row <= maxRow; row += 1) {
     for (let col = minCol; col <= maxCol; col += 1) {
-      if (isBlocked(col, row, placedFences)) return false;
+      if (isBlocked(col, row, placedFences, unlockedCells)) return false;
     }
   }
   return true;
@@ -563,8 +569,9 @@ export const canPlayerOccupy = (
 export const resolvePlayerPosition = (
   player: PlayerPosition,
   placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
 ): PlayerPosition => {
-  if (canPlayerOccupy(player, placedFences)) return player;
+  if (canPlayerOccupy(player, placedFences, unlockedCells)) return player;
   for (let distance = 0.05; distance <= 2; distance += 0.05) {
     for (let step = 0; step < 64; step += 1) {
       const angle = (step * Math.PI) / 32;
@@ -572,7 +579,7 @@ export const resolvePlayerPosition = (
         col: player.col + Math.cos(angle) * distance,
         row: player.row + Math.sin(angle) * distance,
       };
-      if (canPlayerOccupy(candidate, placedFences)) return candidate;
+      if (canPlayerOccupy(candidate, placedFences, unlockedCells)) return candidate;
     }
   }
   return { col: 7, row: 6 };
@@ -583,6 +590,7 @@ export const movePlayerByVector = (
   input: MovementVector,
   deltaSeconds: number,
   placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
 ): PlayerPosition => {
   const magnitude = Math.hypot(input.x, input.y);
   if (magnitude === 0 || deltaSeconds <= 0) return player;
@@ -594,10 +602,10 @@ export const movePlayerByVector = (
   let col = player.col;
   let row = player.row;
 
-  if (canPlayerOccupy({ col: col + deltaCol, row }, placedFences)) {
+  if (canPlayerOccupy({ col: col + deltaCol, row }, placedFences, unlockedCells)) {
     col += deltaCol;
   }
-  if (canPlayerOccupy({ col, row: row + deltaRow }, placedFences)) {
+  if (canPlayerOccupy({ col, row: row + deltaRow }, placedFences, unlockedCells)) {
     row += deltaRow;
   }
 
@@ -608,6 +616,7 @@ export const findPlayerPath = (
   start: PlayerPosition,
   destination: PlayerPosition,
   placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
 ): PlayerPosition[] => {
   const step = 0.25;
   const columns = 64;
@@ -629,7 +638,7 @@ export const findPlayerPath = (
       for (let col = Math.max(0, centerCol - 8); col <= Math.min(columns - 1, centerCol + 8); col += 1) {
         const node = toNode(col, row);
         const candidate = toPosition(node);
-        if (!canPlayerOccupy(candidate, placedFences)) continue;
+        if (!canPlayerOccupy(candidate, placedFences, unlockedCells)) continue;
         const distance = positionDistanceSquared(candidate, position);
         if (distance < nearestDistance) {
           nearest = node;
@@ -641,14 +650,14 @@ export const findPlayerPath = (
   };
 
   if (!Number.isFinite(destination.col) || !Number.isFinite(destination.row)) return [];
-  const safeStart = resolvePlayerPosition(start, placedFences);
+  const safeStart = resolvePlayerPosition(start, placedFences, unlockedCells);
   const startNode = nearestSafeNode(safeStart);
   if (startNode === null) return [];
 
   const targetCol = Math.max(0, Math.min(columns - 1, Math.round(destination.col / step)));
   const targetRow = Math.max(0, Math.min(rows - 1, Math.round(destination.row / step)));
   const targetNode = toNode(targetCol, targetRow);
-  const targetIsWalkable = canPlayerOccupy(toPosition(targetNode), placedFences);
+  const targetIsWalkable = canPlayerOccupy(toPosition(targetNode), placedFences, unlockedCells);
   const costs = new Float64Array(nodeCount);
   costs.fill(Infinity);
   const parents = new Int32Array(nodeCount);
@@ -729,12 +738,12 @@ export const findPlayerPath = (
         const nextNode = toNode(nextCol, nextRow);
         if (closed[nextNode]) continue;
         const nextPosition = toPosition(nextNode);
-        if (!canPlayerOccupy(nextPosition, placedFences)) continue;
+        if (!canPlayerOccupy(nextPosition, placedFences, unlockedCells)) continue;
         const diagonal = deltaCol !== 0 && deltaRow !== 0;
         if (
           diagonal &&
-          (!canPlayerOccupy({ col: currentPosition.col + deltaCol * step, row: currentPosition.row }, placedFences) ||
-            !canPlayerOccupy({ col: currentPosition.col, row: currentPosition.row + deltaRow * step }, placedFences))
+          (!canPlayerOccupy({ col: currentPosition.col + deltaCol * step, row: currentPosition.row }, placedFences, unlockedCells) ||
+            !canPlayerOccupy({ col: currentPosition.col, row: currentPosition.row + deltaRow * step }, placedFences, unlockedCells))
         ) {
           continue;
         }
@@ -772,6 +781,7 @@ export const findPlayerPathToAdjacentCell = (
   start: PlayerPosition,
   target: GardenCell,
   placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
 ): { path: PlayerPosition[]; destination: PlayerPosition; facing: Direction } | null => {
   const candidates: {
     cell: GardenCell;
@@ -790,9 +800,9 @@ export const findPlayerPathToAdjacentCell = (
       col: candidate.cell.col + 0.5 - PLAYER_CENTER_OFFSET_TILES,
       row: candidate.cell.row + 0.5 - PLAYER_CENTER_OFFSET_TILES,
     };
-    if (!canPlayerOccupy(destination, placedFences)) continue;
+    if (!canPlayerOccupy(destination, placedFences, unlockedCells)) continue;
 
-    const path = findPlayerPath(start, destination, placedFences);
+    const path = findPlayerPath(start, destination, placedFences, unlockedCells);
     const endpoint = path[path.length - 1] ?? start;
     if (Math.hypot(endpoint.col - destination.col, endpoint.row - destination.row) > 0.18) {
       continue;

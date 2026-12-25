@@ -115,6 +115,9 @@ const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => {
     (value.gardenSoilTiles === undefined || isGardenCellArray(value.gardenSoilTiles)) &&
     (value.placedGardenFences === undefined ||
       isGardenFencePlacementArray(value.placedGardenFences)) &&
+    (value.unlockedCells === undefined || isGardenCellArray(value.unlockedCells)) &&
+    (value.removedObstacles === undefined || isStringArray(value.removedObstacles)) &&
+    (value.expandedParcels === undefined || isStringArray(value.expandedParcels)) &&
     hasNumericValues(value.seeds) &&
     hasNumericValues(value.harvests) &&
     plotsValid &&
@@ -183,6 +186,9 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
     goldenCarrots: value.goldenCarrots ?? 0,
     gardenSoilTiles: value.gardenSoilTiles ?? [],
     placedGardenFences: value.placedGardenFences ?? [],
+    unlockedCells: value.unlockedCells ?? [],
+    removedObstacles: value.removedObstacles ?? [],
+    expandedParcels: value.expandedParcels ?? [],
     appliedFriendGiftIds: value.appliedFriendGiftIds ?? [],
     settings: {
       ...value.settings,

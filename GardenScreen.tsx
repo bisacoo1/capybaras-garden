@@ -73,6 +73,7 @@ import {
   type PlayerPosition,
 } from './gameRules';
 import { useGameStore } from './gameStore';
+import { LAND_PARCELS, getObstacleAt } from './landRules';
 import Snowfall from './Snowfall';
 import MusicVolumeControl from './MusicVolumeControl';
 import { isChristmasSeason } from './seasonalTheme';
@@ -307,6 +308,7 @@ function GardenCanvas({
   plots,
   gardenSoilTiles,
   placedGardenFences,
+  removedObstacles,
   dogAwake,
   dogBarking,
   dogHappy,
@@ -332,6 +334,7 @@ function GardenCanvas({
   plots: Record<string, GardenPlot>;
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
+  removedObstacles: string[];
   dogAwake: boolean;
   dogBarking: boolean;
   dogHappy: boolean;
@@ -598,12 +601,12 @@ function GardenCanvas({
         );
       })}
 
-      {drawImage(appleTree, 0, 12, 2.75, 2.75, 'tree-left')}
-      {drawImage(appleTree, 328, 42, 2.25, 2.25, 'tree-right')}
-      {drawImage(well, 132, 10, 2, 2, 'well')}
-      {drawImage(fence, 192, 48, 1, 1, 'fence-1')}
-      {drawImage(fence, 216, 48, 1, 1, 'fence-2')}
-      {drawImage(fence, 240, 48, 1, 1, 'fence-3')}
+      {!removedObstacles.includes('left-tree') && drawImage(appleTree, 0, 12, 2.75, 2.75, 'tree-left')}
+      {!removedObstacles.includes('right-tree') && drawImage(appleTree, 328, 42, 2.25, 2.25, 'tree-right')}
+      {!removedObstacles.includes('well') && drawImage(well, 132, 10, 2, 2, 'well')}
+      {!removedObstacles.includes('north-fence') && drawImage(fence, 192, 48, 1, 1, 'fence-1')}
+      {!removedObstacles.includes('north-fence') && drawImage(fence, 216, 48, 1, 1, 'fence-2')}
+      {!removedObstacles.includes('north-fence') && drawImage(fence, 240, 48, 1, 1, 'fence-3')}
       {drawImage(fence, 96, 96, 1, 1, 'garden-fence-left-1', Math.PI / 2)}
       {drawImage(fence, 96, 120, 1, 1, 'garden-fence-left-2', Math.PI / 2)}
       {drawImage(fence, 216, 96, 1, 1, 'garden-fence-right-1', Math.PI / 2)}
@@ -1104,6 +1107,11 @@ export default function GardenScreen({
   const fenceInventory = useGameStore((state) => state.fenceInventory);
   const gardenSoilTiles = useGameStore((state) => state.gardenSoilTiles);
   const placedGardenFences = useGameStore((state) => state.placedGardenFences);
+  const unlockedCells = useGameStore((state) => state.unlockedCells);
+  const removedObstacles = useGameStore((state) => state.removedObstacles);
+  const expandedParcels = useGameStore((state) => state.expandedParcels);
+  const buyLandParcel = useGameStore((state) => state.buyLandParcel);
+  const removeObstacleAt = useGameStore((state) => state.removeObstacleAt);
   const ownedOutfits = useGameStore((state) => state.ownedOutfits);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   const animalRequests = useGameStore((state) => state.animalRequests);
@@ -1138,8 +1146,8 @@ export default function GardenScreen({
   const toggleSound = useGameStore((state) => state.toggleSound);
   const resetSave = useGameStore((state) => state.resetSave);
   const resolvedSavedPlayer = useMemo(
-    () => resolvePlayerPosition(savedPlayer, placedGardenFences),
-    [placedGardenFences, savedPlayer],
+    () => resolvePlayerPosition(savedPlayer, placedGardenFences, unlockedCells),
+    [placedGardenFences, savedPlayer, unlockedCells],
   );
   const playerPosition = playerPositionOverride ?? resolvedSavedPlayer;
   const facing = facingOverride ?? savedFacing;
@@ -1204,6 +1212,7 @@ export default function GardenScreen({
     facingOverride,
     placedGardenFences,
     playerPositionOverride,
+    unlockedCells,
     resolvedSavedPlayer,
     savedFacing,
     savedPlayer,
@@ -1250,6 +1259,7 @@ export default function GardenScreen({
         input,
         moveDuration,
         placedGardenFences,
+        unlockedCells,
       );
       if (movedPosition === previousPosition) {
         if (isMovingRef.current) {
@@ -1263,6 +1273,7 @@ export default function GardenScreen({
             previousPosition,
             destinationRef.current,
             placedGardenFences,
+            unlockedCells,
           );
           if (pathRef.current.length === 0) finishPathRef.current();
         }
@@ -1320,7 +1331,7 @@ export default function GardenScreen({
     };
     frameId = requestAnimationFrame(updateMovement);
     return () => cancelAnimationFrame(frameId);
-  }, [isPathActive, placedGardenFences]);
+  }, [isPathActive, placedGardenFences, unlockedCells]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -1587,6 +1598,7 @@ export default function GardenScreen({
         playerPositionRef.current,
         targetPlot,
         placedGardenFences,
+        unlockedCells,
       );
       if (plotPath) {
         destinationRef.current = plotPath.destination;
@@ -1608,6 +1620,7 @@ export default function GardenScreen({
       playerPositionRef.current,
       destination,
       placedGardenFences,
+      unlockedCells,
     );
     stalledSeconds.current = 0;
     if (pathRef.current.length === 0) finishPath();
@@ -1713,6 +1726,23 @@ export default function GardenScreen({
     }
   };
 
+  const useShovel = () => {
+    const state = useGameStore.getState();
+    const plotKey = facingPlotKey(state.player, state.facing);
+    const [col, row] = plotKey.split(',').map(Number);
+    const cell = { col, row };
+    const obstacle = getObstacleAt(cell, state.removedObstacles);
+    if (!obstacle) {
+      playSoundEffect('error');
+      showHint('Nothing to clear here. Face a tree, the well, or the fence.');
+      return;
+    }
+    if (removeObstacleAt(cell) === 'removed') {
+      playSoundEffect('button_tap');
+      showHint(`Cleared the ${obstacle.label.toLowerCase()}. Buy soil to plant here.`);
+    }
+  };
+
   const useHand = () => {
     const previousLevel = useGameStore.getState().level;
     const result = plantOrHarvest({ player: playerPositionRef.current, facing: facingRef.current });
@@ -1780,12 +1810,12 @@ export default function GardenScreen({
     ];
     return candidates.find(
       (cell) =>
-        canPlaceGardenCell(cell, state.plots, state.placedGardenFences, blockedCells) &&
+        canPlaceGardenCell(cell, state.plots, state.placedGardenFences, blockedCells, state.unlockedCells) &&
         (mode !== 'fence' ||
           canPlayerOccupy(playerPositionRef.current, [
             ...state.placedGardenFences,
             { ...cell, orientation: 'horizontal' },
-          ])),
+          ], state.unlockedCells)),
     );
   };
 
@@ -1850,12 +1880,12 @@ export default function GardenScreen({
     canPlaceGardenCell(placementCell, plots, placedGardenFences, [
       ...gardenSoilTiles,
       ...getBuildBlockedCells(playerPosition),
-    ]) &&
+    ], unlockedCells) &&
     (gardenPlacementMode !== 'fence' ||
       canPlayerOccupy(playerPosition, [
         ...placedGardenFences,
         { ...placementCell, orientation: fenceOrientation },
-      ]));
+      ], unlockedCells));
 
   const placeGardenItemAt = (cell: GardenCell) => {
     if (!gardenPlacementMode) return;
@@ -2095,6 +2125,7 @@ export default function GardenScreen({
         plots={plots}
         gardenSoilTiles={gardenSoilTiles}
         placedGardenFences={placedGardenFences}
+        removedObstacles={removedObstacles}
         dogAwake={dogStatus.isAwake}
         dogBarking={false}
         dogHappy={dogHappy}
@@ -2490,6 +2521,9 @@ export default function GardenScreen({
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={`Plant ${CROPS[selectedSeed].label} or harvest`} onPress={useHand} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_hand.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Use the shovel on the facing tile to clear an obstacle" onPress={useShovel} style={{ width: controlSize, height: controlSize }}>
+            <PixelIcon source={require('./assets_new/ui/action_shovel.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Open inventory" onPress={() => changePanel('inventory')} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_bag.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
@@ -3187,6 +3221,50 @@ export default function GardenScreen({
                     </View>
                   </View>
                 ))}
+                <Text style={styles.sectionLabel}>Expand land</Text>
+                <Text style={styles.panelIntro}>
+                  Buy grass beside your farm. Bought land takes soil and fences.
+                </Text>
+                {LAND_PARCELS.map((parcel) => {
+                  const owned = expandedParcels.includes(parcel.id);
+                  const unaffordable = !owned && coins < parcel.price;
+                  return (
+                    <View key={parcel.id} style={styles.gardenShopCard}>
+                      <View style={styles.gardenShopItem}>
+                        <View style={styles.shopCopy}>
+                          <Text style={styles.shopName}>{parcel.label}</Text>
+                          <Text style={styles.shopDetail}>
+                            {parcel.cells.length} tile{parcel.cells.length === 1 ? '' : 's'} ·{' '}
+                            {owned ? 'Owned' : `${parcel.price} coins`}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.gardenShopActions}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            owned ? `${parcel.label} is owned` : `Buy ${parcel.label} for ${parcel.price} coins`
+                          }
+                          accessibilityState={{ disabled: owned || unaffordable }}
+                          disabled={owned || unaffordable}
+                          onPress={() => {
+                            const result = buyLandParcel(parcel.id);
+                            if (result === 'bought') {
+                              playSoundEffect('button_tap');
+                              showHint(`${parcel.label} is yours. You can plant there now.`);
+                            } else if (result === 'poor') {
+                              playSoundEffect('error');
+                              showHint('Not enough coins for that land.');
+                            }
+                          }}
+                          style={[styles.gardenShopAction, (owned || unaffordable) && styles.disabledButton]}
+                        >
+                          <Text style={styles.gardenShopActionText}>{owned ? 'Owned' : 'Buy'}</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })}
               </>
             )}
 
@@ -3749,6 +3827,8 @@ function FriendGardenVisitModal({
             plots={garden.plots}
             gardenSoilTiles={garden.gardenSoilTiles}
             placedGardenFences={garden.placedGardenFences}
+            // Friend gardens do not carry cleared obstacles yet, so they show the default layout.
+            removedObstacles={[]}
             dogAwake={garden.dog.isAwake}
             dogBarking={dogBarking}
             dogHappy={false}
