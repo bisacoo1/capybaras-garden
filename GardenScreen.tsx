@@ -1643,21 +1643,12 @@ export default function GardenScreen({
   const controlGap = 8 * layout.uiScale;
   const settingsSize = Math.max(44, 34 * topHudScale);
   const friendsHudSize = Math.max(44, settingsSize);
-  // The action column sits under the Friends button on the left. On short screens, shrink the
-  // buttons so the column stays on screen instead of running off the top.
-  const friendsBottomY =
-    insets.top + margin + 46 * layout.uiScale + Math.max(36, 22 * layout.uiScale) + 6 * layout.uiScale + friendsHudSize;
   // Right column: feed dog (controlSize + 11), then water, fertilize, and plant. It must stay below
   // the Settings button at the top right.
   const rightColumnRoom = height - (insets.top + topHudMargin + settingsSize + 12) - insets.bottom - margin;
   const fitRightControl = (rightColumnRoom - 11 - 3 * controlGap) / 4;
-  // Left column: shovel and bag, under the Friends button.
-  const leftColumnRoom = height - (friendsBottomY + controlGap) - insets.bottom - margin;
-  const fitLeftControl = (leftColumnRoom - controlGap) / 2;
-  const controlSize = Math.max(
-    36,
-    Math.min(Math.max(44, 40 * layout.uiScale), fitRightControl, fitLeftControl),
-  );
+  // Shovel and bag sit in a second column just left of the right stack, so they share its height.
+  const controlSize = Math.max(36, Math.min(Math.max(44, 40 * layout.uiScale), fitRightControl));
   const hudIconSize = 14 * topHudScale;
   const hudTextSize = 9 * topHudScale;
 
@@ -2798,8 +2789,8 @@ export default function GardenScreen({
           style={[
             styles.actionStack,
             {
-              left: insets.left + margin,
-              top: friendsBottomY + controlGap,
+              right: insets.right + margin + controlSize + controlGap,
+              bottom: insets.bottom + margin,
               gap: controlGap,
             },
           ]}
