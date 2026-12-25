@@ -830,3 +830,20 @@ test('friend gift rewards are idempotent by gift id', () => {
     { kind: 'overflow' },
   );
 });
+
+test('stall positions fall back to defaults for missing or out-of-bounds saves', async () => {
+  const { normalizeStallPositions, DEFAULT_STALL_POSITIONS } = await import('./gameRules.ts');
+  assert.deepEqual(normalizeStallPositions(undefined), DEFAULT_STALL_POSITIONS);
+  assert.deepEqual(
+    normalizeStallPositions({ market: { col: 99, row: 0 }, seed: { col: 2, row: 3 } }),
+    { market: DEFAULT_STALL_POSITIONS.market, seed: { col: 2, row: 3 } },
+  );
+});
+
+test('stall footprint covers a 3 by 2 block of cells', async () => {
+  const { getStallFootprint } = await import('./gameRules.ts');
+  const cells = getStallFootprint({ col: 1, row: 2 });
+  assert.equal(cells.length, 6);
+  assert.deepEqual(cells[0], { col: 1, row: 2 });
+  assert.deepEqual(cells[5], { col: 3, row: 3 });
+});

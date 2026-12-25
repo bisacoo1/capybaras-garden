@@ -52,8 +52,12 @@ import {
   getAnimalRequestReward,
   getCropGrowthProgress,
   GOLDEN_CARROT_SELL_PRICE,
-  MARKET_STALL_POSITION,
-  SEED_STALL_POSITION,
+  DEFAULT_STALL_POSITIONS,
+  canPlaceStallAt,
+  getStallSpriteRect,
+  STALL_FOOTPRINT,
+  type StallId,
+  type StallPositions,
   type DailyTaskId,
   type GardenCell,
   type GardenFencePlacement,
@@ -117,7 +121,7 @@ import {
 
 type Panel = 'inventory' | 'shop' | 'market' | 'requests' | 'daily' | 'settings' | 'friends' | 'mail' | null;
 type ShopTab = 'seeds' | 'garden' | 'wardrobe';
-type GardenPlacementMode = 'soil' | 'fence' | 'shovel' | null;
+type GardenPlacementMode = 'soil' | 'fence' | 'shovel' | 'stall' | null;
 type Cell = GardenCell;
 type CropGrowthIndicator = {
   key: string;
@@ -197,7 +201,13 @@ const pickRabbitCell = (winter: boolean): GardenCell => {
       }
     }
   }
+  // Keep the rabbit away from the dog's area so it does not always appear beside it.
+  const dogCol = Math.floor(GUARD_DOG_POSITION.x / TILE_SIZE);
+  const dogRow = Math.floor(GUARD_DOG_POSITION.y / TILE_SIZE);
+  const nearDog = (cell: GardenCell) =>
+    Math.abs(cell.col - dogCol) <= 2 && Math.abs(cell.row - dogRow) <= 2;
   const options: GardenCell[] = [];
+  const farOptions: GardenCell[] = [];
   for (let row = 0; row < 9; row += 1) {
     for (let col = 0; col < 16; col += 1) {
       const cell = { col, row };
@@ -210,12 +220,14 @@ const pickRabbitCell = (winter: boolean): GardenCell => {
           state.unlockedCells,
         )
       ) {
+        if (!nearDog(cell)) farOptions.push(cell);
         options.push(cell);
       }
     }
   }
-  return options.length > 0
-    ? options[Math.floor(Math.random() * options.length)]
+  const pool = farOptions.length > 0 ? farOptions : options;
+  return pool.length > 0
+    ? pool[Math.floor(Math.random() * pool.length)]
     : { col: 3, row: 1 };
 };
 const DAILY_TASK_IDS: DailyTaskId[] = ['water', 'harvest', 'care'];
@@ -362,6 +374,8 @@ function GardenCanvas({
   placedGardenFences,
   removedObstacles,
   rabbitCell = { col: 3, row: 1 },
+  stallPositions = DEFAULT_STALL_POSITIONS,
+  movingStall = null,
   dogAwake,
   dogBarking,
   dogHappy,
@@ -389,6 +403,8 @@ function GardenCanvas({
   placedGardenFences: GardenFencePlacement[];
   removedObstacles: string[];
   rabbitCell?: GardenCell;
+  stallPositions?: StallPositions;
+  movingStall?: StallId | null;
   dogAwake: boolean;
   dogBarking: boolean;
   dogHappy: boolean;
@@ -552,6 +568,8 @@ function GardenCanvas({
     ? plots[fertilizerSparklePlotKey]
     : undefined;
 
+  const seedRect = getStallSpriteRect('seed', stallPositions.seed);
+  const marketRect = getStallSpriteRect('market', stallPositions.market);
   const drawImage = (
     image: ReturnType<typeof useImage>,
     x: number,
@@ -692,22 +710,24 @@ function GardenCanvas({
         'mailbox',
       )}
       {drawImage(house, 279, 5, 2.25, 2.25, 'house')}
-      {drawImage(
-        seedStall,
-        SEED_STALL_POSITION.x,
-        SEED_STALL_POSITION.y,
-        SEED_STALL_POSITION.width / TILE_SIZE,
-        SEED_STALL_POSITION.height / TILE_SIZE,
-        'seed-stall',
-      )}
-      {drawImage(
-        marketStall,
-        MARKET_STALL_POSITION.x,
-        MARKET_STALL_POSITION.y,
-        MARKET_STALL_POSITION.width / TILE_SIZE,
-        MARKET_STALL_POSITION.height / TILE_SIZE,
-        'market-stall',
-      )}
+      {movingStall !== 'seed' &&
+        drawImage(
+          seedStall,
+          seedRect.x,
+          seedRect.y,
+          seedRect.width / TILE_SIZE,
+          seedRect.height / TILE_SIZE,
+          'seed-stall',
+        )}
+      {movingStall !== 'market' &&
+        drawImage(
+          marketStall,
+          marketRect.x,
+          marketRect.y,
+          marketRect.width / TILE_SIZE,
+          marketRect.height / TILE_SIZE,
+          'market-stall',
+        )}
       {winterTheme &&
         WINTER_SCENERY_PLACEMENTS.map((placement, index) => {
           if (placement.id === 'gift_pickup' && !giftAvailable) return null;
@@ -948,6 +968,7 @@ export default function GardenScreen({
   const [placementCell, setPlacementCell] = useState<GardenCell | null>(null);
   const [shovelTarget, setShovelTarget] = useState<string | null>(null);
   const [rabbitCell] = useState<GardenCell>(() => pickRabbitCell(winterTheme));
+  const [movingStall, setMovingStall] = useState<StallId | null>(null);
   const [fenceOrientation, setFenceOrientation] =
     useState<GardenFencePlacement['orientation']>('horizontal');
   const [selectedWardrobeItem, setSelectedWardrobeItem] = useState(WARDROBE_OUTFITS[0]?.id ?? '');
@@ -1167,6 +1188,8 @@ export default function GardenScreen({
   const removedObstacles = useGameStore((state) => state.removedObstacles);
   const expandedParcels = useGameStore((state) => state.expandedParcels);
   const buyLandParcel = useGameStore((state) => state.buyLandParcel);
+  const stallPositions = useGameStore((state) => state.stallPositions);
+  const moveStall = useGameStore((state) => state.moveStall);
   const ownedOutfits = useGameStore((state) => state.ownedOutfits);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   const animalRequests = useGameStore((state) => state.animalRequests);
@@ -1597,17 +1620,19 @@ export default function GardenScreen({
     height: h * layout.scale,
   });
   const mailboxHitbox = worldPosition(330, 32, 36, 36);
+  const marketRectInfo = getStallSpriteRect('market', stallPositions.market);
+  const seedRectInfo = getStallSpriteRect('seed', stallPositions.seed);
   const marketStallHitbox = worldPosition(
-    MARKET_STALL_POSITION.x,
-    MARKET_STALL_POSITION.y,
-    MARKET_STALL_POSITION.width,
-    MARKET_STALL_POSITION.height,
+    marketRectInfo.x,
+    marketRectInfo.y,
+    marketRectInfo.width,
+    marketRectInfo.height,
   );
   const seedStallHitbox = worldPosition(
-    SEED_STALL_POSITION.x,
-    SEED_STALL_POSITION.y,
-    SEED_STALL_POSITION.width,
-    SEED_STALL_POSITION.height,
+    seedRectInfo.x,
+    seedRectInfo.y,
+    seedRectInfo.width,
+    seedRectInfo.height,
   );
   const margin = 5 * layout.uiScale;
   const topHudScale = Math.min(
@@ -1978,7 +2003,17 @@ export default function GardenScreen({
   const placementIsValid =
     gardenPlacementMode === 'shovel'
       ? shovelTarget !== null
-      : gardenPlacementMode !== null &&
+      : gardenPlacementMode === 'stall'
+        ? movingStall !== null &&
+          placementCell !== null &&
+          canPlaceStallAt(movingStall, placementCell, {
+            plots,
+            placedFences: placedGardenFences,
+            soilTiles: gardenSoilTiles,
+            unlockedCells,
+            player: playerPosition,
+          })
+        : gardenPlacementMode !== null &&
     placementCell !== null &&
     canPlaceGardenCell(placementCell, plots, placedGardenFences, [
       ...gardenSoilTiles,
@@ -2024,10 +2059,38 @@ export default function GardenScreen({
     setPlacementCell(null);
   };
 
+  const startStallMove = (stall: StallId) => {
+    finishPath();
+    setMovingStall(stall);
+    setPlacementCell({ ...stallPositions[stall] });
+    setShovelTarget(null);
+    setGardenPlacementMode('stall');
+    changePanel(null);
+    showHint('Drag the stall to open grass, then tap ✓.');
+  };
+
+  const confirmStallMove = (anchor: GardenCell) => {
+    if (!movingStall) return;
+    if (moveStall(movingStall, anchor) !== 'moved') {
+      playSoundEffect('error');
+      showHint('That spot is blocked. Pick open grass.');
+      return;
+    }
+    playSoundEffect('place_decoration');
+    showHint(movingStall === 'market' ? 'Market stall moved.' : 'Seed shop moved.');
+    setGardenPlacementMode(null);
+    setMovingStall(null);
+    setPlacementCell(null);
+  };
+
   const placeGardenItemAt = (cell: GardenCell) => {
     if (!gardenPlacementMode) return;
     if (gardenPlacementMode === 'shovel') {
       confirmShovel();
+      return;
+    }
+    if (gardenPlacementMode === 'stall') {
+      confirmStallMove(cell);
       return;
     }
     const result =
@@ -2268,6 +2331,8 @@ export default function GardenScreen({
         placedGardenFences={placedGardenFences}
         removedObstacles={removedObstacles}
         rabbitCell={rabbitCell}
+        stallPositions={stallPositions}
+        movingStall={movingStall}
         dogAwake={dogStatus.isAwake}
         dogBarking={false}
         dogHappy={dogHappy}
@@ -2358,7 +2423,7 @@ export default function GardenScreen({
         })}
       {gardenPlacementMode && placementCell && (gardenPlacementMode !== 'shovel' || shovelTarget) && (
         <>
-          {gardenPlacementMode !== 'shovel' && (
+          {gardenPlacementMode !== 'shovel' && gardenPlacementMode !== 'stall' && (
           <View
             pointerEvents="none"
             style={[
@@ -2383,6 +2448,28 @@ export default function GardenScreen({
                   : '|'}
             </Text>
           </View>
+          )}
+          {gardenPlacementMode === 'stall' && movingStall && (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.shovelTarget,
+                {
+                  left: layout.offsetX + placementCell.col * TILE_SIZE * layout.scale,
+                  top: layout.offsetY + placementCell.row * TILE_SIZE * layout.scale,
+                  width: STALL_FOOTPRINT.cols * TILE_SIZE * layout.scale,
+                  height: STALL_FOOTPRINT.rows * TILE_SIZE * layout.scale,
+                  borderColor: placementIsValid ? '#267d38' : '#b23b32',
+                  backgroundColor: placementIsValid
+                    ? 'rgba(119, 206, 91, 0.55)'
+                    : 'rgba(226, 77, 62, 0.5)',
+                },
+              ]}
+            >
+              <Text style={styles.placementPreviewLabel}>
+                {movingStall === 'market' ? 'Market' : 'Seed shop'}
+              </Text>
+            </View>
           )}
           <View
             style={[
@@ -2413,8 +2500,10 @@ export default function GardenScreen({
               accessibilityRole="button"
               accessibilityLabel={
                 gardenPlacementMode === 'shovel'
-                  ? 'Clear the selected obstacle'
-                  : `Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`
+                  ? 'Remove the selected item'
+                  : gardenPlacementMode === 'stall'
+                    ? 'Move the stall here'
+                    : `Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`
               }
               accessibilityState={{ disabled: !placementIsValid }}
               disabled={!placementIsValid}
@@ -2432,6 +2521,7 @@ export default function GardenScreen({
               accessibilityLabel="Cancel item placement"
               onPress={() => {
                 setGardenPlacementMode(null);
+                setMovingStall(null);
                 setShovelTarget(null);
                 setPlacementCell(null);
               }}
@@ -2464,6 +2554,8 @@ export default function GardenScreen({
           accessibilityLabel="Open the market"
           accessibilityHint="Sell harvested crops for coins."
           onPress={openMarket}
+          onLongPress={() => startStallMove('market')}
+          delayLongPress={400}
           style={marketStallHitbox}
         />
       )}
@@ -2473,6 +2565,8 @@ export default function GardenScreen({
           accessibilityLabel="Open the seed shop"
           accessibilityHint="Buy seeds for your garden."
           onPress={openSeedShop}
+          onLongPress={() => startStallMove('seed')}
+          delayLongPress={400}
           style={seedStallHitbox}
         />
       )}
