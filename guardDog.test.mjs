@@ -233,3 +233,32 @@ test('friend collection notices clear only the matching crop that was ripe when 
   assert.strictEqual(clearFriendCollectedPlot(ripePlot, 'daisy', collectedAt), ripePlot);
   assert.strictEqual(clearFriendCollectedPlot(ripePlot, 'carrot', 'invalid'), ripePlot);
 });
+
+test('friend garden accepts the shapes the server validator allows', () => {
+  const garden = {
+    owner_id: 'owner-id',
+    owner_nickname: 'Mochi',
+    plots: {},
+    garden_soil_tiles: [],
+    placed_garden_fences: [],
+    player: { col: 7, row: 6 },
+    facing: 'up',
+    equipped_outfits: { body: 'shirt' },
+    dog_status: asleepStatus,
+  };
+  const parsed = parseFriendGarden(garden);
+  assert.ok(parsed, 'a partial outfit object should still parse');
+  assert.deepEqual(parsed.equippedOutfits, { body: 'shirt', neck: null, face: null, head: null });
+
+  const noWatered = parseFriendGarden({
+    ...garden,
+    plots: { '5,4': { crop: null, stage: 0 } },
+  });
+  assert.equal(noWatered?.plots['5,4'].wateredUntil, null);
+
+  const noneFertilizer = parseFriendGarden({
+    ...garden,
+    plots: { '5,4': { crop: 'carrot', stage: 1, wateredUntil: 5, fertilizer: 'none' } },
+  });
+  assert.equal(noneFertilizer?.plots['5,4'].fertilizer, null);
+});

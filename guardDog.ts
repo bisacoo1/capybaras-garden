@@ -229,10 +229,12 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
     if (
       !Number.isInteger(plot.stage) ||
       ![0, 1, 2].includes(Number(plot.stage)) ||
-      (plot.wateredUntil !== null &&
+      (plot.wateredUntil !== undefined &&
+        plot.wateredUntil !== null &&
         (!isFiniteNumber(plot.wateredUntil) || plot.wateredUntil < 0)) ||
       (plot.fertilizer !== undefined &&
         plot.fertilizer !== null &&
+        plot.fertilizer !== 'none' &&
         plot.fertilizer !== 'basic' &&
         plot.fertilizer !== 'super') ||
       (plot.growthDuration !== undefined &&
@@ -245,7 +247,7 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
     plots[key] = {
       crop: crop as CropType | null,
       stage: Number(plot.stage) as GardenPlot['stage'],
-      wateredUntil: plot.wateredUntil as number | null,
+      wateredUntil: isFiniteNumber(plot.wateredUntil) ? plot.wateredUntil : null,
       fertilizer:
         plot.fertilizer === 'basic' || plot.fertilizer === 'super' ? plot.fertilizer : null,
       growthDuration: isFiniteNumber(plot.growthDuration) ? plot.growthDuration : null,
@@ -253,8 +255,15 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
     };
   }
 
-  const outfits = value.equipped_outfits;
-  if (!['body', 'neck', 'face', 'head'].every((slot) => outfits[slot] === null || typeof outfits[slot] === 'string')) {
+  // Older saves can lack some outfit slots, so a missing slot counts as empty.
+  const outfits: Record<string, unknown> = isRecord(value.equipped_outfits)
+    ? value.equipped_outfits
+    : {};
+  if (
+    !['body', 'neck', 'face', 'head'].every(
+      (slot) => outfits[slot] === undefined || outfits[slot] === null || typeof outfits[slot] === 'string',
+    )
+  ) {
     return null;
   }
   const dog = parseGuardDogStatus(value.dog_status);
@@ -269,10 +278,10 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
     player: { col: value.player.col, row: value.player.row },
     facing: value.facing as Direction,
     equippedOutfits: {
-      body: outfits.body as string | null,
-      neck: outfits.neck as string | null,
-      face: outfits.face as string | null,
-      head: outfits.head as string | null,
+      body: (outfits.body as string | null | undefined) ?? null,
+      neck: (outfits.neck as string | null | undefined) ?? null,
+      face: (outfits.face as string | null | undefined) ?? null,
+      head: (outfits.head as string | null | undefined) ?? null,
     },
     dog,
   };
