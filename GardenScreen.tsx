@@ -951,11 +951,13 @@ export default function GardenScreen({
   onToggleSnow,
   onPreviewMusicVolume,
   onOpenTutorial,
+  onOpenEvents,
 }: {
   snowEnabled: boolean;
   onToggleSnow: (enabled: boolean) => void;
   onOpenTutorial: () => void;
   onPreviewMusicVolume: (volume: number) => void;
+  onOpenEvents: () => void;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -2749,6 +2751,14 @@ export default function GardenScreen({
               ]}
             />
           )}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Fireworks Night"
+          onPress={onOpenEvents}
+          style={{ width: settingsSize, height: settingsSize }}
+        >
+          <PixelIcon source={require('./assets_new/ui/action_events.png')} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
         </Pressable>
         <Pressable
           accessibilityRole="button"

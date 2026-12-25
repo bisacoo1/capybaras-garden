@@ -12,6 +12,7 @@ const SOUND_EFFECTS = {
   eat: require('./assets/audio/sfx/eat.wav'),
   equip_outfit: require('./assets/audio/sfx/equip_outfit.wav'),
   error: require('./assets/audio/sfx/error.wav'),
+  firework_boom: require('./assets/audio/sfx/firework_boom.wav'),
   friendship_up: require('./assets/audio/sfx/friendship_up.wav'),
   friend_added: require('./assets/audio/sfx/friend_added.wav'),
   gift_open: require('./assets/audio/sfx/gift_open.wav'),

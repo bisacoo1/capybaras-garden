@@ -86,6 +86,8 @@ on the server (`202612250004_fireworks_tickets.sql`), not on the device:
   seated capybaras with their nickname while they are in the show and disappear
   shortly after they leave. Realtime must be enabled for the project (it is on
   by default); no SQL is needed for presence, and signed-out guests watch alone.
+  While watching, players also broadcast their equipped wardrobe ids, so everyone
+  sees each other's capybaras dressed in-game outfits, live.
 - Players who bought tickets before seats existed hold local passes. After
   signing in they are offered "Claim seats for them" once; converting spends no
   coins and uses `convert_local_tickets`.
