@@ -318,6 +318,19 @@ export const FERTILIZERS: Record<
   super: { label: 'Super fertilizer', price: 250, unlockLevel: 3, growthReduction: 0.5 },
 };
 export const createEmptyFertilizerInventory = () => ({ basic: 0, super: 0 });
+// The frog at the Seed Stall sells tickets to the Fireworks Night show.
+export const FIREWORKS_TICKET_PRICE = 150;
+export const purchaseEventTicket = (coins: number, inventory: number) => {
+  if (
+    !Number.isSafeInteger(coins) ||
+    coins < 0 ||
+    !Number.isSafeInteger(inventory) ||
+    inventory < 0
+  ) {
+    return { result: 'invalid' as const, coins, inventory };
+  }
+  return purchaseGardenItem(coins, inventory, FIREWORKS_TICKET_PRICE);
+};
 export const purchaseGardenItem = (coins: number, inventory: number, price: number) =>
   coins < price
     ? { result: 'poor' as const, coins, inventory }

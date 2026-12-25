@@ -29,6 +29,7 @@ import {
   GUARD_DOG_FEED_PRICE,
   purchaseGardenItem,
   purchaseSeeds,
+  purchaseEventTicket,
   refreshAnimalRequests as refreshAnimalRequestState,
   refreshDailyProgressState,
   restorePetCare,
@@ -98,6 +99,7 @@ export type GameSaveSnapshot = Pick<
   | 'harvests'
   | 'goldenCarrots'
   | 'fertilizerInventory'
+  | 'eventTickets'
   | 'plots'
   | 'soilInventory'
   | 'fenceInventory'
@@ -132,6 +134,7 @@ type GameState = {
   harvests: Record<CropType, number>;
   goldenCarrots: number;
   fertilizerInventory: Record<FertilizerType, number>;
+  eventTickets: number;
   plots: Record<string, GardenPlot>;
   soilInventory: number;
   fenceInventory: number;
@@ -170,6 +173,9 @@ type GameState = {
   buyFertilizer: (fertilizer: FertilizerType) => 'bought' | 'locked' | 'poor';
   buySoilTile: () => 'bought' | 'poor';
   buyFenceSegment: () => 'bought' | 'poor';
+  buyEventTicket: () => 'bought' | 'poor' | 'invalid';
+  applyEventTicketSpend: (amount: number) => void;
+  applyEventTicketConversion: () => void;
   placeSoilTile: (
     cell: GardenCell,
     blockedCells?: readonly GardenCell[],
@@ -234,6 +240,7 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   harvests: state.harvests,
   goldenCarrots: state.goldenCarrots,
   fertilizerInventory: state.fertilizerInventory,
+  eventTickets: state.eventTickets,
   plots: Object.fromEntries(
     Object.entries(state.plots).map(([key, plot]) => [
       key,
@@ -274,6 +281,7 @@ const initialState = () => {
     harvests: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 },
     goldenCarrots: 0,
     fertilizerInventory: createEmptyFertilizerInventory(),
+    eventTickets: 0,
     plots: createEmptyPlots(),
     soilInventory: 0,
     fenceInventory: 0,
@@ -487,6 +495,19 @@ export const useGameStore = create<GameState>()(
         }
         return purchase.result;
       },
+      buyEventTicket: () => {
+        const state = get();
+        const purchase = purchaseEventTicket(state.coins, state.eventTickets);
+        if (purchase.result === 'bought') {
+          set({ coins: purchase.coins, eventTickets: purchase.inventory });
+        }
+        return purchase.result;
+      },
+      applyEventTicketSpend: (amount) => {
+        if (!Number.isSafeInteger(amount) || amount < 0) return;
+        set((state) => ({ coins: Math.max(0, state.coins - amount) }));
+      },
+      applyEventTicketConversion: () => set({ eventTickets: 0 }),
       placeSoilTile: (cell, blockedCells = []) => {
         const state = get();
         if (state.soilInventory <= 0) return 'not-owned';
@@ -860,6 +881,7 @@ export const useGameStore = create<GameState>()(
         return {
           ...savedState,
           goldenCarrots: savedState.goldenCarrots ?? 0,
+          eventTickets: savedState.eventTickets ?? 0,
           fertilizerInventory: {
             ...createEmptyFertilizerInventory(),
             ...savedState.fertilizerInventory,
@@ -911,6 +933,12 @@ export const useGameStore = create<GameState>()(
             savedState.goldenCarrots >= 0
               ? savedState.goldenCarrots
               : currentState.goldenCarrots,
+          eventTickets:
+            typeof savedState.eventTickets === 'number' &&
+            Number.isSafeInteger(savedState.eventTickets) &&
+            savedState.eventTickets >= 0
+              ? savedState.eventTickets
+              : currentState.eventTickets,
           fertilizerInventory: {
             basic:
               savedState.fertilizerInventory?.basic ?? currentState.fertilizerInventory.basic,
@@ -1042,6 +1070,7 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
       ]),
     ),
     goldenCarrots: state.goldenCarrots ?? 0,
+    eventTickets: state.eventTickets ?? 0,
     soilInventory: state.soilInventory ?? 0,
     fenceInventory: state.fenceInventory ?? 0,
     gardenSoilTiles: state.gardenSoilTiles ?? [],

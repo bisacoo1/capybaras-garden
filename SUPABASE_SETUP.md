@@ -25,6 +25,7 @@ on cloud social progress.
    - `supabase/migrations/202612240010_block_friend_golden_carrot_collection.sql`
    - `supabase/migrations/202612240011_username_sign_in.sql`
    - `supabase/migrations/202612240012_allow_username_claim.sql`
+   - `supabase/migrations/202612250004_fireworks_tickets.sql`
 4. In Authentication settings, enable email/password sign-in. If email
    confirmation is enabled, configure email delivery and confirm the address
    before signing in. The app tells new players to check their inbox.
@@ -56,6 +57,43 @@ or already-connected players, and may return multiple matches when nicknames
 are shared. Emails and real names are never shown. Friend requests, accepted
 friends, and blocks are read through authenticated owner-scoped RPCs, while
 direct table writes are denied by RLS.
+
+## Fireworks Night tickets
+
+Fireworks Night is one shared show with twelve seats. Seat ownership is decided
+on the server (`202612250004_fireworks_tickets.sql`), not on the device:
+
+- `fireworks_tickets` holds one row per seat with a uniqueness constraint, so a
+  seat cannot be sold twice even if two players tap Buy at the same time.
+  Taken or reserved seats cannot be bought; the seat picker shows the owner's
+  nickname and the server double-checks before charging.
+- Buying is handled by `buy_fireworks_tickets`: it locks and compares the
+  account save (like the other server purchases), charges 150 coins per seat,
+  and lets you buy your own seat, a seat as a gift for an accepted friend, or
+  both in one purchase ("buy a ticket for 2" costs 300 coins).
+- A gifted seat is reserved for the friend, not given to them outright. The
+  friend sees it under "Ticket gifts for you" in the Events screen and accepts
+  it with `claim_fireworks_gift`; only then does the seat become theirs. Reserved
+  seats show as "Gift for you"/"Reserved" and cannot be bought or claimed by
+  anyone else.
+- Seats are row A (front, 1-4), row B (5-8) and row C (9-12). Friends who buy
+  consecutive numbers sit side by side.
+- `list_fireworks_seats`, `list_my_fireworks_tickets` and
+  `list_my_fireworks_gifts` power the picker and the ticket inbox. All run as
+  authenticated RPCs; the table itself is not readable by clients.
+- Presence in the venue (who is watching right now) uses a Supabase Realtime
+  presence channel named `fireworks-night`. It is ephemeral: viewers appear as
+  seated capybaras with their nickname while they are in the show and disappear
+  shortly after they leave. Realtime must be enabled for the project (it is on
+  by default); no SQL is needed for presence, and signed-out guests watch alone.
+- Players who bought tickets before seats existed hold local passes. After
+  signing in they are offered "Claim seats for them" once; converting spends no
+  coins and uses `convert_local_tickets`.
+
+Two-account check: A buys seat 1 and a gifted seat 2 for B; B sees "From A:
+seat 2" in Events, accepts it, and both sit beside each other in the show. A
+second account signed in as C sees A and B in their seats and cannot buy an
+already-taken seat.
 
 ## Two-account save and friends checks
 

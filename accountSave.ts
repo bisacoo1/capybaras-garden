@@ -108,6 +108,7 @@ const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => {
     (value.soilInventory === undefined || isNonNegativeInteger(value.soilInventory)) &&
     (value.fenceInventory === undefined || isNonNegativeInteger(value.fenceInventory)) &&
     (value.goldenCarrots === undefined || isNonNegativeInteger(value.goldenCarrots)) &&
+    (value.eventTickets === undefined || isNonNegativeInteger(value.eventTickets)) &&
     (value.fertilizerInventory === undefined ||
       (fertilizerInventory !== null &&
         ['basic', 'super'].every((type) =>
@@ -185,6 +186,7 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
       ]),
     ),
     goldenCarrots: value.goldenCarrots ?? 0,
+    eventTickets: value.eventTickets ?? 0,
     gardenSoilTiles: value.gardenSoilTiles ?? [],
     placedGardenFences: value.placedGardenFences ?? [],
     unlockedCells: value.unlockedCells ?? [],
