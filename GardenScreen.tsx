@@ -1568,10 +1568,17 @@ export default function GardenScreen({
   // buttons so the column stays on screen instead of running off the top.
   const friendsBottomY =
     insets.top + margin + 46 * layout.uiScale + Math.max(36, 22 * layout.uiScale) + 6 * layout.uiScale + friendsHudSize;
-  const actionColumnRoom = height - friendsBottomY - insets.bottom - margin - 12;
-  // Six buttons of controlSize, plus the feed button (controlSize + 11), plus six gaps.
-  const fitControlSize = (actionColumnRoom - 11 - 6 * controlGap) / 7;
-  const controlSize = Math.max(36, Math.min(Math.max(44, 40 * layout.uiScale), fitControlSize));
+  // Right column: feed dog (controlSize + 11), then water, fertilize, and plant. It must stay below
+  // the Settings button at the top right.
+  const rightColumnRoom = height - (insets.top + topHudMargin + settingsSize + 12) - insets.bottom - margin;
+  const fitRightControl = (rightColumnRoom - 11 - 3 * controlGap) / 4;
+  // Left column: shovel and bag, under the Friends button.
+  const leftColumnRoom = height - (friendsBottomY + controlGap) - insets.bottom - margin;
+  const fitLeftControl = (leftColumnRoom - controlGap) / 2;
+  const controlSize = Math.max(
+    36,
+    Math.min(Math.max(44, 40 * layout.uiScale), fitRightControl, fitLeftControl),
+  );
   const hudIconSize = 14 * topHudScale;
   const hudTextSize = 9 * topHudScale;
 
@@ -2555,11 +2562,12 @@ export default function GardenScreen({
       )}
 
       {!gardenPlacementMode && (
+        <>
         <View
           style={[
             styles.actionStack,
             {
-              left: insets.left + margin,
+              right: insets.right + margin,
               bottom: insets.bottom + margin,
               gap: controlGap,
             },
@@ -2599,6 +2607,17 @@ export default function GardenScreen({
           <Pressable accessibilityRole="button" accessibilityLabel={`Plant ${CROPS[selectedSeed].label} or harvest`} onPress={useHand} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_hand.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
+        </View>
+        <View
+          style={[
+            styles.actionStack,
+            {
+              left: insets.left + margin,
+              top: friendsBottomY + controlGap,
+              gap: controlGap,
+            },
+          ]}
+        >
           <Pressable accessibilityRole="button" accessibilityLabel="Use the shovel on the facing tile to clear an obstacle" onPress={startShovelMode} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_shovel.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
@@ -2606,6 +2625,7 @@ export default function GardenScreen({
             <PixelIcon source={require('./assets_new/ui/action_bag.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
         </View>
+        </>
       )}
       <Pressable
         accessibilityRole="button"
