@@ -32,6 +32,7 @@
       "backgroundColor": "#78c6e7"
     },
     "plugins": [
+      "expo-notifications",
       "expo-secure-store",
       "expo-web-browser",
       [

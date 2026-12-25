@@ -169,25 +169,25 @@
  },
  {
   "id": "christmas_tree",
-  "category": "christmas",
+  "category": "furniture",
   "price": 800,
   "file": "christmas/christmas_tree.png"
  },
  {
   "id": "stocking",
-  "category": "christmas",
+  "category": "paintings",
   "price": 150,
   "file": "christmas/stocking.png"
  },
  {
   "id": "wreath",
-  "category": "christmas",
+  "category": "paintings",
   "price": 250,
   "file": "christmas/wreath.png"
  },
  {
   "id": "gift_box",
-  "category": "christmas",
+  "category": "furniture",
   "price": 100,
   "file": "christmas/gift_box.png"
  }

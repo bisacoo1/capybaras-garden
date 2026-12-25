@@ -10,9 +10,11 @@ import {
   View,
 } from 'react-native';
 import {
+  getLastSyncedSave,
   prepareAccountSave,
   prepareGuestSave,
   syncCurrentGameSave,
+  type SaveSyncResult,
 } from './accountSave';
 import {
   setAccountUsername,
@@ -21,8 +23,13 @@ import {
   signUpWithEmail,
 } from './accountAuth';
 import { isValidUsername, normalizeUsername } from './accountRules';
-import { useGameStore, type GameSaveSnapshot } from './gameStore';
+import { useGameStore } from './gameStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+
+const describeSyncResult = (result: SaveSyncResult) =>
+  result.discardedLocalChanges
+    ? 'Your progress changed on another device. Unsynced changes here were backed up.'
+    : 'Account progress is up to date.';
 
 type SyncStatus = 'guest' | 'syncing' | 'synced' | 'pending' | 'offline' | 'error';
 type AuthMode = 'sign-in' | 'sign-up';
@@ -71,7 +78,6 @@ export default function AccountPanel({
   const wasOnlineRef = useRef<boolean | null>(null);
   const cloudReadyRef = useRef(false);
   const synchronizingRef = useRef(false);
-  const lastSyncedSaveRef = useRef<GameSaveSnapshot | null>(null);
   const syncStatusRef = useRef(syncStatus);
   const sessionIdRef = useRef<string | null>(null);
   const updateSyncStatus = (status: SyncStatus) => {
@@ -117,9 +123,8 @@ export default function AccountPanel({
 
     try {
       const result = await prepareAccountSave(userId);
-      lastSyncedSaveRef.current = result.snapshot;
       updateSyncStatus('synced');
-      setSyncMessage('Account progress is up to date.');
+      setSyncMessage(describeSyncResult(result));
       cloudReadyRef.current = true;
     } catch (error) {
       const message = errorMessage(error);
@@ -135,7 +140,7 @@ export default function AccountPanel({
   }, []);
 
   const syncPendingSave = useCallback(async (userId: string) => {
-    const expectedSave = lastSyncedSaveRef.current;
+    const expectedSave = await getLastSyncedSave(userId);
     if (!expectedSave) {
       await syncAccount(userId);
       return;
@@ -148,9 +153,8 @@ export default function AccountPanel({
 
     try {
       const result = await syncCurrentGameSave(userId, expectedSave);
-      lastSyncedSaveRef.current = result.snapshot;
       updateSyncStatus('synced');
-      setSyncMessage('Account progress is up to date.');
+      setSyncMessage(describeSyncResult(result));
       cloudReadyRef.current = true;
     } catch (error) {
       updateSyncStatus(onlineRef.current ? 'error' : 'offline');
@@ -200,6 +204,9 @@ export default function AccountPanel({
   const accountProfileForSession =
     userId && accountProfile?.userId === userId ? accountProfile : null;
   const accountUsername = accountProfileForSession?.username ?? null;
+  // Testing grant for the BRAD001 account. It changes only the signed-in save, which syncs as usual.
+  const isTestingAccount = accountUsername?.toLowerCase() === 'brad001';
+  const grantTestingCurrency = useGameStore((state) => state.grantTestingCurrency);
 
   useEffect(() => {
     sessionIdRef.current = userId ?? null;
@@ -246,18 +253,15 @@ export default function AccountPanel({
       setSyncMessage('Saving account progress…');
       timer = setTimeout(() => {
         cloudReadyRef.current = false;
-        const baseline = lastSyncedSaveRef.current;
-        if (!baseline) {
-          updateSyncStatus('error');
-          setSyncMessage('The cloud sync baseline is missing. Retry the account sync.');
-          return;
-        }
-        void syncCurrentGameSave(userId, baseline)
+        void getLastSyncedSave(userId)
+          .then((baseline) => {
+            if (!baseline) throw new Error('The cloud sync baseline is missing.');
+            return syncCurrentGameSave(userId, baseline);
+          })
           .then((result) => {
-            lastSyncedSaveRef.current = result.snapshot;
             cloudReadyRef.current = true;
             updateSyncStatus('synced');
-            setSyncMessage('Account progress is up to date.');
+            setSyncMessage(describeSyncResult(result));
           })
           .catch((error: unknown) => {
             const message = errorMessage(error);
@@ -510,6 +514,18 @@ export default function AccountPanel({
           </Text>
           {(syncStatus === 'offline' || syncStatus === 'error') && (
             <AccountButton label="Retry account progress save" disabled={busy || !online} onPress={retrySync} />
+          )}
+          {isTestingAccount && (
+            <>
+              <AccountButton
+                label="Add 10,000 coins and 10,000 gems"
+                disabled={busy || syncStatus !== 'synced'}
+                onPress={() => grantTestingCurrency(10000, 10000)}
+              />
+              <Text style={styles.description}>
+                Testing account: each press adds 10,000 coins and 10,000 gems to this account.
+              </Text>
+            </>
           )}
           {onContinue && (
             <AccountButton

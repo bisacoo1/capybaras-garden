@@ -12,7 +12,7 @@ import {
 import type { User } from '@supabase/supabase-js';
 import { isValidNickname, normalizeNickname } from './accountRules';
 import { CROPS, type CropType } from './gameRules';
-import { getSyncedCloudSave } from './accountSave';
+import { getSyncedCloudSave, refreshSyncedSaveBaseline } from './accountSave';
 import {
   describeFriendGiftError,
   FRIEND_GIFT_MESSAGES,
@@ -320,6 +320,7 @@ export default function FriendsPanel({
       });
       if (error) throw new Error(error.message);
       if (!data) throw new Error('The gift was not confirmed by the server.');
+      await refreshSyncedSaveBaseline(user.id);
 
       const recipientNickname = giftRecipient.nickname;
       const payment = payFriendGift(contents);

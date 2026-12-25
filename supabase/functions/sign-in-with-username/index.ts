@@ -9,6 +9,13 @@ const corsHeaders = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+// Behind Supabase's gateway the original caller is in x-forwarded-for; take the first hop.
+const callerAddress = (request: Request) =>
+  request.headers.get('cf-connecting-ip')?.trim() ||
+  request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+  request.headers.get('x-real-ip')?.trim() ||
+  'unknown';
+
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -51,6 +58,34 @@ Deno.serve(async (request: Request) => {
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+
+  // Rate limit by username and by caller IP. Both keys are checked before any password is tried.
+  const userKey = `user:${username.toLowerCase()}`;
+  const ipKey = `ip:${callerAddress(request)}`;
+  const limits = await Promise.all(
+    [userKey, ipKey].map((key) => adminClient.rpc('is_sign_in_allowed', { p_key: key })),
+  );
+  const limitError = limits.find((result) => result.error)?.error;
+  if (limitError) {
+    console.error('Sign-in rate limit check failed.', limitError.message);
+    return Response.json({ error: 'Account sign-in is temporarily unavailable.' }, {
+      status: 500,
+      headers: corsHeaders,
+    });
+  }
+  if (!limits.every((result) => result.data === true)) {
+    return Response.json(
+      { error: 'Too many failed sign-in attempts. Wait 15 minutes and try again.' },
+      { status: 429, headers: corsHeaders },
+    );
+  }
+
+  const recordFailure = async () => {
+    await Promise.all([userKey, ipKey].map((key) =>
+      adminClient.rpc('record_sign_in_failure', { p_key: key }),
+    ));
+  };
+
   const { data: email, error: lookupError } = await adminClient.rpc(
     'lookup_auth_email_for_username',
     { p_username: username },
@@ -64,6 +99,7 @@ Deno.serve(async (request: Request) => {
   }
 
   if (!email) {
+    await recordFailure();
     return Response.json(
       { error: 'Invalid username or password.' },
       { status: 400, headers: corsHeaders },
@@ -75,11 +111,14 @@ Deno.serve(async (request: Request) => {
   });
   const { data, error } = await authClient.auth.signInWithPassword({ email, password });
   if (error || !data.session) {
+    await recordFailure();
     return Response.json(
       { error: 'Invalid username or password.' },
       { status: 400, headers: corsHeaders },
     );
   }
+
+  await adminClient.rpc('clear_sign_in_failures', { p_key: userKey });
 
   return Response.json(
     {
