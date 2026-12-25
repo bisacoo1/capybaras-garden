@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import { getSyncedCloudSave, refreshSyncedSaveBaseline } from './accountSave';
 import { isValidSeat } from './fireworksSeatRules';
+import { sanitizeEquippedOutfits, type EquippedOutfits } from './wardrobe';
 import type { Json } from './supabaseDatabase';
 
 export type FireworksSession = {
@@ -177,6 +178,7 @@ export type FireworksViewer = {
   key: string;
   nickname: string;
   seat: number;
+  outfits: EquippedOutfits;
 };
 
 // Live "who is watching" feed for the show. Ephemeral by design: leaving the
@@ -184,6 +186,7 @@ export type FireworksViewer = {
 export function subscribeFireworksViewers(args: {
   nickname: string;
   seat: number;
+  outfits?: EquippedOutfits | null;
   onSync: (viewers: FireworksViewer[]) => void;
 }): () => void {
   const client = getSupabaseClient();
@@ -193,7 +196,10 @@ export function subscribeFireworksViewers(args: {
   });
 
   const readViewers = (): FireworksViewer[] => {
-    const state = channel.presenceState() as Record<string, { nickname?: unknown; seat?: unknown }[]>;
+    const state = channel.presenceState() as Record<
+      string,
+      { nickname?: unknown; seat?: unknown; outfits?: unknown }[]
+    >;
     const viewers: FireworksViewer[] = [];
     Object.entries(state).forEach(([presenceKey, entries]) => {
       entries.forEach((entry) => {
@@ -203,7 +209,7 @@ export function subscribeFireworksViewers(args: {
           typeof entry.nickname === 'string' && entry.nickname.trim().length > 0
             ? entry.nickname.trim().slice(0, 40)
             : 'Guest';
-        viewers.push({ key: presenceKey, nickname, seat });
+        viewers.push({ key: presenceKey, nickname, seat, outfits: sanitizeEquippedOutfits(entry.outfits) });
       });
     });
     return viewers;
@@ -214,7 +220,11 @@ export function subscribeFireworksViewers(args: {
   });
   channel.subscribe(async (status) => {
     if (status === 'SUBSCRIBED') {
-      await channel.track({ nickname: args.nickname.slice(0, 40), seat: args.seat });
+      await channel.track({
+        nickname: args.nickname.slice(0, 40),
+        seat: args.seat,
+        outfits: sanitizeEquippedOutfits(args.outfits),
+      });
     }
   });
 

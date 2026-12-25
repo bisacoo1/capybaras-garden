@@ -54,7 +54,7 @@ import {
 } from './soundEffects';
 
 type MenuPanel = 'play' | 'settings' | 'about' | null;
-type MenuButton = 'play' | 'events' | 'settings' | 'about' | 'quit';
+type MenuButton = 'play' | 'settings' | 'about' | 'quit';
 
 const MENU_BUTTON_WIDTH = 104;
 const MENU_BUTTON_HEIGHT = 34;
@@ -66,7 +66,6 @@ const BUTTON_GAP = 6;
 
 const BUTTONS: { id: MenuButton; label: string }[] = [
   { id: 'play', label: 'Play' },
-  { id: 'events', label: 'Events' },
   { id: 'settings', label: 'Settings' },
   { id: 'about', label: 'About' },
   { id: 'quit', label: 'Quit' },
@@ -74,7 +73,6 @@ const BUTTONS: { id: MenuButton; label: string }[] = [
 
 const BUTTON_ASSETS = {
   play: require('./assets_new/ui/btn_play.png'),
-  events: require('./assets_new/ui/btn_events.png'),
   settings: require('./assets_new/ui/btn_settings.png'),
   about: require('./assets_new/ui/btn_about.png'),
   quit: require('./assets_new/ui/btn_quit.png'),
@@ -272,7 +270,6 @@ function AppContent() {
   );
   const close = useImage(require('./assets_new/ui/btn_close.png'));
   const play = useImage(BUTTON_ASSETS.play);
-  const eventsButton = useImage(BUTTON_ASSETS.events);
   const settingsButton = useImage(BUTTON_ASSETS.settings);
   const about = useImage(BUTTON_ASSETS.about);
   const quit = useImage(BUTTON_ASSETS.quit);
@@ -327,7 +324,11 @@ function AppContent() {
         setPanel(null);
         return true;
       }
-      if (screen === 'garden' || screen === 'events') {
+      if (screen === 'events') {
+        setScreen('garden');
+        return true;
+      }
+      if (screen === 'garden') {
         setScreen('menu');
         return true;
       }
@@ -337,6 +338,14 @@ function AppContent() {
     return () => subscription.remove();
   }, [panel, screen]);
 
+  const openEvents = () => {
+    playSoundEffect('button_tap');
+    if (fireworksUser || eventTickets > 0) {
+      setScreen('events');
+    } else {
+      setShowTicketPrompt(true);
+    }
+  };
   const openButton = (button: MenuButton) => {
     if (button === 'quit') {
       playSoundEffect('button_tap');
@@ -344,13 +353,6 @@ function AppContent() {
     } else if (button === 'play') {
       playSoundEffect('button_tap');
       setPanel('play');
-    } else if (button === 'events') {
-      playSoundEffect('button_tap');
-      if (fireworksUser || eventTickets > 0) {
-        setScreen('events');
-      } else {
-        setShowTicketPrompt(true);
-      }
     } else {
       playSoundEffect('panel_open');
       setPanel(button);
@@ -420,9 +422,10 @@ function AppContent() {
         <StatusBar hidden />
         <HowToPlay visible={tutorialVisible} onClose={closeTutorial} />
         {screen === 'events' ? (
-          <FireworksEvent onClose={() => setScreen('menu')} onVisitGarden={() => setScreen('garden')} />
+          <FireworksEvent onClose={() => setScreen('garden')} onVisitGarden={() => setScreen('garden')} />
         ) : screen === 'garden' ? (
           <GardenScreen
+            onOpenEvents={openEvents}
             snowEnabled={snowEnabled}
             onToggleSnow={setSnowPreference}
             onPreviewMusicVolume={previewMusicVolume}
@@ -462,15 +465,13 @@ function AppContent() {
                 const image =
                   id === 'play'
                     ? play
-                    : id === 'events'
-                      ? eventsButton
-                      : id === 'settings'
-                        ? settingsButton
-                        : id === 'about'
-                          ? about
-                          : id === 'quit'
-                            ? quit
-                            : null;
+                    : id === 'settings'
+                      ? settingsButton
+                      : id === 'about'
+                        ? about
+                        : id === 'quit'
+                          ? quit
+                          : null;
                 return image ? (
                   <SkiaImage
                     key={id}

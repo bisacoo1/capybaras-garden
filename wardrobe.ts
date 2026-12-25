@@ -29,6 +29,20 @@ export const createEmptyEquippedOutfits = (): EquippedOutfits => ({
   head: null,
 });
 
+// Presence payloads come from other devices, so only accept ids that exist in
+// the catalog and sit in the slot they claim. Anything else becomes null.
+export const sanitizeEquippedOutfits = (value: unknown): EquippedOutfits => {
+  const outfits = createEmptyEquippedOutfits();
+  if (typeof value !== 'object' || value === null) return outfits;
+  WARDROBE_SLOTS.forEach((slot) => {
+    const candidate = (value as Record<string, unknown>)[slot];
+    if (typeof candidate !== 'string') return;
+    const item = wardrobeItemsById.get(candidate);
+    if (item && item.slot === slot) outfits[slot] = item.id;
+  });
+  return outfits;
+};
+
 export const purchaseWardrobeItem = (
   ownedItems: readonly string[],
   coins: number,
