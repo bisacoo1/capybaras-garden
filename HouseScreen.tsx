@@ -1386,7 +1386,7 @@ function CropInventoryItem({
         onPress={() => onTap(crop)}
         style={styles.cropButton}
       >
-        <PixelIcon source={CROP_ART[crop]} size={34} />
+        <PixelIcon source={CROP_ART[crop]} size={22} />
         <Text style={styles.cropLabel}>{CROPS[crop].label} ×{amount}</Text>
       </Pressable>
     </View>
@@ -1638,8 +1638,8 @@ const styles = StyleSheet.create({
   },
   cropList: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   cropItem: {
-    width: 76,
-    height: 70,
+    width: 56,
+    height: 52,
     overflow: 'visible',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1654,9 +1654,9 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: 1,
   },
-  cropLabel: { color: '#68452f', fontSize: 9, fontWeight: '900' },
+  cropLabel: { color: '#68452f', fontSize: 7, fontWeight: '900' },
   emptyInventory: {
     paddingVertical: 13,
     color: '#806047',
