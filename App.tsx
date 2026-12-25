@@ -29,6 +29,8 @@ import {
 } from '@shopify/react-native-skia';
 import GardenScreen from './GardenScreen';
 import Snowfall from './Snowfall';
+import FireworksEvent from './FireworksEvent';
+import { useSupabaseSession } from './eventTickets';
 import MusicVolumeControl from './MusicVolumeControl';
 import { useGameStore } from './gameStore';
 import HowToPlay, { hasSeenTutorial, markTutorialSeen } from './HowToPlay';
@@ -52,7 +54,7 @@ import {
 } from './soundEffects';
 
 type MenuPanel = 'play' | 'settings' | 'about' | null;
-type MenuButton = 'play' | 'settings' | 'about' | 'quit';
+type MenuButton = 'play' | 'events' | 'settings' | 'about' | 'quit';
 
 const MENU_BUTTON_WIDTH = 104;
 const MENU_BUTTON_HEIGHT = 34;
@@ -64,6 +66,7 @@ const BUTTON_GAP = 6;
 
 const BUTTONS: { id: MenuButton; label: string }[] = [
   { id: 'play', label: 'Play' },
+  { id: 'events', label: 'Events' },
   { id: 'settings', label: 'Settings' },
   { id: 'about', label: 'About' },
   { id: 'quit', label: 'Quit' },
@@ -71,6 +74,7 @@ const BUTTONS: { id: MenuButton; label: string }[] = [
 
 const BUTTON_ASSETS = {
   play: require('./assets_new/ui/btn_play.png'),
+  events: require('./assets_new/ui/btn_events.png'),
   settings: require('./assets_new/ui/btn_settings.png'),
   about: require('./assets_new/ui/btn_about.png'),
   quit: require('./assets_new/ui/btn_quit.png'),
@@ -104,7 +108,7 @@ function AppContent() {
   const tutorialCheckedRef = useRef(false);
   const snowEnabled = snowPreference ?? christmasTheme;
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
-  const [screen, setScreen] = useState<'menu' | 'garden'>('menu');
+  const [screen, setScreen] = useState<'menu' | 'garden' | 'events'>('menu');
   const [panel, setPanel] = useState<MenuPanel>(null);
   const [showInstallPrompt, setShowInstallPrompt] = useState(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
@@ -115,6 +119,9 @@ function AppContent() {
   });
   const [installPromptEvent, setInstallPromptEvent] = useState(getDeferredInstallPrompt);
   const [pressedButton, setPressedButton] = useState<MenuButton | null>(null);
+  const [showTicketPrompt, setShowTicketPrompt] = useState(false);
+  const eventTickets = useGameStore((state) => state.eventTickets);
+  const { user: fireworksUser } = useSupabaseSession();
   const settings = useGameStore((state) => state.settings);
   const toggleMusic = useGameStore((state) => state.toggleMusic);
   const setMusicVolume = useGameStore((state) => state.setMusicVolume);
@@ -265,6 +272,7 @@ function AppContent() {
   );
   const close = useImage(require('./assets_new/ui/btn_close.png'));
   const play = useImage(BUTTON_ASSETS.play);
+  const eventsButton = useImage(BUTTON_ASSETS.events);
   const settingsButton = useImage(BUTTON_ASSETS.settings);
   const about = useImage(BUTTON_ASSETS.about);
   const quit = useImage(BUTTON_ASSETS.quit);
@@ -319,7 +327,7 @@ function AppContent() {
         setPanel(null);
         return true;
       }
-      if (screen === 'garden') {
+      if (screen === 'garden' || screen === 'events') {
         setScreen('menu');
         return true;
       }
@@ -336,6 +344,13 @@ function AppContent() {
     } else if (button === 'play') {
       playSoundEffect('button_tap');
       setPanel('play');
+    } else if (button === 'events') {
+      playSoundEffect('button_tap');
+      if (fireworksUser || eventTickets > 0) {
+        setScreen('events');
+      } else {
+        setShowTicketPrompt(true);
+      }
     } else {
       playSoundEffect('panel_open');
       setPanel(button);
@@ -404,7 +419,9 @@ function AppContent() {
     <View style={styles.screen}>
         <StatusBar hidden />
         <HowToPlay visible={tutorialVisible} onClose={closeTutorial} />
-        {screen === 'garden' ? (
+        {screen === 'events' ? (
+          <FireworksEvent onClose={() => setScreen('menu')} onVisitGarden={() => setScreen('garden')} />
+        ) : screen === 'garden' ? (
           <GardenScreen
             snowEnabled={snowEnabled}
             onToggleSnow={setSnowPreference}
@@ -445,13 +462,15 @@ function AppContent() {
                 const image =
                   id === 'play'
                     ? play
-                    : id === 'settings'
-                      ? settingsButton
-                      : id === 'about'
-                        ? about
-                        : id === 'quit'
-                          ? quit
-                          : null;
+                    : id === 'events'
+                      ? eventsButton
+                      : id === 'settings'
+                        ? settingsButton
+                        : id === 'about'
+                          ? about
+                          : id === 'quit'
+                            ? quit
+                            : null;
                 return image ? (
                   <SkiaImage
                     key={id}
@@ -592,6 +611,50 @@ function AppContent() {
                 </Text>
               )}
 
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
+          transparent
+          visible={showTicketPrompt}
+          animationType="fade"
+          onRequestClose={() => setShowTicketPrompt(false)}
+        >
+          <View style={styles.installScrim}>
+            <View style={styles.installPanel}>
+              <Image
+                source={require('./assets_new/fireworks/fw_ticket.png')}
+                accessibilityLabel="Fireworks Night ticket"
+                style={styles.ticketPromptImage}
+                resizeMode="contain"
+              />
+              <Text style={styles.installTitle}>You need a ticket</Text>
+              <Text style={styles.installDescription}>
+                Fireworks Night is a one-ticket show. The Frog at the Seed Stall sells tickets for
+                150 coins, and every show uses one.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  playSoundEffect('button_tap');
+                  setShowTicketPrompt(false);
+                  setScreen('garden');
+                }}
+                style={styles.installButton}
+              >
+                <Text style={styles.installButtonText}>Visit the Frog</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  playSoundEffect('panel_close');
+                  setShowTicketPrompt(false);
+                }}
+                style={styles.installLaterButton}
+              >
+                <Text style={styles.installLaterText}>Not now</Text>
+              </Pressable>
             </View>
           </View>
         </Modal>
@@ -759,6 +822,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   installIcon: { width: 96, height: 96, marginBottom: 12, borderRadius: 20 },
+  ticketPromptImage: { width: 150, height: 75, marginBottom: 12 },
   installTitle: {
     color: '#573722',
     fontSize: 22,

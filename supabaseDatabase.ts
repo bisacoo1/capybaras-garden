@@ -68,6 +68,37 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      fireworks_tickets: {
+        Row: {
+          id: string;
+          seat: number;
+          owner_id: string | null;
+          gifted_by: string | null;
+          reserved_for: string | null;
+          status: 'active' | 'gift_pending';
+          created_at: string;
+          claimed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          seat: number;
+          owner_id?: string | null;
+          gifted_by?: string | null;
+          reserved_for?: string | null;
+          status?: 'active' | 'gift_pending';
+          created_at?: string;
+          claimed_at?: string | null;
+        };
+        Update: {
+          seat?: number;
+          owner_id?: string | null;
+          gifted_by?: string | null;
+          reserved_for?: string | null;
+          status?: 'active' | 'gift_pending';
+          claimed_at?: string | null;
+        };
+        Relationships: [];
+      };
       player_saves: {
         Row: {
           user_id: string;
@@ -202,6 +233,46 @@ export type Database = {
       acknowledge_friend_gift: {
         Args: { p_gift_id: string };
         Returns: boolean;
+      };
+      list_fireworks_seats: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          seat: number;
+          nickname: string | null;
+          is_mine: boolean;
+          is_reserved: boolean;
+          is_reserved_for_me: boolean;
+        }[];
+      };
+      list_my_fireworks_tickets: {
+        Args: Record<PropertyKey, never>;
+        Returns: { seat: number }[];
+      };
+      list_my_fireworks_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          gift_id: string;
+          sender_nickname: string;
+          seat: number;
+          sent_at: string;
+        }[];
+      };
+      buy_fireworks_tickets: {
+        Args: {
+          p_seat_for_me: number | null;
+          p_gift_seat: number | null;
+          p_gift_recipient_id: string | null;
+          p_expected_save: Json;
+        };
+        Returns: Json;
+      };
+      claim_fireworks_gift: {
+        Args: { p_gift_id: string };
+        Returns: number;
+      };
+      convert_local_tickets: {
+        Args: { p_seats: number[]; p_expected_save: Json };
+        Returns: Json;
       };
       get_guard_dog_status: {
         Args: { p_owner_id: string };
