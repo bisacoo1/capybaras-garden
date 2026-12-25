@@ -73,7 +73,7 @@ import {
   type PlayerPosition,
 } from './gameRules';
 import { useGameStore } from './gameStore';
-import { LAND_PARCELS, getObstacleAt } from './landRules';
+import { LAND_PARCELS, OBSTACLES, type ObstacleId } from './landRules';
 import Snowfall from './Snowfall';
 import MusicVolumeControl from './MusicVolumeControl';
 import { isChristmasSeason } from './seasonalTheme';
@@ -117,7 +117,7 @@ import {
 
 type Panel = 'inventory' | 'shop' | 'market' | 'requests' | 'daily' | 'settings' | 'friends' | 'mail' | null;
 type ShopTab = 'seeds' | 'garden' | 'wardrobe';
-type GardenPlacementMode = 'soil' | 'fence' | null;
+type GardenPlacementMode = 'soil' | 'fence' | 'shovel' | null;
 type Cell = GardenCell;
 type CropGrowthIndicator = {
   key: string;
@@ -892,6 +892,7 @@ export default function GardenScreen({
   const [shopTab, setShopTab] = useState<ShopTab>('seeds');
   const [gardenPlacementMode, setGardenPlacementMode] = useState<GardenPlacementMode>(null);
   const [placementCell, setPlacementCell] = useState<GardenCell | null>(null);
+  const [shovelTarget, setShovelTarget] = useState<ObstacleId | null>(null);
   const [fenceOrientation, setFenceOrientation] =
     useState<GardenFencePlacement['orientation']>('horizontal');
   const [selectedWardrobeItem, setSelectedWardrobeItem] = useState(WARDROBE_OUTFITS[0]?.id ?? '');
@@ -1733,21 +1734,31 @@ export default function GardenScreen({
     }
   };
 
-  const useShovel = () => {
-    const state = useGameStore.getState();
-    const plotKey = facingPlotKey(state.player, state.facing);
-    const [col, row] = plotKey.split(',').map(Number);
-    const cell = { col, row };
-    const obstacle = getObstacleAt(cell, state.removedObstacles);
-    if (!obstacle) {
+  const startShovelMode = () => {
+    const remaining = OBSTACLES.filter(
+      (item) => !useGameStore.getState().removedObstacles.includes(item.id),
+    );
+    if (remaining.length === 0) {
       playSoundEffect('error');
-      showHint('Nothing to clear here. Face a tree, the well, or the fence.');
+      showHint('Nothing left to clear.');
       return;
     }
-    if (removeObstacleAt(cell) === 'removed') {
-      playSoundEffect('button_tap');
-      showHint(`Cleared the ${obstacle.label.toLowerCase()}. Buy soil to plant here.`);
-    }
+    finishPath();
+    setShovelTarget(null);
+    setPlacementCell(null);
+    setGardenPlacementMode('shovel');
+    changePanel(null);
+    showHint('Tap a tree, the well, or the fence to clear it.');
+  };
+
+  const chooseShovelTarget = (id: ObstacleId) => {
+    const obstacle = OBSTACLES.find((item) => item.id === id);
+    if (!obstacle) return;
+    setShovelTarget(id);
+    setPlacementCell({
+      col: Math.min(...obstacle.cells.map((item) => item.col)),
+      row: Math.min(...obstacle.cells.map((item) => item.row)),
+    });
   };
 
   const useHand = () => {
@@ -1827,7 +1838,7 @@ export default function GardenScreen({
   };
 
   const startGardenPlacement = (
-    mode: Exclude<GardenPlacementMode, null>,
+    mode: Exclude<GardenPlacementMode, null | 'shovel'>,
     justPurchased = false,
   ) => {
     const quantity = mode === 'soil' ? soilInventory : fenceInventory;
@@ -1847,7 +1858,7 @@ export default function GardenScreen({
     changePanel(null);
   };
 
-  const buyGardenItem = (mode: Exclude<GardenPlacementMode, null>) => {
+  const buyGardenItem = (mode: Exclude<GardenPlacementMode, null | 'shovel'>) => {
     const result = mode === 'soil' ? buySoilTile() : buyFenceSegment();
     if (result === 'poor') {
       playSoundEffect('error');
@@ -1882,7 +1893,9 @@ export default function GardenScreen({
   ];
 
   const placementIsValid =
-    gardenPlacementMode !== null &&
+    gardenPlacementMode === 'shovel'
+      ? shovelTarget !== null
+      : gardenPlacementMode !== null &&
     placementCell !== null &&
     canPlaceGardenCell(placementCell, plots, placedGardenFences, [
       ...gardenSoilTiles,
@@ -1894,8 +1907,27 @@ export default function GardenScreen({
         { ...placementCell, orientation: fenceOrientation },
       ], unlockedCells));
 
+  const confirmShovel = () => {
+    const obstacle = OBSTACLES.find((item) => item.id === shovelTarget);
+    const result = obstacle ? removeObstacleAt(obstacle.cells[0]) : 'none';
+    if (!obstacle || result !== 'removed') {
+      playSoundEffect('error');
+      showHint('Nothing to clear there.');
+      return;
+    }
+    playSoundEffect('button_tap');
+    showHint(`Cleared the ${obstacle.label.toLowerCase()}. Buy soil to plant here.`);
+    setGardenPlacementMode(null);
+    setShovelTarget(null);
+    setPlacementCell(null);
+  };
+
   const placeGardenItemAt = (cell: GardenCell) => {
     if (!gardenPlacementMode) return;
+    if (gardenPlacementMode === 'shovel') {
+      confirmShovel();
+      return;
+    }
     const result =
       gardenPlacementMode === 'soil'
         ? placeSoilTile(cell, getBuildBlockedCells(playerPositionRef.current))
@@ -2016,8 +2048,8 @@ export default function GardenScreen({
   const placementPanResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => gardenPlacementMode !== null,
-        onMoveShouldSetPanResponder: () => gardenPlacementMode !== null,
+        onStartShouldSetPanResponder: () => gardenPlacementMode !== null && gardenPlacementMode !== 'shovel',
+        onMoveShouldSetPanResponder: () => gardenPlacementMode !== null && gardenPlacementMode !== 'shovel',
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
           const worldX = (event.nativeEvent.pageX - layout.offsetX) / layout.scale;
@@ -2179,7 +2211,7 @@ export default function GardenScreen({
         </View>
       ))}
       {snowEnabled && <Snowfall width={width} height={height} />}
-      {gardenPlacementMode ? (
+      {gardenPlacementMode === 'shovel' ? null : gardenPlacementMode ? (
         <View
           style={StyleSheet.absoluteFill}
           accessibilityLabel="Drag the garden item to choose a spot"
@@ -2194,8 +2226,40 @@ export default function GardenScreen({
           onPress={(event) => moveTo(event.nativeEvent.pageX, event.nativeEvent.pageY)}
         />
       )}
-      {gardenPlacementMode && placementCell && (
+      {gardenPlacementMode === 'shovel' &&
+        OBSTACLES.filter((item) => !removedObstacles.includes(item.id)).map((obstacle) => {
+          const minCol = Math.min(...obstacle.cells.map((item) => item.col));
+          const maxCol = Math.max(...obstacle.cells.map((item) => item.col));
+          const minRow = Math.min(...obstacle.cells.map((item) => item.row));
+          const maxRow = Math.max(...obstacle.cells.map((item) => item.row));
+          const selected = shovelTarget === obstacle.id;
+          const tile = TILE_SIZE * layout.scale;
+          return (
+            <Pressable
+              key={obstacle.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Select the ${obstacle.label.toLowerCase()} to clear`}
+              accessibilityState={{ selected }}
+              onPress={() => chooseShovelTarget(obstacle.id)}
+              style={[
+                styles.shovelTarget,
+                {
+                  left: layout.offsetX + minCol * tile,
+                  top: layout.offsetY + minRow * tile,
+                  width: (maxCol - minCol + 1) * tile,
+                  height: (maxRow - minRow + 1) * tile,
+                  borderColor: selected ? '#267d38' : '#f2c14e',
+                  backgroundColor: selected ? 'rgba(119, 206, 91, 0.45)' : 'rgba(242, 193, 78, 0.35)',
+                },
+              ]}
+            >
+              <Text style={styles.placementPreviewLabel}>{obstacle.label}</Text>
+            </Pressable>
+          );
+        })}
+      {gardenPlacementMode && placementCell && (gardenPlacementMode !== 'shovel' || shovelTarget) && (
         <>
+          {gardenPlacementMode !== 'shovel' && (
           <View
             pointerEvents="none"
             style={[
@@ -2220,6 +2284,7 @@ export default function GardenScreen({
                   : '|'}
             </Text>
           </View>
+          )}
           <View
             style={[
               styles.placementConfirm,
@@ -2247,7 +2312,11 @@ export default function GardenScreen({
             )}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`}
+              accessibilityLabel={
+                gardenPlacementMode === 'shovel'
+                  ? 'Clear the selected obstacle'
+                  : `Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`
+              }
               accessibilityState={{ disabled: !placementIsValid }}
               disabled={!placementIsValid}
               onPress={() => placeGardenItemAt(placementCell)}
@@ -2264,6 +2333,7 @@ export default function GardenScreen({
               accessibilityLabel="Cancel item placement"
               onPress={() => {
                 setGardenPlacementMode(null);
+                setShovelTarget(null);
                 setPlacementCell(null);
               }}
               style={[styles.placementConfirmButton, styles.placementConfirmCancel]}
@@ -2529,7 +2599,7 @@ export default function GardenScreen({
           <Pressable accessibilityRole="button" accessibilityLabel={`Plant ${CROPS[selectedSeed].label} or harvest`} onPress={useHand} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_hand.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Use the shovel on the facing tile to clear an obstacle" onPress={useShovel} style={{ width: controlSize, height: controlSize }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Use the shovel on the facing tile to clear an obstacle" onPress={startShovelMode} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_shovel.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Open inventory" onPress={() => changePanel('inventory')} style={{ width: controlSize, height: controlSize }}>
@@ -2635,9 +2705,13 @@ export default function GardenScreen({
           ]}
         >
           <Text style={[styles.placementPrompt, { fontSize: 8 * layout.uiScale }]}>
-            {placementIsValid
-              ? 'Drag to move · ✓ place · ✕ cancel'
-              : 'Red preview is blocked. Drag to another spot.'}
+            {gardenPlacementMode === 'shovel'
+              ? shovelTarget
+                ? 'Tap ✓ to clear it · ✕ cancel'
+                : 'Tap a tree, the well, or the fence'
+              : placementIsValid
+                ? 'Drag to move · ✓ place · ✕ cancel'
+                : 'Red preview is blocked. Drag to another spot.'}
           </Text>
         </View>
       )}
@@ -4174,6 +4248,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff0d6',
   },
   placementPrompt: { color: '#553a2a', fontWeight: '900', textAlign: 'center' },
+  shovelTarget: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderRadius: 6,
+  },
   placementCellHighlight: {
     position: 'absolute',
     alignItems: 'center',

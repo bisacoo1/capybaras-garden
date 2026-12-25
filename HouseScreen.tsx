@@ -618,7 +618,14 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
     cappyHeight,
   );
   const hasHarvest = CROP_ORDER.some((crop) => harvests[crop] > 0);
-  const inventoryWidth = Math.min(410, Math.max(260, width - insets.left - insets.right - 24));
+  // The crop panel sits on the right, so it must start after the bed or it covers the bed and blocks
+  // tapping it to sleep. The bed is drawn at scene x 820 with the art scaled by ART_SCALE.
+  const bedRightSceneX = 820 + (bed ? bed.width() * ART_SCALE : 330) + 16;
+  const inventoryRightEdge = width - insets.right - 10;
+  const inventoryWidth = Math.min(
+    410,
+    Math.max(160, inventoryRightEdge - (offsetX + bedRightSceneX * scale)),
+  );
   const toolSize = Math.max(48, 94 * scale);
   const closetWidth = closet ? closet.width() * ART_SCALE : 260;
   const closetHeight = closet ? closet.height() * ART_SCALE : 340;
