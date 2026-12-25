@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import {
+  getLastSyncedSave,
   prepareAccountSave,
   prepareGuestSave,
   syncCurrentGameSave,
@@ -21,7 +22,7 @@ import {
   signUpWithEmail,
 } from './accountAuth';
 import { isValidUsername, normalizeUsername } from './accountRules';
-import { useGameStore, type GameSaveSnapshot } from './gameStore';
+import { useGameStore } from './gameStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
 type SyncStatus = 'guest' | 'syncing' | 'synced' | 'pending' | 'offline' | 'error';
@@ -71,7 +72,6 @@ export default function AccountPanel({
   const wasOnlineRef = useRef<boolean | null>(null);
   const cloudReadyRef = useRef(false);
   const synchronizingRef = useRef(false);
-  const lastSyncedSaveRef = useRef<GameSaveSnapshot | null>(null);
   const syncStatusRef = useRef(syncStatus);
   const sessionIdRef = useRef<string | null>(null);
   const updateSyncStatus = (status: SyncStatus) => {
@@ -116,8 +116,7 @@ export default function AccountPanel({
     setSyncMessage('Checking your account progress…');
 
     try {
-      const result = await prepareAccountSave(userId);
-      lastSyncedSaveRef.current = result.snapshot;
+      await prepareAccountSave(userId);
       updateSyncStatus('synced');
       setSyncMessage('Account progress is up to date.');
       cloudReadyRef.current = true;
@@ -135,7 +134,7 @@ export default function AccountPanel({
   }, []);
 
   const syncPendingSave = useCallback(async (userId: string) => {
-    const expectedSave = lastSyncedSaveRef.current;
+    const expectedSave = await getLastSyncedSave(userId);
     if (!expectedSave) {
       await syncAccount(userId);
       return;
@@ -147,8 +146,7 @@ export default function AccountPanel({
     setSyncMessage('Syncing your account progress…');
 
     try {
-      const result = await syncCurrentGameSave(userId, expectedSave);
-      lastSyncedSaveRef.current = result.snapshot;
+      await syncCurrentGameSave(userId, expectedSave);
       updateSyncStatus('synced');
       setSyncMessage('Account progress is up to date.');
       cloudReadyRef.current = true;
@@ -246,15 +244,12 @@ export default function AccountPanel({
       setSyncMessage('Saving account progress…');
       timer = setTimeout(() => {
         cloudReadyRef.current = false;
-        const baseline = lastSyncedSaveRef.current;
-        if (!baseline) {
-          updateSyncStatus('error');
-          setSyncMessage('The cloud sync baseline is missing. Retry the account sync.');
-          return;
-        }
-        void syncCurrentGameSave(userId, baseline)
-          .then((result) => {
-            lastSyncedSaveRef.current = result.snapshot;
+        void getLastSyncedSave(userId)
+          .then((baseline) => {
+            if (!baseline) throw new Error('The cloud sync baseline is missing.');
+            return syncCurrentGameSave(userId, baseline);
+          })
+          .then(() => {
             cloudReadyRef.current = true;
             updateSyncStatus('synced');
             setSyncMessage('Account progress is up to date.');

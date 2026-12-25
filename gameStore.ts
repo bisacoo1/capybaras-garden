@@ -645,7 +645,7 @@ export const useGameStore = create<GameState>()(
         }));
       },
       chargeGuardDogFeed: () =>
-        set((state) => ({ coins: state.coins - GUARD_DOG_FEED_PRICE })),
+        set((state) => ({ coins: Math.max(0, state.coins - GUARD_DOG_FEED_PRICE) })),
       claimFriendGift: (giftId, contents) => {
         const state = get();
         const result = applyFriendGift(

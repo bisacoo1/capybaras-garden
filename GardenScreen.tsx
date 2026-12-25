@@ -79,7 +79,7 @@ import { isChristmasSeason } from './seasonalTheme';
 import { WINTER_SCENERY_PLACEMENTS } from './winterGarden';
 import HouseScreen from './HouseScreen';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
-import { getSyncedCloudSave } from './accountSave';
+import { getSyncedCloudSave, refreshSyncedSaveBaseline } from './accountSave';
 import {
   parseGuardDogCollectionNotices,
   parseFriendCropCollectionResult,
@@ -1015,7 +1015,6 @@ export default function GardenScreen({
         if (mounted) setPendingFriendGiftCount(0);
         return;
       }
-      playSoundEffect('place_decoration');
       try {
         const { data, error } = await client.rpc('list_my_friend_gifts');
         if (error) throw new Error(error.message);
@@ -1680,6 +1679,7 @@ export default function GardenScreen({
       if (error) throw new Error(error.message);
       const result = parseGuardDogFeedResult(data);
       if (!result) throw new Error('The guard dog server returned an invalid feeding result.');
+      await refreshSyncedSaveBaseline(signedInUserId);
       if (!result.wasFree) chargeGuardDogFeed();
       setDogStatus(result);
       setDogHappy(true);
@@ -3672,6 +3672,7 @@ function FriendGardenVisitModal({
         setSelectedPlotKey(null);
         setMessage('Someone has already collected that crop.');
       } else {
+        await refreshSyncedSaveBaseline(visitorId);
         onCropCollected(result.crop);
         setGarden((current) =>
           current

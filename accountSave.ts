@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getActiveSaveAccountId,
   getDeviceId,
@@ -22,7 +23,11 @@ type CloudSaveRow = {
 };
 
 export type SaveSyncResult = { kind: 'synced'; snapshot: GameSaveSnapshot };
+// The last cloud snapshot this device knows about, per account. It is persisted so that a
+// restart can tell unsynced local progress apart from changes made on another device.
 const lastSyncedSaves = new Map<string, GameSaveSnapshot>();
+const SYNCED_SAVE_STORAGE_PREFIX = 'capybaras-garden-synced-save:';
+const syncedSaveStorageKey = (userId: string) => `${SYNCED_SAVE_STORAGE_PREFIX}${userId}`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -192,6 +197,44 @@ const compareAndSetSave = async (
   return data === true;
 };
 
+const rememberSyncedSave = async (userId: string, save: GameSaveSnapshot) => {
+  lastSyncedSaves.set(userId, save);
+  await AsyncStorage.setItem(syncedSaveStorageKey(userId), JSON.stringify(save));
+};
+
+const forgetSyncedSave = async (userId: string) => {
+  lastSyncedSaves.delete(userId);
+  await AsyncStorage.removeItem(syncedSaveStorageKey(userId));
+};
+
+export const getLastSyncedSave = async (userId: string): Promise<GameSaveSnapshot | null> => {
+  const cached = lastSyncedSaves.get(userId);
+  if (cached) return cached;
+  const serialized = await AsyncStorage.getItem(syncedSaveStorageKey(userId));
+  if (!serialized) return null;
+  try {
+    const save = normalizeGameSaveSnapshot(JSON.parse(serialized));
+    if (save) lastSyncedSaves.set(userId, save);
+    return save;
+  } catch {
+    return null;
+  }
+};
+
+// Call after the server changed this account's save directly (feed the guard dog, collect a
+// friend's crop, send a gift). The change is already applied locally, so the new cloud snapshot
+// becomes the baseline; otherwise the next sync would treat the server's own write as a
+// conflicting remote edit and discard local progress made since the last sync.
+export const refreshSyncedSaveBaseline = async (userId: string) => {
+  try {
+    const cloudSave = await fetchCloudSave(userId);
+    if (cloudSave) await rememberSyncedSave(userId, cloudSave.save);
+  } catch (error) {
+    // The server change already succeeded; keep the previous baseline and let the next sync retry.
+    console.warn('Unable to refresh the account save baseline.', error);
+  }
+};
+
 const fetchCloudSave = async (userId: string): Promise<CloudSaveRow | null> => {
   const { data, error } = await getSupabaseClient()
     .from('player_saves')
@@ -214,7 +257,7 @@ export const prepareAccountSave = async (
   userId: string,
 ): Promise<SaveSyncResult> => {
   const previousOwnerId = await getActiveSaveAccountId();
-  const knownBaseline = lastSyncedSaves.get(userId);
+  const knownBaseline = await getLastSyncedSave(userId);
   if (previousOwnerId === userId && knownBaseline) {
     return syncCurrentGameSave(userId, knownBaseline);
   }
@@ -230,7 +273,7 @@ export const prepareAccountSave = async (
   await setActiveSaveAccountId(userId);
   if (cloudSave) {
     await installGameSaveSnapshot(cloudSave.save);
-    lastSyncedSaves.set(userId, cloudSave.save);
+    await rememberSyncedSave(userId, cloudSave.save);
     return { kind: 'synced', snapshot: cloudSave.save };
   }
 
@@ -248,11 +291,11 @@ export const prepareAccountSave = async (
     const racedCloudSave = await fetchCloudSave(userId);
     if (!racedCloudSave) throw new Error('The account save changed while it was being initialized.');
     await installGameSaveSnapshot(racedCloudSave.save);
-    lastSyncedSaves.set(userId, racedCloudSave.save);
+    await rememberSyncedSave(userId, racedCloudSave.save);
     return { kind: 'synced', snapshot: racedCloudSave.save };
   }
   await installGameSaveSnapshot(initialSave);
-  lastSyncedSaves.set(userId, initialSave);
+  await rememberSyncedSave(userId, initialSave);
   return { kind: 'synced', snapshot: initialSave };
 };
 
@@ -269,11 +312,11 @@ export const syncCurrentGameSave = async (
   });
   if (resolution.kind === 'restore-cloud') {
     await installGameSaveSnapshot(resolution.snapshot);
-    lastSyncedSaves.set(userId, resolution.snapshot);
+    await rememberSyncedSave(userId, resolution.snapshot);
     return { kind: 'synced', snapshot: resolution.snapshot };
   }
   if (cloudSave && areSavesEqual(cloudSave.save, resolution.snapshot)) {
-    lastSyncedSaves.set(userId, cloudSave.save);
+    await rememberSyncedSave(userId, cloudSave.save);
     return { kind: 'synced', snapshot: cloudSave.save };
   }
   const expected = cloudSave?.rawSave ?? null;
@@ -281,15 +324,15 @@ export const syncCurrentGameSave = async (
     const latestCloudSave = await fetchCloudSave(userId);
     if (!latestCloudSave) throw new Error('Account progress disappeared during synchronization.');
     await installGameSaveSnapshot(latestCloudSave.save);
-    lastSyncedSaves.set(userId, latestCloudSave.save);
+    await rememberSyncedSave(userId, latestCloudSave.save);
     return { kind: 'synced', snapshot: latestCloudSave.save };
   }
-  lastSyncedSaves.set(userId, resolution.snapshot);
+  await rememberSyncedSave(userId, resolution.snapshot);
   return { kind: 'synced', snapshot: resolution.snapshot };
 };
 
 export const getSyncedCloudSave = async (userId: string): Promise<Json> => {
-  let baselineSave = lastSyncedSaves.get(userId);
+  let baselineSave = await getLastSyncedSave(userId);
   if (!baselineSave) {
     baselineSave = (await prepareAccountSave(userId)).snapshot;
   }
@@ -301,7 +344,7 @@ export const prepareGuestSave = async () => {
   const deviceId = await getDeviceId();
   const guestSave = await readDeviceGameSave(deviceId);
   const activeAccountId = await getActiveSaveAccountId();
-  if (activeAccountId) lastSyncedSaves.delete(activeAccountId);
+  if (activeAccountId) await forgetSyncedSave(activeAccountId);
   if (guestSave) {
     await installGameSaveSnapshot(guestSave);
   } else if (activeAccountId) {
