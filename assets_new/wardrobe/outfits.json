@@ -100,5 +100,35 @@
   "slot": "body",
   "price": 600,
   "currency": "coins"
+ },
+ {
+  "id": "earmuffs",
+  "slot": "head",
+  "price": 260,
+  "currency": "coins"
+ },
+ {
+  "id": "berry_beret",
+  "slot": "head",
+  "price": 190,
+  "currency": "coins"
+ },
+ {
+  "id": "puffy_vest",
+  "slot": "body",
+  "price": 480,
+  "currency": "coins"
+ },
+ {
+  "id": "wool_sweater",
+  "slot": "body",
+  "price": 520,
+  "currency": "coins"
+ },
+ {
+  "id": "cabin_bow",
+  "slot": "neck",
+  "price": 150,
+  "currency": "coins"
  }
 ]
