@@ -155,3 +155,25 @@ test('Christmas snow is optional and covers December 1 through January 6', () =>
   assert.equal(getChristmasSnowDepth(new Date(2027, 0, 7).getTime(), true), null);
   assert.equal(getChristmasSnowDepth(new Date(2026, 11, 25).getTime(), false), null);
 });
+
+test('farm normalization keeps crops and trees that are missing optional keys', () => {
+  const farm = createInitialFarmLotSave();
+  const soilKey = `${farm.soilTiles[0].col},${farm.soilTiles[0].row}`;
+  farm.crops = {
+    [soilKey]: { crop: 'carrot', plantedAt: 1000, wateredAt: 2000 },
+  };
+  farm.trees = [{ spot: `${FARM_ORCHARD_SPOTS[0].col},${FARM_ORCHARD_SPOTS[0].row}`, type: 'apple', fruitReadyAt: null }];
+  const normalized = normalizeFarmLotSave(farm);
+  assert.equal(normalized.crops[soilKey]?.crop, 'carrot');
+  assert.equal(normalized.crops[soilKey]?.fertilizer, null);
+  assert.equal(normalized.trees.length, 1);
+  assert.equal(normalized.trees[0].wateredAt, null);
+});
+
+test('farm normalization dedupes soil tiles so plowing is not charged twice', () => {
+  const farm = createInitialFarmLotSave();
+  farm.soilTiles = [...farm.soilTiles, farm.soilTiles[0], farm.soilTiles[0]];
+  const normalized = normalizeFarmLotSave(farm);
+  const keys = normalized.soilTiles.map((cell) => `${cell.col},${cell.row}`);
+  assert.equal(new Set(keys).size, keys.length);
+});

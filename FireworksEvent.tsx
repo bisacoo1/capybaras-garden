@@ -817,12 +817,19 @@ export default function FireworksEvent({ onClose, onVisitGarden }: FireworksEven
   }, [capyBob]);
 
   const startShow = () => {
-    if (hasAdmission) {
-      playSoundEffect('buy');
-      setPhase('show');
-    } else {
+    if (userId === null) {
+      // A guest pass admits to a single show, so spend it on entry; otherwise one pass
+      // would grant unlimited shows.
+      if (!useGameStore.getState().consumeEventTicket()) {
+        playSoundEffect('error');
+        return;
+      }
+    } else if (!hasAdmission) {
       playSoundEffect('error');
+      return;
     }
+    playSoundEffect('buy');
+    setPhase('show');
   };
 
   // Guests have no seat, so they always take the middle of the middle row.

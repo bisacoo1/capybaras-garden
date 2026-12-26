@@ -52,6 +52,9 @@ import {
   canPlaceStallAt,
   normalizeStallPositions,
   setActiveStallPositions,
+  ANIMAL_REQUEST_DELAY_MS,
+  CROP_TYPES_LIST,
+  DAILY_TASKS,
   type StallId,
   type StallPositions,
 } from './gameRules';
@@ -83,6 +86,7 @@ import {
   getWardrobeItem,
   purchaseWardrobeItem,
   removeWardrobeItem,
+  sanitizeEquippedOutfits,
   type EquippedOutfits,
 } from './wardrobe';
 import {
@@ -98,6 +102,7 @@ import {
 } from './girlWardrobe';
 import {
   createStarterDecorations,
+  DECORATION_SPOTS,
   getDecorationItem,
   type PlacedDecorations,
 } from './decoration';
@@ -222,6 +227,7 @@ type GameState = {
   buyEventTicket: () => 'bought' | 'poor' | 'invalid';
   applyEventTicketSpend: (amount: number) => void;
   applyEventTicketConversion: () => void;
+  consumeEventTicket: () => boolean;
   placeSoilTile: (
     cell: GardenCell,
     blockedCells?: readonly GardenCell[],
@@ -413,6 +419,199 @@ const giveEmergencySeedIfNeeded = (
   return state.seeds;
 };
 
+// --- Save sanitizers used by persist merge ----------
+// Persisted/cloud saves are untrusted input (older app versions, edited storage, partial writes).
+// Every field is re-validated with a per-field fallback to the fresh-game default, so one bad
+// value can neither crash planting/rendering nor poison an economy counter forever.
+const CROP_TYPES: CropType[] = CROP_TYPES_LIST;
+
+const nonNegativeIntOr = (value: unknown, fallback: number) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+
+const sanitizeCropCounts = (
+  saved: Partial<Record<CropType, unknown>> | undefined,
+  current: Record<CropType, number>,
+): Record<CropType, number> =>
+  Object.fromEntries(
+    CROP_TYPES.map((crop) => [crop, nonNegativeIntOr(saved?.[crop], current[crop])]),
+  ) as Record<CropType, number>;
+
+const sanitizeCellArray = (value: unknown, fallback: GardenCell[]): GardenCell[] => {
+  if (!Array.isArray(value)) return fallback;
+  const seen = new Set<string>();
+  const cells: GardenCell[] = [];
+  for (const cell of value) {
+    if (
+      typeof cell !== 'object' ||
+      cell === null ||
+      !Number.isInteger((cell as GardenCell).col) ||
+      !Number.isInteger((cell as GardenCell).row)
+    ) {
+      continue;
+    }
+    const { col, row } = cell as GardenCell;
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    const key = `${col},${row}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cells.push({ col, row });
+  }
+  return cells;
+};
+
+const sanitizeFenceArray = (
+  value: unknown,
+  fallback: GardenFencePlacement[],
+): GardenFencePlacement[] => {
+  if (!Array.isArray(value)) return fallback;
+  const seen = new Set<string>();
+  const fences: GardenFencePlacement[] = [];
+  for (const fence of value) {
+    if (
+      typeof fence !== 'object' ||
+      fence === null ||
+      !Number.isInteger((fence as GardenFencePlacement).col) ||
+      !Number.isInteger((fence as GardenFencePlacement).row) ||
+      ((fence as GardenFencePlacement).orientation !== 'horizontal' &&
+        (fence as GardenFencePlacement).orientation !== 'vertical')
+    ) {
+      continue;
+    }
+    const { col, row, orientation } = fence as GardenFencePlacement;
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    const key = `${col},${row}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    fences.push({ col, row, orientation });
+  }
+  return fences;
+};
+
+const sanitizeStringIds = (value: unknown, fallback: string[]): string[] => {
+  if (!Array.isArray(value)) return fallback;
+  return [...new Set(value.filter((entry): entry is string => typeof entry === 'string'))];
+};
+
+const sanitizeOwnedIds = (
+  value: unknown,
+  fallback: string[],
+  isKnownId: (id: string) => boolean,
+): string[] => {
+  if (!Array.isArray(value)) return fallback;
+  return [
+    ...new Set(
+      value.filter(
+        (entry): entry is string => typeof entry === 'string' && isKnownId(entry),
+      ),
+    ),
+  ];
+};
+
+const sanitizePlacedDecorations = (
+  value: unknown,
+  current: PlacedDecorations,
+): PlacedDecorations => {
+  const record =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  const placed = { ...current };
+  for (const { category } of DECORATION_SPOTS) {
+    const candidate = record[category];
+    if (candidate === null) {
+      placed[category] = null;
+    } else if (
+      typeof candidate === 'string' &&
+      getDecorationItem(candidate)?.category === category
+    ) {
+      placed[category] = candidate;
+    }
+  }
+  return placed;
+};
+
+const sanitizePlayerPosition = (value: unknown, fallback: PlayerPosition): PlayerPosition => {
+  if (typeof value !== 'object' || value === null) return fallback;
+  const { col, row } = value as Record<string, unknown>;
+  return {
+    col:
+      typeof col === 'number' && Number.isFinite(col) ? Math.max(0, Math.min(16, col)) : fallback.col,
+    row:
+      typeof row === 'number' && Number.isFinite(row) ? Math.max(0, Math.min(9, row)) : fallback.row,
+  };
+};
+
+const sanitizeAnimalRequests = (
+  saved: GameSaveSnapshot['animalRequests'] | undefined,
+  current: GameSaveSnapshot['animalRequests'],
+): GameSaveSnapshot['animalRequests'] => {
+  const sanitizeOne = (
+    entry: unknown,
+    fallback: GameSaveSnapshot['animalRequests']['bunny'],
+  ): GameSaveSnapshot['animalRequests']['bunny'] => {
+    if (typeof entry !== 'object' || entry === null) return fallback;
+    const { quantity, nextRequestAt } = entry as Record<string, unknown>;
+    const validNext =
+      nextRequestAt === null ||
+      (typeof nextRequestAt === 'number' && Number.isFinite(nextRequestAt) && nextRequestAt >= 0)
+        ? (nextRequestAt as number | null)
+        : null;
+    if (
+      typeof quantity === 'number' &&
+      Number.isSafeInteger(quantity) &&
+      quantity >= 1 &&
+      quantity <= 5
+    ) {
+      return { quantity, nextRequestAt: null };
+    }
+    if (quantity === null) return { quantity: null, nextRequestAt: validNext };
+    return { quantity: null, nextRequestAt: validNext ?? Date.now() + ANIMAL_REQUEST_DELAY_MS };
+  };
+  return {
+    bunny: sanitizeOne(saved?.bunny, current.bunny),
+    duck: sanitizeOne(saved?.duck, current.duck),
+  };
+};
+
+const sanitizePetCare = (
+  saved: Partial<PetCareState> | undefined,
+  current: PetCareState,
+): PetCareState => {
+  const stat = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(0, Math.min(100, value))
+      : fallback;
+  return {
+    hunger: stat(saved?.hunger, current.hunger),
+    cleanliness: stat(saved?.cleanliness, current.cleanliness),
+    energy: stat(saved?.energy, current.energy),
+    mood: stat(saved?.mood, current.mood),
+    updatedAt:
+      typeof saved?.updatedAt === 'number' &&
+      Number.isFinite(saved.updatedAt) &&
+      saved.updatedAt >= 0
+        ? saved.updatedAt
+        : current.updatedAt,
+  };
+};
+
+const sanitizeDaily = (
+  saved: Partial<DailyProgressState> | undefined,
+  current: DailyProgressState,
+): DailyProgressState => ({
+  date: typeof saved?.date === 'string' && saved.date.length > 0 ? saved.date : current.date,
+  giftClaimed: typeof saved?.giftClaimed === 'boolean' ? saved.giftClaimed : current.giftClaimed,
+  taskProgress: Object.fromEntries(
+    (Object.keys(DAILY_TASKS) as DailyTaskId[]).map((task) => {
+      const value = saved?.taskProgress?.[task];
+      return [
+        task,
+        typeof value === 'number' && Number.isFinite(value)
+          ? Math.max(0, Math.min(DAILY_TASKS[task].goal, Math.floor(value)))
+          : current.taskProgress[task],
+      ];
+    }),
+  ) as DailyProgressState['taskProgress'],
+});
+
 export const useGameStore = create<GameState>()(
   persist(
     (set, get) => ({
@@ -514,7 +713,7 @@ export const useGameStore = create<GameState>()(
           return 'no-fertilizer';
         }
         const fertilizedPlot = applyFertilizer(currentPlot, fertilizer, now);
-        if (!fertilizedPlot) throw new Error('Fertilizer could not be applied to an eligible plot.');
+        if (!fertilizedPlot) return 'empty';
         set({
           plots: { ...state.plots, [key]: fertilizedPlot },
           fertilizerInventory: {
@@ -601,6 +800,11 @@ export const useGameStore = create<GameState>()(
         set((state) => ({ coins: Math.max(0, state.coins - amount) }));
       },
       applyEventTicketConversion: () => set({ eventTickets: 0 }),
+      consumeEventTicket: () => {
+        if (get().eventTickets <= 0) return false;
+        set((state) => ({ eventTickets: Math.max(0, state.eventTickets - 1) }));
+        return true;
+      },
       placeSoilTile: (cell, blockedCells = []) => {
         const state = get();
         if (state.soilInventory <= 0) return 'not-owned';
@@ -1017,8 +1221,17 @@ export const useGameStore = create<GameState>()(
           settings: { ...state.settings, christmasThemeEnabled: enabled },
         })),
       // Testing grant used by the account panel for the BRAD001 test account.
-      grantTestingCurrency: (coins, gems) =>
-        set((state) => ({ coins: state.coins + coins, gems: state.gems + gems })),
+      grantTestingCurrency: (coins, gems) => {
+        if (
+          !Number.isSafeInteger(coins) ||
+          coins < 0 ||
+          !Number.isSafeInteger(gems) ||
+          gems < 0
+        ) {
+          return;
+        }
+        set((state) => ({ coins: state.coins + coins, gems: state.gems + gems }));
+      },
       sellHarvest: (crop) => get().sellHarvestBatch({ [crop]: get().harvests[crop] }).sold[crop],
       sellHarvestBatch: (requested, goldenCarrotsRequested = 0) => {
         const state = get();
@@ -1191,8 +1404,10 @@ export const useGameStore = create<GameState>()(
         set(result.balances);
         return 'paid';
       },
-      collectFriendCrop: (crop) =>
-        set((state) => ({ harvests: { ...state.harvests, [crop]: state.harvests[crop] + 1 } })),
+      collectFriendCrop: (crop) => {
+        if (!Object.prototype.hasOwnProperty.call(CROPS, crop)) return;
+        set((state) => ({ harvests: { ...state.harvests, [crop]: state.harvests[crop] + 1 } }));
+      },
       reconcileFriendCropCollection: (plotKey, crop, collectedAt) => {
         if (!/^\d{1,2},\d{1,2}$/.test(plotKey)) return;
         const plot = get().plots[plotKey];
@@ -1302,17 +1517,9 @@ export const useGameStore = create<GameState>()(
             ...createEmptyFertilizerInventory(),
             ...savedState.fertilizerInventory,
           },
-          plots: Object.fromEntries(
-            Object.entries(savedState.plots ?? {}).map(([key, plot]) => [
-              key,
-              {
-                ...plot,
-                fertilizer: plot.fertilizer ?? null,
-                growthDuration: plot.growthDuration ?? null,
-                isGolden: plot.isGolden === true,
-              },
-            ]),
-          ),
+          // mergeSavedPlots drops non-garden keys and sanitizes each plot.
+          plots: mergeSavedPlots(createEmptyPlots(), savedState.plots),
+          // Merge sanitizers (fresh-game defaults) handle malformed values of these fields.
           petCare: savedState.petCare ?? createPetCareState(),
           daily: savedState.daily ?? createDailyProgressState(),
           soilInventory: savedState.soilInventory ?? 0,
@@ -1346,47 +1553,66 @@ export const useGameStore = create<GameState>()(
         return {
           ...currentState,
           ...savedState,
-          seeds: { ...currentState.seeds, ...savedState.seeds },
-          harvests: { ...currentState.harvests, ...savedState.harvests },
-          goldenCarrots:
-            typeof savedState.goldenCarrots === 'number' &&
-            Number.isSafeInteger(savedState.goldenCarrots) &&
-            savedState.goldenCarrots >= 0
-              ? savedState.goldenCarrots
-              : currentState.goldenCarrots,
-          eventTickets:
-            typeof savedState.eventTickets === 'number' &&
-            Number.isSafeInteger(savedState.eventTickets) &&
-            savedState.eventTickets >= 0
-              ? savedState.eventTickets
-              : currentState.eventTickets,
+          coins: nonNegativeIntOr(savedState.coins, currentState.coins),
+          gems: nonNegativeIntOr(savedState.gems, currentState.gems),
+          level:
+            typeof savedState.level === 'number' &&
+            Number.isSafeInteger(savedState.level) &&
+            savedState.level >= 1
+              ? savedState.level
+              : currentState.level,
+          xp: nonNegativeIntOr(savedState.xp, currentState.xp),
+          walkFrame: nonNegativeIntOr(savedState.walkFrame, currentState.walkFrame),
+          seeds: sanitizeCropCounts(savedState.seeds, currentState.seeds),
+          harvests: sanitizeCropCounts(savedState.harvests, currentState.harvests),
+          goldenCarrots: nonNegativeIntOr(savedState.goldenCarrots, currentState.goldenCarrots),
+          eventTickets: nonNegativeIntOr(savedState.eventTickets, currentState.eventTickets),
           fertilizerInventory: {
-            basic:
-              savedState.fertilizerInventory?.basic ?? currentState.fertilizerInventory.basic,
-            super:
-              savedState.fertilizerInventory?.super ?? currentState.fertilizerInventory.super,
+            basic: nonNegativeIntOr(
+              savedState.fertilizerInventory?.basic,
+              currentState.fertilizerInventory.basic,
+            ),
+            super: nonNegativeIntOr(
+              savedState.fertilizerInventory?.super,
+              currentState.fertilizerInventory.super,
+            ),
           },
-          plots: Object.fromEntries(
-            Object.entries(plots).map(([key, plot]) => [
-              key,
-              {
-                ...plot,
-                fertilizer: plot.fertilizer ?? null,
-                growthDuration: plot.growthDuration ?? null,
-                isGolden: plot.isGolden === true,
-              },
-            ]),
+          plots,
+          soilInventory: nonNegativeIntOr(savedState.soilInventory, currentState.soilInventory),
+          fenceInventory: nonNegativeIntOr(savedState.fenceInventory, currentState.fenceInventory),
+          gardenSoilTiles: sanitizeCellArray(
+            savedState.gardenSoilTiles,
+            currentState.gardenSoilTiles,
           ),
-          soilInventory: savedState.soilInventory ?? currentState.soilInventory,
-          fenceInventory: savedState.fenceInventory ?? currentState.fenceInventory,
-          gardenSoilTiles: savedState.gardenSoilTiles ?? currentState.gardenSoilTiles,
-          placedGardenFences: savedState.placedGardenFences ?? currentState.placedGardenFences,
-          unlockedCells: savedState.unlockedCells ?? currentState.unlockedCells,
+          placedGardenFences: sanitizeFenceArray(
+            savedState.placedGardenFences,
+            currentState.placedGardenFences,
+          ),
+          unlockedCells: sanitizeCellArray(savedState.unlockedCells, currentState.unlockedCells),
           stallPositions: normalizeStallPositions(savedState.stallPositions),
-          removedObstacles: savedState.removedObstacles ?? currentState.removedObstacles,
-          expandedParcels: savedState.expandedParcels ?? currentState.expandedParcels,
-          appliedFriendGiftIds:
-            savedState.appliedFriendGiftIds ?? currentState.appliedFriendGiftIds,
+          removedObstacles: sanitizeStringIds(
+            savedState.removedObstacles,
+            currentState.removedObstacles,
+          ),
+          expandedParcels: sanitizeStringIds(
+            savedState.expandedParcels,
+            currentState.expandedParcels,
+          ),
+          player: sanitizePlayerPosition(savedState.player, currentState.player),
+          facing:
+            savedState.facing === 'up' ||
+            savedState.facing === 'down' ||
+            savedState.facing === 'left' ||
+            savedState.facing === 'right'
+              ? savedState.facing
+              : currentState.facing,
+          selectedSeed: CROP_TYPES.includes(savedState.selectedSeed as CropType)
+            ? (savedState.selectedSeed as CropType)
+            : currentState.selectedSeed,
+          appliedFriendGiftIds: sanitizeStringIds(
+            savedState.appliedFriendGiftIds,
+            currentState.appliedFriendGiftIds,
+          ),
           farmLot: normalizeFarmLotSave(savedState.farmLot),
           settings: {
             ...currentState.settings,
@@ -1401,40 +1627,36 @@ export const useGameStore = create<GameState>()(
                 ? savedState.settings.christmasThemeEnabled
                 : currentState.settings.christmasThemeEnabled,
           },
-          ownedOutfits: savedState.ownedOutfits ?? currentState.ownedOutfits,
+          ownedOutfits: sanitizeOwnedIds(
+            savedState.ownedOutfits,
+            currentState.ownedOutfits,
+            (id) => getWardrobeItem(id) !== undefined,
+          ),
           selectedCapybara: normalizeSavedCapybaraType(
             savedState.selectedCapybara,
             Object.prototype.hasOwnProperty.call(savedState, 'selectedCapybara'),
           ),
-          girlOwnedOutfits: savedState.girlOwnedOutfits ?? currentState.girlOwnedOutfits,
+          girlOwnedOutfits: sanitizeOwnedIds(
+            savedState.girlOwnedOutfits,
+            currentState.girlOwnedOutfits,
+            (id) => getGirlWardrobeItem(id) !== undefined,
+          ),
           girlEquippedOutfits: sanitizeGirlEquippedOutfits(
             savedState.girlEquippedOutfits,
           ),
-          ownedDecorations: savedState.ownedDecorations ?? currentState.ownedDecorations,
-          placedDecorations: {
-            ...currentState.placedDecorations,
-            ...savedState.placedDecorations,
-          },
-          equippedOutfits: {
-            ...currentState.equippedOutfits,
-            ...savedState.equippedOutfits,
-          },
-          animalRequests: {
-            bunny: savedState.animalRequests?.bunny ?? currentState.animalRequests.bunny,
-            duck: savedState.animalRequests?.duck ?? currentState.animalRequests.duck,
-          },
-          petCare: {
-            ...currentState.petCare,
-            ...savedState.petCare,
-          },
-          daily: {
-            ...currentState.daily,
-            ...savedState.daily,
-            taskProgress: {
-              ...currentState.daily.taskProgress,
-              ...savedState.daily?.taskProgress,
-            },
-          },
+          ownedDecorations: sanitizeOwnedIds(
+            savedState.ownedDecorations,
+            currentState.ownedDecorations,
+            (id) => getDecorationItem(id) !== undefined,
+          ),
+          placedDecorations: sanitizePlacedDecorations(
+            savedState.placedDecorations,
+            currentState.placedDecorations,
+          ),
+          equippedOutfits: sanitizeEquippedOutfits(savedState.equippedOutfits),
+          animalRequests: sanitizeAnimalRequests(savedState.animalRequests, currentState.animalRequests),
+          petCare: sanitizePetCare(savedState.petCare, currentState.petCare),
+          daily: sanitizeDaily(savedState.daily, currentState.daily),
         };
       },
       partialize: selectPersistedGameState,
