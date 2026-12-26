@@ -5,6 +5,7 @@ import test from 'node:test';
 const AsyncStorage = (await import('./tests/stubs/asyncStorage.mjs')).default;
 const { supabaseState } = await import('./tests/stubs/supabaseClient.mjs');
 const { applyGuardDogCollectionToSyncedSave, getLastSyncedSave } = await import('./accountSave.ts');
+const { createInitialFarmLotSave } = await import('./farmLotRules.ts');
 
 const emptyPlot = { crop: null, stage: 0, wateredUntil: null, fertilizer: null, growthDuration: null };
 const makeSave = (plots) => ({
@@ -38,6 +39,34 @@ test('getLastSyncedSave reads a stored baseline from device storage', async () =
   const loaded = await getLastSyncedSave(userId);
   assert.equal(loaded.plots['5,4'].crop, 'carrot');
   assert.equal(loaded.plots['5,4'].isGolden, false);
+});
+
+test('legacy cloud saves retain garden progress and receive an unowned farm default', async () => {
+  const userId = 'user-legacy-farm';
+  const save = makeSave({
+    '5,4': { ...emptyPlot, crop: 'carrot', stage: 1, wateredUntil: null },
+  });
+  await AsyncStorage.setItem(storageKey(userId), JSON.stringify(save));
+  const loaded = await getLastSyncedSave(userId);
+  assert.equal(loaded.coins, save.coins);
+  assert.equal(loaded.plots['5,4'].crop, 'carrot');
+  assert.equal(loaded.farmLot.owned, false);
+  assert.equal(loaded.selectedCapybara, 'boy');
+  assert.deepEqual(loaded.girlOwnedOutfits, []);
+  assert.deepEqual(loaded.girlEquippedOutfits, {
+    dress: null,
+    accessory: null,
+    head: null,
+  });
+});
+
+test('owned farm state survives synced-save normalization', async () => {
+  const userId = 'user-owned-farm';
+  const save = { ...makeSave({}), farmLot: createInitialFarmLotSave() };
+  save.farmLot.owned = true;
+  await AsyncStorage.setItem(storageKey(userId), JSON.stringify(save));
+  const loaded = await getLastSyncedSave(userId);
+  assert.equal(loaded.farmLot.owned, true);
 });
 
 test('a guard-dog collection clears the matching plot in the saved baseline', async () => {

@@ -56,6 +56,28 @@ import {
   type StallPositions,
 } from './gameRules';
 import {
+  FARM_LOT_PRICE,
+  FARM_PLOW_TILE_PRICE,
+  FARM_SNOW_TRUCK_PRICE,
+  FARM_TRACTOR_PRICE,
+  FARM_TREE_PRICE,
+  createInitialFarmLotSave,
+  getFarmCellKey,
+  getFarmCropGrowth,
+  getFarmTreeFruitRegrowMs,
+  isFarmFieldCell,
+  isFarmTreeFruitReady,
+  isOrchardSpot,
+  isSnowCleared,
+  getChristmasSnowDepth,
+  getSnowSeasonKey,
+  normalizeFarmLotSave,
+  selectFarmPlowTiles,
+  type FarmCell,
+  type FarmLotSave,
+  type FarmTreeType,
+} from './farmLotRules';
+import {
   createEmptyEquippedOutfits,
   equipWardrobeItem,
   getWardrobeItem,
@@ -63,6 +85,17 @@ import {
   removeWardrobeItem,
   type EquippedOutfits,
 } from './wardrobe';
+import {
+  createEmptyGirlEquippedOutfits,
+  equipGirlWardrobeItem,
+  getGirlWardrobeItem,
+  normalizeSavedCapybaraType,
+  purchaseGirlWardrobeItem,
+  removeGirlWardrobeItem,
+  sanitizeGirlEquippedOutfits,
+  type CapybaraType,
+  type GirlEquippedOutfits,
+} from './girlWardrobe';
 import {
   createStarterDecorations,
   getDecorationItem,
@@ -86,7 +119,12 @@ import { clearFriendCollectedPlot } from './guardDog';
 
 export const DEFAULT_MUSIC_VOLUME = 0.4;
 
-type Settings = { musicEnabled: boolean; soundEnabled: boolean; musicVolume: number };
+type Settings = {
+  musicEnabled: boolean;
+  soundEnabled: boolean;
+  musicVolume: number;
+  christmasThemeEnabled: boolean;
+};
 type PlayerActionContext = { player: PlayerPosition; facing: Direction };
 export type { FriendGiftContents } from './friendGiftRules';
 export type GameSaveSnapshot = Pick<
@@ -114,14 +152,18 @@ export type GameSaveSnapshot = Pick<
   | 'walkFrame'
   | 'selectedSeed'
   | 'settings'
+  | 'selectedCapybara'
   | 'ownedOutfits'
   | 'equippedOutfits'
+  | 'girlOwnedOutfits'
+  | 'girlEquippedOutfits'
   | 'ownedDecorations'
   | 'placedDecorations'
   | 'animalRequests'
   | 'petCare'
   | 'daily'
   | 'appliedFriendGiftIds'
+  | 'farmLot'
 >;
 type PersistedGameState = GameSaveSnapshot;
 
@@ -149,14 +191,18 @@ type GameState = {
   walkFrame: number;
   selectedSeed: CropType;
   settings: Settings;
+  selectedCapybara: CapybaraType | null;
   ownedOutfits: string[];
   equippedOutfits: EquippedOutfits;
+  girlOwnedOutfits: string[];
+  girlEquippedOutfits: GirlEquippedOutfits;
   ownedDecorations: string[];
   placedDecorations: PlacedDecorations;
   animalRequests: AnimalRequestState;
   petCare: PetCareState;
   daily: DailyProgressState;
   appliedFriendGiftIds: string[];
+  farmLot: FarmLotSave;
   commitPlayerPosition: (player: PlayerPosition, facing: Direction) => void;
   waterFacingPlot: (context?: PlayerActionContext, now?: number) => 'watered' | 'empty' | 'dry' | 'ripe';
   plantOrHarvest: (
@@ -198,6 +244,10 @@ type GameState = {
   buyOutfit: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
   equipOutfit: (id: string) => 'equipped' | 'not-owned' | 'missing';
   removeOutfit: (id: string) => 'removed' | 'not-equipped' | 'missing';
+  buyGirlOutfit: (id: string) => 'bought' | 'owned' | 'poor' | 'unavailable' | 'missing';
+  equipGirlOutfit: (id: string) => 'equipped' | 'not-owned' | 'missing';
+  removeGirlOutfit: (id: string) => 'removed' | 'not-equipped' | 'missing';
+  selectCapybara: (type: CapybaraType) => void;
   buyDecoration: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
   placeDecoration: (id: string) => 'placed' | 'not-owned' | 'missing';
   refreshAnimalRequests: (now?: number) => void;
@@ -228,6 +278,36 @@ type GameState = {
   moveStall: (stall: StallId, anchor: GardenCell) => 'moved' | 'blocked';
   removeFenceAt: (cell: GardenCell) => 'removed' | 'none';
   buyLandParcel: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
+  buyFarmLot: () => 'bought' | 'owned' | 'poor';
+  buyFarmVehicle: (vehicle: 'tractor' | 'snowTruck') => 'bought' | 'owned' | 'poor' | 'not-owned';
+  setFarmLot: (farmLot: FarmLotSave) => void;
+  confirmFarmPlow: (first: FarmCell, last: FarmCell) =>
+    | { result: 'plowed'; cells: FarmCell[] }
+    | { result: 'poor' | 'empty' | 'not-owned'; cells: FarmCell[] };
+  tillFarmTile: (cell: FarmCell) => 'tilled' | 'poor' | 'blocked' | 'snowy';
+  clearFarmSnowTile: (cell: FarmCell, seasonKey: string) => 'cleared' | 'blocked';
+  confirmFarmSnowClearing: (
+    cells: FarmCell[],
+    seasonKey: string,
+  ) => { result: 'cleared'; cells: FarmCell[] } | { result: 'poor' | 'empty' | 'not-owned'; cells: FarmCell[] };
+  plantFarmCrop: (cell: FarmCell, now?: number) =>
+    | 'planted'
+    | 'blocked'
+    | 'snowy'
+    | 'occupied'
+    | 'locked'
+    | 'no-seeds';
+  waterFarmCrop: (cell: FarmCell, now?: number) => 'watered' | 'empty' | 'already-watered' | 'ripe';
+  fertilizeFarmCrop: (
+    cell: FarmCell,
+    fertilizer: FertilizerType,
+    now?: number,
+  ) => 'fertilized' | 'empty' | 'ripe' | 'already-fertilized' | 'no-fertilizer';
+  harvestFarmCrop: (cell: FarmCell, now?: number) => 'harvested' | 'empty' | 'not-ripe';
+  plantFarmTree: (spot: string, type: FarmTreeType) => 'planted' | 'blocked' | 'occupied' | 'poor';
+  waterFarmTree: (spot: string, now?: number) => 'watered' | 'empty' | 'already-watered';
+  harvestFarmTree: (spot: string, now?: number) => 'harvested' | 'empty' | 'not-ready';
+  toggleChristmasTheme: (enabled: boolean) => void;
   grantTestingCurrency: (coins: number, gems: number) => void;
 };
 
@@ -260,14 +340,18 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   walkFrame: state.walkFrame,
   selectedSeed: state.selectedSeed,
   settings: state.settings,
+  selectedCapybara: state.selectedCapybara,
   ownedOutfits: state.ownedOutfits,
   equippedOutfits: state.equippedOutfits,
+  girlOwnedOutfits: state.girlOwnedOutfits,
+  girlEquippedOutfits: state.girlEquippedOutfits,
   ownedDecorations: state.ownedDecorations,
   placedDecorations: state.placedDecorations,
   animalRequests: state.animalRequests,
   petCare: state.petCare,
   daily: state.daily,
   appliedFriendGiftIds: state.appliedFriendGiftIds,
+  farmLot: state.farmLot,
 });
 
 const initialState = () => {
@@ -295,15 +379,24 @@ const initialState = () => {
     facing: 'up' as Direction,
     walkFrame: 0,
     selectedSeed: 'carrot' as CropType,
-    settings: { musicEnabled: true, soundEnabled: true, musicVolume: DEFAULT_MUSIC_VOLUME },
+    settings: {
+      musicEnabled: true,
+      soundEnabled: true,
+      musicVolume: DEFAULT_MUSIC_VOLUME,
+      christmasThemeEnabled: true,
+    },
+    selectedCapybara: null as CapybaraType | null,
     ownedOutfits: [],
     equippedOutfits: createEmptyEquippedOutfits(),
+    girlOwnedOutfits: [],
+    girlEquippedOutfits: createEmptyGirlEquippedOutfits(),
     ownedDecorations: decorations.owned,
     placedDecorations: decorations.placed,
     animalRequests: createAnimalRequests(),
     petCare: createPetCareState(),
     daily: createDailyProgressState(),
     appliedFriendGiftIds: [],
+    farmLot: createInitialFarmLotSave(),
   };
 };
 
@@ -639,6 +732,290 @@ export const useGameStore = create<GameState>()(
         }
         return purchase.result;
       },
+      buyFarmLot: () => {
+        const state = get();
+        if (state.farmLot.owned) return 'owned';
+        if (state.coins < FARM_LOT_PRICE) return 'poor';
+        set({
+          coins: state.coins - FARM_LOT_PRICE,
+          farmLot: { ...state.farmLot, owned: true },
+        });
+        return 'bought';
+      },
+      buyFarmVehicle: (vehicle) => {
+        const state = get();
+        if (!state.farmLot.owned) return 'not-owned';
+        const owned = vehicle === 'tractor' ? state.farmLot.tractorOwned : state.farmLot.snowTruckOwned;
+        if (owned) return 'owned';
+        const price = vehicle === 'tractor' ? FARM_TRACTOR_PRICE : FARM_SNOW_TRUCK_PRICE;
+        if (state.coins < price) return 'poor';
+        set({
+          coins: state.coins - price,
+          farmLot: {
+            ...state.farmLot,
+            [vehicle === 'tractor' ? 'tractorOwned' : 'snowTruckOwned']: true,
+          },
+        });
+        return 'bought';
+      },
+      setFarmLot: (farmLot) => set({ farmLot: normalizeFarmLotSave(farmLot) }),
+      confirmFarmPlow: (first, last) => {
+        const state = get();
+        const farm = state.farmLot;
+        if (!farm.owned) return { result: 'not-owned', cells: [] };
+        const cells = selectFarmPlowTiles(farm, first, last);
+        if (cells.length === 0) return { result: 'empty', cells };
+        const total =
+          (farm.tractorOwned ? 0 : FARM_TRACTOR_PRICE) + cells.length * FARM_PLOW_TILE_PRICE;
+        if (state.coins < total) return { result: 'poor', cells };
+        const tilledKeys = new Set(farm.tilledTiles.map(getFarmCellKey));
+        set({
+          coins: state.coins - total,
+          farmLot: {
+            ...farm,
+            tractorOwned: true,
+            tilledTiles: [
+              ...farm.tilledTiles,
+              ...cells.filter((cell) => !tilledKeys.has(getFarmCellKey(cell))),
+            ],
+          },
+        });
+        return { result: 'plowed', cells };
+      },
+      tillFarmTile: (cell) => {
+        const state = get();
+        const farm = state.farmLot;
+        const key = getFarmCellKey(cell);
+        if (
+          !farm.owned ||
+          !isFarmFieldCell(cell) ||
+          !farm.soilTiles.some((tile) => getFarmCellKey(tile) === key) ||
+          farm.tilledTiles.some((tile) => getFarmCellKey(tile) === key) ||
+          farm.crops[key]?.crop
+        ) {
+          return 'blocked';
+        }
+        const snowDepth = getChristmasSnowDepth(Date.now(), state.settings.christmasThemeEnabled);
+        if (snowDepth && !isSnowCleared(farm, cell, getSnowSeasonKey(Date.now()))) return 'snowy';
+        if (state.coins < FARM_PLOW_TILE_PRICE) return 'poor';
+        set({
+          coins: state.coins - FARM_PLOW_TILE_PRICE,
+          farmLot: { ...farm, tilledTiles: [...farm.tilledTiles, cell] },
+        });
+        return 'tilled';
+      },
+      clearFarmSnowTile: (cell, seasonKey) => {
+        const state = get();
+        const farm = state.farmLot;
+        const key = getFarmCellKey(cell);
+        const now = Date.now();
+        if (
+          !farm.owned ||
+          !farm.soilTiles.some((tile) => getFarmCellKey(tile) === key) ||
+          !getChristmasSnowDepth(now, state.settings.christmasThemeEnabled) ||
+          isSnowCleared(farm, cell, seasonKey)
+        ) {
+          return 'blocked';
+        }
+        set({
+          farmLot: {
+            ...farm,
+            snowSeason: seasonKey,
+            clearedSnowTiles: [
+              ...new Set([
+                ...(farm.snowSeason === seasonKey ? farm.clearedSnowTiles : []),
+                key,
+              ]),
+            ],
+          },
+        });
+        return 'cleared';
+      },
+      confirmFarmSnowClearing: (cells, seasonKey) => {
+        const state = get();
+        const farm = state.farmLot;
+        if (!farm.owned) return { result: 'not-owned', cells: [] };
+        const now = Date.now();
+        if (!getChristmasSnowDepth(now, state.settings.christmasThemeEnabled)) {
+          return { result: 'empty', cells: [] };
+        }
+        const selected = new Set(cells.map(getFarmCellKey));
+        const clearable = farm.soilTiles.filter(
+          (cell) => selected.has(getFarmCellKey(cell)) && !isSnowCleared(farm, cell, seasonKey),
+        );
+        if (clearable.length === 0) return { result: 'empty', cells: [] };
+        if (!farm.snowTruckOwned && state.coins < FARM_SNOW_TRUCK_PRICE) {
+          return { result: 'poor', cells: clearable };
+        }
+        set({
+          coins: state.coins - (farm.snowTruckOwned ? 0 : FARM_SNOW_TRUCK_PRICE),
+          farmLot: {
+            ...farm,
+            snowTruckOwned: true,
+            snowSeason: seasonKey,
+            clearedSnowTiles: [
+              ...new Set([
+                ...(farm.snowSeason === seasonKey ? farm.clearedSnowTiles : []),
+                ...clearable.map(getFarmCellKey),
+              ]),
+            ],
+          },
+        });
+        return { result: 'cleared', cells: clearable };
+      },
+      plantFarmCrop: (cell, now = Date.now()) => {
+        const state = get();
+        const farm = state.farmLot;
+        const key = getFarmCellKey(cell);
+        if (
+          !farm.owned ||
+          !isFarmFieldCell(cell) ||
+          !farm.tilledTiles.some((tile) => getFarmCellKey(tile) === key)
+        ) {
+          return 'blocked';
+        }
+        const snowDepth = getChristmasSnowDepth(now, state.settings.christmasThemeEnabled);
+        if (snowDepth && !isSnowCleared(farm, cell, getSnowSeasonKey(now))) return 'snowy';
+        if (farm.crops[key]?.crop) return 'occupied';
+        const crop = state.selectedSeed;
+        const plantingBlock = getPlantingBlockReason(crop, state.level, state.seeds);
+        if (plantingBlock) return plantingBlock;
+        set({
+          seeds: { ...state.seeds, [crop]: state.seeds[crop] - 1 },
+          farmLot: {
+            ...farm,
+            crops: {
+              ...farm.crops,
+              [key]: { crop, plantedAt: now, wateredAt: null, fertilizer: null },
+            },
+          },
+        });
+        return 'planted';
+      },
+      waterFarmCrop: (cell, now = Date.now()) => {
+        const state = get();
+        const key = getFarmCellKey(cell);
+        const plot = state.farmLot.crops[key];
+        if (!plot?.crop) return 'empty';
+        const growth = getFarmCropGrowth(plot, now);
+        if (!growth) return 'empty';
+        if (growth.ripe) return 'ripe';
+        if (plot.wateredAt !== null) return 'already-watered';
+        set({
+          farmLot: {
+            ...state.farmLot,
+            crops: {
+              ...state.farmLot.crops,
+              [key]: { ...plot, wateredAt: now },
+            },
+          },
+        });
+        return 'watered';
+      },
+      fertilizeFarmCrop: (cell, fertilizer, now = Date.now()) => {
+        const state = get();
+        const key = getFarmCellKey(cell);
+        const plot = state.farmLot.crops[key];
+        if (!plot?.crop) return 'empty';
+        const growth = getFarmCropGrowth(plot, now);
+        if (growth?.ripe) return 'ripe';
+        if (plot.fertilizer) return 'already-fertilized';
+        if (state.fertilizerInventory[fertilizer] <= 0) return 'no-fertilizer';
+        set({
+          fertilizerInventory: {
+            ...state.fertilizerInventory,
+            [fertilizer]: state.fertilizerInventory[fertilizer] - 1,
+          },
+          farmLot: {
+            ...state.farmLot,
+            crops: {
+              ...state.farmLot.crops,
+              [key]: { ...plot, fertilizer },
+            },
+          },
+        });
+        return 'fertilized';
+      },
+      harvestFarmCrop: (cell, now = Date.now()) => {
+        const state = get();
+        const key = getFarmCellKey(cell);
+        const plot = state.farmLot.crops[key];
+        if (!plot?.crop) return 'empty';
+        if (!getFarmCropGrowth(plot, now)?.ripe) return 'not-ripe';
+        const crop = plot.crop;
+        const farmLot = { ...state.farmLot, crops: { ...state.farmLot.crops } };
+        delete farmLot.crops[key];
+        const harvests = { ...state.harvests, [crop]: state.harvests[crop] + 1 };
+        const progression = awardExperience(state.level, state.xp, CROPS[crop].xp);
+        set({
+          farmLot,
+          harvests,
+          level: progression.level,
+          xp: progression.xp,
+          seeds: giveEmergencySeedIfNeeded({
+            ...state,
+            plots: state.plots,
+            harvests,
+          }),
+        });
+        get().recordDailyTask('harvest', now);
+        return 'harvested';
+      },
+      plantFarmTree: (spot, type) => {
+        const state = get();
+        const farm = state.farmLot;
+        if (!farm.owned || !isOrchardSpot(spot)) return 'blocked';
+        if (farm.trees.some((tree) => tree.spot === spot)) return 'occupied';
+        if (state.coins < FARM_TREE_PRICE) return 'poor';
+        set({
+          coins: state.coins - FARM_TREE_PRICE,
+          farmLot: {
+            ...farm,
+            trees: [...farm.trees, { spot, type, wateredAt: null, fruitReadyAt: null }],
+          },
+        });
+        return 'planted';
+      },
+      waterFarmTree: (spot, now = Date.now()) => {
+        const farm = get().farmLot;
+        const tree = farm.trees.find((item) => item.spot === spot);
+        if (!tree) return 'empty';
+        if (tree.wateredAt !== null) return 'already-watered';
+        set({
+          farmLot: {
+            ...farm,
+            trees: farm.trees.map((item) =>
+              item.spot === spot ? { ...item, wateredAt: now } : item,
+            ),
+          },
+        });
+        return 'watered';
+      },
+      harvestFarmTree: (spot, now = Date.now()) => {
+        const farm = get().farmLot;
+        const tree = farm.trees.find((item) => item.spot === spot);
+        if (!tree) return 'empty';
+        if (!isFarmTreeFruitReady(tree, now)) return 'not-ready';
+        set({
+          farmLot: {
+            ...farm,
+            trees: farm.trees.map((item) =>
+              item.spot === spot
+                ? { ...item, fruitReadyAt: now + getFarmTreeFruitRegrowMs(item.type) }
+                : item,
+            ),
+            fruitInventory: {
+              ...farm.fruitInventory,
+              [tree.type]: farm.fruitInventory[tree.type] + 1,
+            },
+          },
+        });
+        return 'harvested';
+      },
+      toggleChristmasTheme: (enabled) =>
+        set((state) => ({
+          settings: { ...state.settings, christmasThemeEnabled: enabled },
+        })),
       // Testing grant used by the account panel for the BRAD001 test account.
       grantTestingCurrency: (coins, gems) =>
         set((state) => ({ coins: state.coins + coins, gems: state.gems + gems })),
@@ -700,6 +1077,45 @@ export const useGameStore = create<GameState>()(
         set({ equippedOutfits });
         return 'removed';
       },
+      buyGirlOutfit: (id) => {
+        const item = getGirlWardrobeItem(id);
+        if (!item) return 'missing';
+        const state = get();
+        const purchase = purchaseGirlWardrobeItem(
+          state.girlOwnedOutfits,
+          state.coins,
+          item,
+        );
+        if (purchase.result === 'bought') {
+          set({ coins: purchase.coins, girlOwnedOutfits: purchase.ownedItems });
+        }
+        return purchase.result;
+      },
+      equipGirlOutfit: (id) => {
+        const item = getGirlWardrobeItem(id);
+        if (!item) return 'missing';
+        const state = get();
+        const girlEquippedOutfits = equipGirlWardrobeItem(
+          state.girlOwnedOutfits,
+          state.girlEquippedOutfits,
+          item,
+        );
+        if (!girlEquippedOutfits) return 'not-owned';
+        set({ girlEquippedOutfits });
+        return 'equipped';
+      },
+      removeGirlOutfit: (id) => {
+        const item = getGirlWardrobeItem(id);
+        if (!item) return 'missing';
+        const girlEquippedOutfits = removeGirlWardrobeItem(
+          get().girlEquippedOutfits,
+          item,
+        );
+        if (!girlEquippedOutfits) return 'not-equipped';
+        set({ girlEquippedOutfits });
+        return 'removed';
+      },
+      selectCapybara: (type) => set({ selectedCapybara: type }),
       buyDecoration: (id) => {
         const item = getDecorationItem(id);
         if (!item) return 'missing';
@@ -870,9 +1286,9 @@ export const useGameStore = create<GameState>()(
     {
       name: 'capybaras-garden-save',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 8,
+      version: 9,
       migrate: (persistedState, version) => {
-        if (version >= 8) return persistedState as PersistedGameState;
+        if (version >= 9) return persistedState as PersistedGameState;
         const savedState =
           persistedState && typeof persistedState === 'object' && !Array.isArray(persistedState)
             ? (persistedState as Partial<PersistedGameState>)
@@ -908,6 +1324,7 @@ export const useGameStore = create<GameState>()(
           removedObstacles: savedState.removedObstacles ?? [],
           expandedParcels: savedState.expandedParcels ?? [],
           appliedFriendGiftIds: savedState.appliedFriendGiftIds ?? [],
+          farmLot: normalizeFarmLotSave(savedState.farmLot),
           ownedDecorations: savedState.ownedDecorations ?? starterDecorations.owned,
           placedDecorations: {
             ...starterDecorations.placed,
@@ -916,10 +1333,14 @@ export const useGameStore = create<GameState>()(
         } as PersistedGameState;
       },
       merge: (persistedState, currentState) => {
-        const savedState =
-          persistedState && typeof persistedState === 'object' && !Array.isArray(persistedState)
-            ? (persistedState as Partial<PersistedGameState>)
-            : {};
+        if (
+          !persistedState ||
+          typeof persistedState !== 'object' ||
+          Array.isArray(persistedState)
+        ) {
+          return currentState;
+        }
+        const savedState = persistedState as Partial<PersistedGameState>;
         const plots = mergeSavedPlots(currentState.plots, savedState.plots);
 
         return {
@@ -966,6 +1387,7 @@ export const useGameStore = create<GameState>()(
           expandedParcels: savedState.expandedParcels ?? currentState.expandedParcels,
           appliedFriendGiftIds:
             savedState.appliedFriendGiftIds ?? currentState.appliedFriendGiftIds,
+          farmLot: normalizeFarmLotSave(savedState.farmLot),
           settings: {
             ...currentState.settings,
             ...savedState.settings,
@@ -974,8 +1396,20 @@ export const useGameStore = create<GameState>()(
               Number.isFinite(savedState.settings.musicVolume)
                 ? Math.max(0, Math.min(1, savedState.settings.musicVolume))
                 : currentState.settings.musicVolume,
+            christmasThemeEnabled:
+              typeof savedState.settings?.christmasThemeEnabled === 'boolean'
+                ? savedState.settings.christmasThemeEnabled
+                : currentState.settings.christmasThemeEnabled,
           },
           ownedOutfits: savedState.ownedOutfits ?? currentState.ownedOutfits,
+          selectedCapybara: normalizeSavedCapybaraType(
+            savedState.selectedCapybara,
+            Object.prototype.hasOwnProperty.call(savedState, 'selectedCapybara'),
+          ),
+          girlOwnedOutfits: savedState.girlOwnedOutfits ?? currentState.girlOwnedOutfits,
+          girlEquippedOutfits: sanitizeGirlEquippedOutfits(
+            savedState.girlEquippedOutfits,
+          ),
           ownedDecorations: savedState.ownedDecorations ?? currentState.ownedDecorations,
           placedDecorations: {
             ...currentState.placedDecorations,
@@ -1080,6 +1514,7 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
     removedObstacles: state.removedObstacles ?? [],
     expandedParcels: state.expandedParcels ?? [],
     appliedFriendGiftIds: state.appliedFriendGiftIds ?? [],
+    farmLot: normalizeFarmLotSave(state.farmLot),
     settings: {
       ...state.settings,
       musicVolume:
@@ -1087,6 +1522,7 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
         Number.isFinite(state.settings.musicVolume)
           ? Math.max(0, Math.min(1, state.settings.musicVolume))
           : DEFAULT_MUSIC_VOLUME,
+      christmasThemeEnabled: state.settings?.christmasThemeEnabled !== false,
     },
   } as GameSaveSnapshot;
 };
@@ -1094,13 +1530,13 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
 export const writeDeviceGameSave = async (deviceId: string, save: GameSaveSnapshot) =>
   AsyncStorage.setItem(
     `${DEVICE_SAVE_STORAGE_PREFIX}${deviceId}`,
-    JSON.stringify({ state: save, version: 8 }),
+    JSON.stringify({ state: save, version: 9 }),
   );
 
 export const installGameSaveSnapshot = async (save: GameSaveSnapshot) => {
   await AsyncStorage.setItem(
     GAME_SAVE_STORAGE_KEY,
-    JSON.stringify({ state: save, version: 8 }),
+    JSON.stringify({ state: save, version: 9 }),
   );
   await useGameStore.persist.rehydrate();
 };

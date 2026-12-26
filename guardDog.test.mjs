@@ -159,7 +159,9 @@ test('friend garden response validates plot data before exposing it to visitors'
     placedGardenFences: [{ col: 4, row: 4, orientation: 'horizontal' }],
     player: { col: 7, row: 6 },
     facing: 'up',
+    capybaraType: 'boy',
     equippedOutfits: { body: null, neck: null, face: null, head: null },
+    girlEquippedOutfits: { dress: null, accessory: null, head: null },
     dog: { isAwake: false, awakeUntil: null, freeFeedAvailable: true },
   });
   assert.deepEqual(
@@ -186,6 +188,18 @@ test('friend garden response validates plot data before exposing it to visitors'
     plots: { '5,4': { crop: 'carrot', stage: 2, wateredUntil: null, isGolden: true } },
   });
   assert.equal(goldenGarden?.plots['5,4']?.isGolden, true);
+
+  const girlGarden = parseFriendGarden({
+    ...garden,
+    capybara_type: 'girl',
+    girl_equipped_outfits: { dress: 'princess_gown', head: 'tiara' },
+  });
+  assert.equal(girlGarden?.capybaraType, 'girl');
+  assert.deepEqual(girlGarden?.girlEquippedOutfits, {
+    dress: 'princess_gown',
+    accessory: null,
+    head: 'tiara',
+  });
 });
 
 test('owner collection notices validate IDs, crops, plot keys, and timestamps', () => {

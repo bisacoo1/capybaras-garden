@@ -8,6 +8,7 @@ const SOURCES = {
   Garden: ['GardenScreen.tsx'],
   House: ['HouseScreen.tsx'],
   Menu: ['App.tsx'],
+  Farm: ['FarmLotScene.tsx'],
 };
 const read = (files) => files.map((file) => readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')).join('\n');
 
@@ -29,12 +30,22 @@ test('every documented button text exists in the screen that shows it', () => {
   }
 });
 
-test('button guide covers the main garden, house, and menu controls', () => {
-  for (const where of ['Garden', 'House', 'Menu']) {
+test('button guide covers the main garden, house, farm, and menu controls', () => {
+  for (const where of ['Garden', 'House', 'Farm', 'Menu']) {
     assert.ok(BUTTON_GUIDE.some((entry) => entry.where === where), `no ${where} entries`);
   }
   const names = BUTTON_GUIDE.map((entry) => entry.name);
-  for (const required of ['Water', 'Plant or harvest', 'Market stall', 'Bed', 'Bathtub', 'Play']) {
+  for (const required of [
+    'Water',
+    'Plant or harvest',
+    'Market stall',
+    'Farm Lot vendor',
+    'Farm seed inventory',
+    'Farm build controls',
+    'Bed',
+    'Bathtub',
+    'Play',
+  ]) {
     assert.ok(names.includes(required), `missing ${required}`);
   }
 });

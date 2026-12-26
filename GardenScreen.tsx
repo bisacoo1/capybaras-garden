@@ -86,6 +86,8 @@ import MusicVolumeControl from './MusicVolumeControl';
 import { isChristmasSeason } from './seasonalTheme';
 import { WINTER_SCENERY_PLACEMENTS } from './winterGarden';
 import HouseScreen from './HouseScreen';
+import FarmLotScene from './FarmLotScene';
+import { FARM_LOT_PRICE } from './farmLotRules';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
   applyGuardDogCollectionToSyncedSave,
@@ -117,10 +119,22 @@ import {
   type WardrobePose,
 } from './wardrobe';
 import {
+  getGirlWardrobeItem,
+  GIRL_WARDROBE_OUTFITS,
+  GIRL_WARDROBE_SLOTS,
+  isGirlWardrobeItemOnSale,
+  type GirlEquippedOutfits,
+} from './girlWardrobe';
+import {
   WARDROBE_BODY_ASSETS,
   WARDROBE_ICON_ASSETS,
   WARDROBE_ITEM_ASSETS,
 } from './wardrobeAssets';
+import {
+  GIRL_WARDROBE_BODY_ASSETS,
+  GIRL_WARDROBE_ICON_ASSETS,
+  GIRL_WARDROBE_ITEM_ASSETS,
+} from './girlWardrobeAssets';
 
 type Panel = 'inventory' | 'shop' | 'market' | 'requests' | 'daily' | 'settings' | 'friends' | 'mail' | null;
 type ShopTab = 'seeds' | 'garden' | 'wardrobe';
@@ -266,6 +280,11 @@ const CHARACTER_SIZE_TILES = 1.5;
 const HOUSE_DOOR_CELL = { col: 12, row: 2 };
 const HOUSE_OUTSIDE_POSITION = { col: 11.75, row: 2.25 };
 const CROP_ORDER: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+const FARM_FRUIT_ITEMS = [
+  { type: 'apple', label: 'Apple', image: require('./assets_new/farm_lot/items/apple.png') },
+  { type: 'orange', label: 'Orange', image: require('./assets_new/farm_lot/items/orange.png') },
+  { type: 'mango', label: 'Mango', image: require('./assets_new/farm_lot/items/mango.png') },
+] as const;
 const CHARACTER_POSES: Record<Direction, readonly WardrobePose[]> = {
   down: ['front_1', 'front_2', 'front_3', 'front_4'],
   left: ['walk_1', 'walk_2', 'walk_3', 'walk_4'],
@@ -366,7 +385,12 @@ function GardenCanvas({
   isMoving,
   isWatering,
   equippedOutfits,
+  capybaraType,
+  girlEquippedOutfits,
   winterTheme,
+  farmAccessVisible,
+  farmOwned,
+  farmPurchaseHappy,
   giftAvailable,
   pendingFriendGiftCount,
   cropGrowthIndicators,
@@ -395,7 +419,12 @@ function GardenCanvas({
   isMoving: boolean;
   isWatering: boolean;
   equippedOutfits: EquippedOutfits;
+  capybaraType: 'boy' | 'girl';
+  girlEquippedOutfits: GirlEquippedOutfits;
   winterTheme: boolean;
+  farmAccessVisible: boolean;
+  farmOwned: boolean;
+  farmPurchaseHappy: boolean;
   giftAvailable: boolean;
   pendingFriendGiftCount: number;
   cropGrowthIndicators: CropGrowthIndicator[];
@@ -462,6 +491,34 @@ function GardenCanvas({
     : require('./assets_new/scenery/house.png'));
   const marketStall = useImage(require('./assets_new/market/stall/stall_full.png'));
   const seedStall = useImage(require('./assets_new/seed_seller/stall/seed_stall_full.png'));
+  const farmVendorStall = useImage(
+    winterTheme
+      ? require('./assets_new/farm_lot/access/mouse/mouse_stall_snow.png')
+      : require('./assets_new/farm_lot/access/mouse/mouse_stall.png'),
+  );
+  const farmVendorMouse = useImage(
+    farmPurchaseHappy
+      ? winterTheme
+        ? require('./assets_new/farm_lot/access/mouse/mouse_happy_xmas.png')
+        : require('./assets_new/farm_lot/access/mouse/mouse_happy.png')
+      : winterTheme
+        ? waterFrame === 0
+          ? require('./assets_new/farm_lot/access/mouse/mouse_idle_1_xmas.png')
+          : require('./assets_new/farm_lot/access/mouse/mouse_idle_2_xmas.png')
+        : waterFrame === 0
+          ? require('./assets_new/farm_lot/access/mouse/mouse_idle_1.png')
+          : require('./assets_new/farm_lot/access/mouse/mouse_idle_2.png'),
+  );
+  const farmSaleSign = useImage(
+    winterTheme
+      ? require('./assets_new/farm_lot/access/signs/sign_for_sale_snow.png')
+      : require('./assets_new/farm_lot/access/signs/sign_for_sale.png'),
+  );
+  const farmArrowRight = useImage(
+    winterTheme
+      ? require('./assets_new/farm_lot/access/signs/sign_farm_arrow_right_snow.png')
+      : require('./assets_new/farm_lot/access/signs/sign_farm_arrow_right.png'),
+  );
   const well = useImage(winterTheme
     ? require('./assets_new/winter_garden/scenery/well.png')
     : require('./assets_new/scenery/well.png'));
@@ -731,6 +788,18 @@ function GardenCanvas({
           marketRect.height / TILE_SIZE,
           'market-stall',
         )}
+      {farmAccessVisible &&
+        !farmOwned &&
+        drawImage(farmVendorStall, 336, 72, 2, 2, 'farm-vendor-stall')}
+      {farmAccessVisible &&
+        (!farmOwned || farmPurchaseHappy) &&
+        drawImage(farmVendorMouse, 348, 72, 1, 1, 'farm-vendor-mouse')}
+      {farmAccessVisible &&
+        !farmOwned &&
+        drawImage(farmSaleSign, 360, 96, 1, 1, 'farm-for-sale-sign')}
+      {farmAccessVisible &&
+        farmOwned &&
+        drawImage(farmArrowRight, 336, 96, 2, 2, 'farm-arrow-right')}
       {winterTheme &&
         WINTER_SCENERY_PLACEMENTS.map((placement, index) => {
           if (placement.id === 'gift_pickup' && !giftAvailable) return null;
@@ -883,29 +952,50 @@ function GardenCanvas({
           'facing-plot',
         )}
       <CharacterLayer
-        source={WARDROBE_BODY_ASSETS[pose]}
+        source={
+          capybaraType === 'girl'
+            ? GIRL_WARDROBE_BODY_ASSETS[pose]
+            : WARDROBE_BODY_ASSETS[pose]
+        }
         x={offsetX + player.col * TILE_SIZE * scale}
         y={offsetY + player.row * TILE_SIZE * scale}
         width={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
         height={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
         flipX={facing === 'right'}
       />
-      {WARDROBE_SLOTS.map((slot) => {
-        const id = equippedOutfits[slot];
-        const source = id ? WARDROBE_ITEM_ASSETS[id]?.[pose] : undefined;
-        if (source === undefined) return null;
-        return (
-          <CharacterLayer
-            key={`outfit-${slot}-${id}`}
-            source={source}
-            x={offsetX + player.col * TILE_SIZE * scale}
-            y={offsetY + player.row * TILE_SIZE * scale}
-            width={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
-            height={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
-            flipX={facing === 'right'}
-          />
-        );
-      })}
+      {capybaraType === 'girl'
+        ? GIRL_WARDROBE_SLOTS.map((slot) => {
+            const id = girlEquippedOutfits[slot];
+            const source = id ? GIRL_WARDROBE_ITEM_ASSETS[id]?.[pose] : undefined;
+            if (source === undefined) return null;
+            return (
+              <CharacterLayer
+                key={`girl-outfit-${slot}-${id}`}
+                source={source}
+                x={offsetX + player.col * TILE_SIZE * scale}
+                y={offsetY + player.row * TILE_SIZE * scale}
+                width={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
+                height={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
+                flipX={facing === 'right'}
+              />
+            );
+          })
+        : WARDROBE_SLOTS.map((slot) => {
+            const id = equippedOutfits[slot];
+            const source = id ? WARDROBE_ITEM_ASSETS[id]?.[pose] : undefined;
+            if (source === undefined) return null;
+            return (
+              <CharacterLayer
+                key={`outfit-${slot}-${id}`}
+                source={source}
+                x={offsetX + player.col * TILE_SIZE * scale}
+                y={offsetY + player.row * TILE_SIZE * scale}
+                width={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
+                height={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
+                flipX={facing === 'right'}
+              />
+            );
+          })}
     </Canvas>
   );
 }
@@ -961,7 +1051,12 @@ export default function GardenScreen({
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const winterTheme = isChristmasSeason(new Date());
+  const settings = useGameStore((state) => state.settings);
+  const farmLot = useGameStore((state) => state.farmLot);
+  const farmOwned = farmLot.owned;
+  const buyFarmLot = useGameStore((state) => state.buyFarmLot);
+  const toggleChristmasTheme = useGameStore((state) => state.toggleChristmasTheme);
+  const winterTheme = isChristmasSeason(new Date()) && settings.christmasThemeEnabled;
   const savedPlayer = useGameStore((state) => state.player);
   const savedFacing = useGameStore((state) => state.facing);
   const commitPlayerPosition = useGameStore((state) => state.commitPlayerPosition);
@@ -1004,6 +1099,11 @@ export default function GardenScreen({
   const [isMoving, setIsMoving] = useState(false);
   const [isWatering, setIsWatering] = useState(false);
   const [insideHouse, setInsideHouse] = useState(false);
+  const [farmActive, setFarmActive] = useState(false);
+  const [farmDeedVisible, setFarmDeedVisible] = useState(false);
+  const [farmPurchaseHappy, setFarmPurchaseHappy] = useState(false);
+  const [farmEntryRequested, setFarmEntryRequested] = useState(false);
+  const [farmTransitioning, setFarmTransitioning] = useState(false);
   const [hint, setHint] = useState('');
   const [goldenCarrotPopupVisible, setGoldenCarrotPopupVisible] = useState(false);
   const [signedInUserId, setSignedInUserId] = useState<string | null>(null);
@@ -1039,6 +1139,9 @@ export default function GardenScreen({
   const marketHappyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seedSellerHappyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fertilizerSparkleTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const farmHappyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [farmTransitionFade] = useState(() => new Animated.Value(0));
+  const farmEntryRequestedRef = useRef(false);
   const marketPanelRef = useRef<Panel>(null);
   const [marketCoinProgress] = useState(() => new Animated.Value(0));
 
@@ -1202,6 +1305,7 @@ export default function GardenScreen({
   const xp = useGameStore((state) => state.xp);
   const seeds = useGameStore((state) => state.seeds);
   const harvests = useGameStore((state) => state.harvests);
+  const farmFruitInventory = useGameStore((state) => state.farmLot.fruitInventory);
   const goldenCarrots = useGameStore((state) => state.goldenCarrots);
   const fertilizerInventory = useGameStore((state) => state.fertilizerInventory);
   const eventTickets = useGameStore((state) => state.eventTickets);
@@ -1218,10 +1322,13 @@ export default function GardenScreen({
   const moveStall = useGameStore((state) => state.moveStall);
   const ownedOutfits = useGameStore((state) => state.ownedOutfits);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
+  const selectedCapybara = useGameStore((state) => state.selectedCapybara);
+  const girlOwnedOutfits = useGameStore((state) => state.girlOwnedOutfits);
+  const girlEquippedOutfits = useGameStore((state) => state.girlEquippedOutfits);
+  const selectCapybara = useGameStore((state) => state.selectCapybara);
   const animalRequests = useGameStore((state) => state.animalRequests);
   const daily = useGameStore((state) => state.daily);
   const selectedSeed = useGameStore((state) => state.selectedSeed);
-  const settings = useGameStore((state) => state.settings);
   const waterFacingPlot = useGameStore((state) => state.waterFacingPlot);
   const plantOrHarvest = useGameStore((state) => state.plantOrHarvest);
   const collectFriendCrop = useGameStore((state) => state.collectFriendCrop);
@@ -1240,6 +1347,9 @@ export default function GardenScreen({
   const buyOutfit = useGameStore((state) => state.buyOutfit);
   const equipOutfit = useGameStore((state) => state.equipOutfit);
   const removeOutfit = useGameStore((state) => state.removeOutfit);
+  const buyGirlOutfit = useGameStore((state) => state.buyGirlOutfit);
+  const equipGirlOutfit = useGameStore((state) => state.equipGirlOutfit);
+  const removeGirlOutfit = useGameStore((state) => state.removeGirlOutfit);
   const refreshAnimalRequests = useGameStore((state) => state.refreshAnimalRequests);
   const submitAnimalRequest = useGameStore((state) => state.submitAnimalRequest);
   const sellHarvestBatch = useGameStore((state) => state.sellHarvestBatch);
@@ -1262,13 +1372,63 @@ export default function GardenScreen({
   const animalRequestReady = ANIMAL_IDS.some(
     (animal) => animalRequests[animal].quantity !== null,
   );
-  const selectedOutfit = getWardrobeItem(selectedWardrobeItem);
-  const previewOutfits: EquippedOutfits = { ...equippedOutfits };
-  if (selectedOutfit) previewOutfits[selectedOutfit.slot] = selectedOutfit.id;
+  const isGirlCapybara = selectedCapybara === 'girl';
+  const activeWardrobeItems = isGirlCapybara
+    ? GIRL_WARDROBE_OUTFITS.filter(
+        (item) =>
+          girlOwnedOutfits.includes(item.id) || isGirlWardrobeItemOnSale(item),
+      )
+    : WARDROBE_OUTFITS;
+  const selectedOutfit = isGirlCapybara
+    ? activeWardrobeItems.find((item) => item.id === selectedWardrobeItem) ??
+      activeWardrobeItems[0]
+    : activeWardrobeItems.find((item) => item.id === selectedWardrobeItem) ??
+      activeWardrobeItems[0];
+  const previewOutfitLayers = isGirlCapybara
+    ? GIRL_WARDROBE_SLOTS.flatMap((slot) => {
+        const id =
+          selectedOutfit?.slot === slot
+            ? selectedOutfit.id
+            : girlEquippedOutfits[slot];
+        const source = id ? GIRL_WARDROBE_ITEM_ASSETS[id]?.walk_2 : undefined;
+        return source === undefined ? [] : [source];
+      })
+    : WARDROBE_SLOTS.flatMap((slot) => {
+        const id =
+          selectedOutfit?.slot === slot
+            ? selectedOutfit.id
+            : equippedOutfits[slot];
+        const source = id ? WARDROBE_ITEM_ASSETS[id]?.walk_2 : undefined;
+        return source === undefined ? [] : [source];
+      });
 
   const layout = useMemo(
     () => ({ scale, uiScale, offsetX, offsetY }),
     [scale, uiScale, offsetX, offsetY],
+  );
+  const switchFarmScene = useCallback(
+    (showFarm: boolean) => {
+      setFarmTransitioning(true);
+      farmTransitionFade.setValue(0);
+      Animated.timing(farmTransitionFade, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(({ finished }) => {
+        if (!finished) return;
+        setFarmActive(showFarm);
+        requestAnimationFrame(() => {
+          Animated.timing(farmTransitionFade, {
+            toValue: 0,
+            duration: 280,
+            useNativeDriver: Platform.OS !== 'web',
+          }).start(({ finished: fadedOut }) => {
+            if (fadedOut) setFarmTransitioning(false);
+          });
+        });
+      });
+    },
+    [farmTransitionFade],
   );
   const finishPath = useCallback(() => {
     const targetFacing = targetFacingRef.current;
@@ -1292,7 +1452,12 @@ export default function GardenScreen({
     setPlayerPositionOverride(null);
     setFacingOverride(null);
     commitPlayerPosition(playerPositionRef.current, facingRef.current);
-  }, [commitPlayerPosition]);
+    if (farmEntryRequestedRef.current) {
+      farmEntryRequestedRef.current = false;
+      setFarmEntryRequested(false);
+      switchFarmScene(true);
+    }
+  }, [commitPlayerPosition, switchFarmScene]);
   useEffect(() => {
     finishPathRef.current = finishPath;
   }, [finishPath]);
@@ -1472,6 +1637,7 @@ export default function GardenScreen({
       if (marketHappyTimeout.current) clearTimeout(marketHappyTimeout.current);
       if (seedSellerHappyTimeout.current) clearTimeout(seedSellerHappyTimeout.current);
       if (fertilizerSparkleTimeout.current) clearTimeout(fertilizerSparkleTimeout.current);
+      if (farmHappyTimeout.current) clearTimeout(farmHappyTimeout.current);
       stopSoundEffect('water');
     };
   }, [refreshAnimalRequests, tickGrowth, tickPetCare, refreshDailyProgress]);
@@ -1762,6 +1928,34 @@ export default function GardenScreen({
     stalledSeconds.current = 0;
     if (pathRef.current.length === 0) finishPath();
     else setIsPathActive(true);
+  };
+
+  const enterFarm = () => {
+    if (!farmOwned || farmEntryRequestedRef.current || farmTransitioning) return;
+    farmEntryRequestedRef.current = true;
+    setFarmEntryRequested(true);
+    moveTo(
+      layout.offsetX + 360 * layout.scale,
+      layout.offsetY + 120 * layout.scale,
+    );
+  };
+
+  const purchaseFarmLot = () => {
+    const result = buyFarmLot();
+    if (result === 'bought') {
+      playSoundEffect('buy');
+      setFarmDeedVisible(false);
+      setFarmPurchaseHappy(true);
+      if (farmHappyTimeout.current) clearTimeout(farmHappyTimeout.current);
+      farmHappyTimeout.current = setTimeout(() => {
+        setFarmPurchaseHappy(false);
+        farmHappyTimeout.current = null;
+      }, 1400);
+    } else if (result === 'poor') {
+      playSoundEffect('error');
+    } else {
+      setFarmDeedVisible(false);
+    }
   };
 
   const walkToHouse = () => {
@@ -2220,14 +2414,24 @@ export default function GardenScreen({
   };
 
   const handleWardrobeAction = (id: string) => {
-    const item = getWardrobeItem(id);
+    const item = isGirlCapybara ? getGirlWardrobeItem(id) : getWardrobeItem(id);
     if (!item) {
       playSoundEffect('error');
       showHint('This outfit is unavailable.');
       return;
     }
-    if (!ownedOutfits.includes(id)) {
-      const result = buyOutfit(id);
+    const owned = isGirlCapybara
+      ? girlOwnedOutfits.includes(id)
+      : ownedOutfits.includes(id);
+    const equipped = isGirlCapybara
+      ? GIRL_WARDROBE_SLOTS.some(
+          (slot) => slot === item.slot && girlEquippedOutfits[slot] === id,
+        )
+      : WARDROBE_SLOTS.some(
+          (slot) => slot === item.slot && equippedOutfits[slot] === id,
+        );
+    if (!owned) {
+      const result = isGirlCapybara ? buyGirlOutfit(id) : buyOutfit(id);
       if (result === 'bought') playSoundEffect('buy');
       else playSoundEffect('error');
       showHint(
@@ -2235,20 +2439,22 @@ export default function GardenScreen({
           ? `${outfitLabel(id)} purchased.`
           : result === 'poor'
             ? 'Not enough coins.'
+            : result === 'unavailable'
+              ? 'Christmas outfits are sold from December 1 through January 6.'
             : result === 'owned'
               ? 'You already own this outfit.'
               : 'This outfit is unavailable.',
       );
       return;
     }
-    if (equippedOutfits[item.slot] === id) {
-      const result = removeOutfit(id);
+    if (equipped) {
+      const result = isGirlCapybara ? removeGirlOutfit(id) : removeOutfit(id);
       if (result === 'removed') playSoundEffect('equip_outfit');
       else playSoundEffect('error');
       showHint(result === 'removed' ? `${outfitLabel(id)} removed.` : 'Unable to remove outfit.');
       return;
     }
-    const result = equipOutfit(id);
+    const result = isGirlCapybara ? equipGirlOutfit(id) : equipOutfit(id);
     playSoundEffect(result === 'equipped' ? 'equip_outfit' : 'error');
     showHint(result === 'equipped' ? `${outfitLabel(id)} equipped.` : 'Unable to equip outfit.');
   };
@@ -2363,7 +2569,12 @@ export default function GardenScreen({
         isMoving={isMoving}
         isWatering={isWatering}
         equippedOutfits={equippedOutfits}
+        capybaraType={isGirlCapybara ? 'girl' : 'boy'}
+        girlEquippedOutfits={girlEquippedOutfits}
         winterTheme={winterTheme}
+        farmAccessVisible
+        farmOwned={farmOwned}
+        farmPurchaseHappy={farmPurchaseHappy}
         giftAvailable={winterTheme && dailyGiftReady}
         pendingFriendGiftCount={pendingFriendGiftCount}
         cropGrowthIndicators={cropGrowthIndicators}
@@ -2431,10 +2642,45 @@ export default function GardenScreen({
       ) : (
         <Pressable
           style={StyleSheet.absoluteFill}
+          disabled={farmEntryRequested || farmTransitioning}
           accessibilityRole="button"
           accessibilityLabel="Move capybara or select a plot"
           accessibilityHint="Tap a walkable spot to move, or tap a plot to walk beside and face it."
           onPress={(event) => moveTo(event.nativeEvent.pageX, event.nativeEvent.pageY)}
+        />
+      )}
+      {!farmActive && !farmOwned && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Talk to the mouse about buying the farm lot"
+          accessibilityHint={`The farm lot costs ${FARM_LOT_PRICE.toLocaleString()} coins.`}
+          onPress={() => {
+            playSoundEffect('panel_open');
+            setFarmDeedVisible(true);
+          }}
+          style={{
+            position: 'absolute',
+            left: layout.offsetX + 336 * layout.scale,
+            top: layout.offsetY + 96 * layout.scale,
+            width: Math.max(48, 48 * layout.scale),
+            height: Math.max(48, 48 * layout.scale),
+          }}
+        />
+      )}
+      {!farmActive && farmOwned && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Visit the farm lot"
+          accessibilityHint="The capybara will walk to the farm entrance."
+          disabled={farmEntryRequested || farmTransitioning}
+          onPress={enterFarm}
+          style={{
+            position: 'absolute',
+            left: layout.offsetX + 336 * layout.scale,
+            top: layout.offsetY + 72 * layout.scale,
+            width: Math.max(48, 48 * layout.scale),
+            height: Math.max(48, 48 * layout.scale),
+          }}
         />
       )}
       {gardenPlacementMode === 'shovel' &&
@@ -3425,6 +3671,20 @@ export default function GardenScreen({
                     <Text style={styles.itemName}>Golden Carrot</Text>
                   </View>
                 </View>
+                <Text style={styles.sectionLabel}>Farm fruit</Text>
+                <View style={styles.cardRow}>
+                  {FARM_FRUIT_ITEMS.map((fruit) => (
+                    <View
+                      key={fruit.type}
+                      accessibilityLabel={`${fruit.label}: ${farmFruitInventory[fruit.type]} in inventory`}
+                      style={styles.itemCard}
+                    >
+                      <PixelIcon source={fruit.image} style={styles.itemArt} />
+                      <Text style={styles.itemCount}>×{farmFruitInventory[fruit.type]}</Text>
+                      <Text style={styles.itemName}>{fruit.label}</Text>
+                    </View>
+                  ))}
+                </View>
                 <Text style={styles.inventoryFootnote}>Selected seed: {CROPS[selectedSeed].seedLabel}</Text>
               </>
             )}
@@ -3434,31 +3694,33 @@ export default function GardenScreen({
                 <View style={styles.wardrobePreview}>
                   <Canvas style={styles.wardrobePreviewCanvas}>
                     <CharacterLayer
-                      source={WARDROBE_BODY_ASSETS.walk_2}
+                      source={
+                        isGirlCapybara
+                          ? GIRL_WARDROBE_BODY_ASSETS.walk_2
+                          : WARDROBE_BODY_ASSETS.walk_2
+                      }
                       x={0}
                       y={0}
                       width={96}
                       height={96}
                       flipX={false}
                     />
-                    {WARDROBE_SLOTS.map((slot) => {
-                      const id = previewOutfits[slot];
-                      const source = id ? WARDROBE_ITEM_ASSETS[id]?.walk_2 : undefined;
-                      return source === undefined ? null : (
-                        <CharacterLayer
-                          key={`preview-${slot}-${id}`}
-                          source={source}
-                          x={0}
-                          y={0}
-                          width={96}
-                          height={96}
-                          flipX={false}
-                        />
-                      );
-                    })}
+                    {previewOutfitLayers.map((source, index) => (
+                      <CharacterLayer
+                        key={`preview-${index}-${selectedOutfit?.id ?? 'equipped'}`}
+                        source={source}
+                        x={0}
+                        y={0}
+                        width={96}
+                        height={96}
+                        flipX={false}
+                      />
+                    ))}
                   </Canvas>
                   <View style={styles.wardrobePreviewCopy}>
-                    <Text style={styles.shopName}>Side-view preview</Text>
+                    <Text style={styles.shopName}>
+                      {isGirlCapybara ? 'Girl capybara · side view' : 'Side-view preview'}
+                    </Text>
                     <Text style={styles.shopDetail}>
                       {selectedOutfit
                         ? `${outfitLabel(selectedOutfit.id)} · ${selectedOutfit.slot}`
@@ -3475,10 +3737,20 @@ export default function GardenScreen({
                     </View>
                   </View>
                 </View>
-                <Text style={styles.sectionLabel}>Clothing & accessories</Text>
-                {WARDROBE_OUTFITS.map((item) => {
-                  const owned = ownedOutfits.includes(item.id);
-                  const equipped = equippedOutfits[item.slot] === item.id;
+                <Text style={styles.sectionLabel}>
+                  {isGirlCapybara ? 'Girl capybara clothing & accessories' : 'Clothing & accessories'}
+                </Text>
+                {activeWardrobeItems.map((item) => {
+                  const owned = isGirlCapybara
+                    ? girlOwnedOutfits.includes(item.id)
+                    : ownedOutfits.includes(item.id);
+                  const equipped = isGirlCapybara
+                    ? GIRL_WARDROBE_SLOTS.some(
+                        (slot) => slot === item.slot && girlEquippedOutfits[slot] === item.id,
+                      )
+                    : WARDROBE_SLOTS.some(
+                        (slot) => slot === item.slot && equippedOutfits[slot] === item.id,
+                      );
                   const insufficientCoins = !owned && coins < item.price;
                   return (
                     <View key={item.id} style={styles.wardrobeRow}>
@@ -3496,7 +3768,11 @@ export default function GardenScreen({
                         ]}
                       >
                         <Image
-                          source={WARDROBE_ICON_ASSETS[item.id]}
+                          source={
+                            isGirlCapybara
+                              ? GIRL_WARDROBE_ICON_ASSETS[item.id]
+                              : WARDROBE_ICON_ASSETS[item.id]
+                          }
                           style={styles.wardrobeIcon}
                           resizeMode="contain"
                         />
@@ -3958,6 +4234,14 @@ export default function GardenScreen({
                     onToggleSnow(enabled);
                   }}
                 />
+                <SettingRow
+                  label="Christmas farm decorations"
+                  enabled={settings.christmasThemeEnabled}
+                  onToggle={(enabled) => {
+                    playSoundEffect('button_tap');
+                    toggleChristmasTheme(enabled);
+                  }}
+                />
                 <AccountPanel />
                 <Pressable
                   accessibilityRole="button"
@@ -4029,6 +4313,109 @@ export default function GardenScreen({
           <Text style={styles.goldenCarrotPopupHint}>Tap to continue</Text>
         </Pressable>
       </Modal>
+      <Modal
+        visible={farmDeedVisible && !farmActive}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFarmDeedVisible(false)}
+      >
+        <View style={styles.farmModalBackdrop}>
+          <View style={styles.farmDeedCard}>
+            <Image
+              source={require('./assets_new/farm_lot/access/ui/land_deed.png')}
+              resizeMode="contain"
+              accessible={false}
+              style={styles.farmDeedImage}
+            />
+            <Text style={styles.farmDeedTitle}>A Farm Lot</Text>
+            <Text style={styles.farmDeedCopy}>
+              Make room for crops, fruit trees, and a little tractor.
+            </Text>
+            <Text style={styles.farmDeedPrice}>{FARM_LOT_PRICE.toLocaleString()} coins</Text>
+            {coins < FARM_LOT_PRICE && (
+              <Text style={styles.farmDeedShortfall}>
+                Need {(FARM_LOT_PRICE - coins).toLocaleString()} more coins.
+              </Text>
+            )}
+            <View style={styles.farmDeedButtons}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Buy farm lot for ${FARM_LOT_PRICE} coins`}
+                accessibilityState={{ disabled: coins < FARM_LOT_PRICE }}
+                disabled={coins < FARM_LOT_PRICE}
+                onPress={purchaseFarmLot}
+                style={[
+                  styles.farmDeedButton,
+                  styles.farmDeedBuyButton,
+                  coins < FARM_LOT_PRICE && styles.farmDeedDisabledButton,
+                ]}
+              >
+                <Text style={styles.farmDeedButtonText}>Buy</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Buy the farm lot later"
+                onPress={() => setFarmDeedVisible(false)}
+                style={[styles.farmDeedButton, styles.farmDeedLaterButton]}
+              >
+                <Text style={styles.farmDeedButtonText}>Later</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={selectedCapybara === null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => undefined}
+      >
+        <View accessibilityViewIsModal style={styles.capybaraChoiceBackdrop}>
+          <View style={[styles.capybaraChoiceCard, { width: Math.min(width - 32, 480) }]}>
+            <Text style={styles.capybaraChoiceTitle}>Choose your capybara</Text>
+            <Text style={styles.capybaraChoiceCopy}>
+              You can switch characters for free from the wardrobe later.
+            </Text>
+            <View style={styles.capybaraChoiceOptions}>
+              {([
+                ['boy', 'Boy capybara', WARDROBE_BODY_ASSETS.front_2],
+                ['girl', 'Girl capybara', GIRL_WARDROBE_BODY_ASSETS.front_2],
+              ] as const).map(([type, label, portrait]) => (
+                <Pressable
+                  key={type}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Choose ${label}`}
+                  onPress={() => {
+                    playSoundEffect('button_tap');
+                    selectCapybara(type);
+                  }}
+                  style={styles.capybaraChoiceOption}
+                >
+                  <Image source={portrait} resizeMode="contain" style={styles.capybaraChoicePortrait} />
+                  <Text style={styles.capybaraChoiceOptionLabel}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+      {farmActive && (
+        <FarmLotScene
+          winterTheme={winterTheme}
+          equippedOutfits={equippedOutfits}
+          capybaraType={isGirlCapybara ? 'girl' : 'boy'}
+          girlEquippedOutfits={girlEquippedOutfits}
+          onExit={() => switchFarmScene(false)}
+        />
+      )}
+      <Animated.View
+        pointerEvents={farmTransitioning ? 'auto' : 'none'}
+        style={[
+          StyleSheet.absoluteFill,
+          styles.farmTransition,
+          { opacity: farmTransitionFade },
+        ]}
+      />
     </View>
   );
 }
@@ -4235,7 +4622,12 @@ function FriendGardenVisitModal({
             isMoving={false}
             isWatering={false}
             equippedOutfits={garden.equippedOutfits}
+            capybaraType={garden.capybaraType}
+            girlEquippedOutfits={garden.girlEquippedOutfits}
             winterTheme={winterTheme}
+            farmAccessVisible={false}
+            farmOwned={false}
+            farmPurchaseHappy={false}
             giftAvailable={false}
             pendingFriendGiftCount={0}
             cropGrowthIndicators={[]}
@@ -4382,25 +4774,41 @@ function PixelIcon({
 
 function CapybaraPortrait({ size }: { size: number }) {
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
+  const selectedCapybara = useGameStore((state) => state.selectedCapybara);
+  const girlEquippedOutfits = useGameStore((state) => state.girlEquippedOutfits);
+  const isGirl = selectedCapybara === 'girl';
   return (
     <View style={{ width: size, height: size }}>
       <Image
-        source={WARDROBE_BODY_ASSETS.front_2}
+        source={isGirl ? GIRL_WARDROBE_BODY_ASSETS.front_2 : WARDROBE_BODY_ASSETS.front_2}
         resizeMode="contain"
         style={[StyleSheet.absoluteFill, PIXEL_IMAGE_STYLE, { width: size, height: size }]}
       />
-      {WARDROBE_SLOTS.map((slot) => {
-        const id = equippedOutfits[slot];
-        const source = id ? WARDROBE_ITEM_ASSETS[id]?.front_2 : undefined;
-        return source === undefined ? null : (
+      {isGirl
+        ? GIRL_WARDROBE_SLOTS.map((slot) => {
+            const id = girlEquippedOutfits[slot];
+            const source = id ? GIRL_WARDROBE_ITEM_ASSETS[id]?.front_2 : undefined;
+            return source === undefined ? null : (
+              <Image
+                key={`girl-portrait-${slot}-${id}`}
+                source={source}
+                resizeMode="contain"
+                style={[StyleSheet.absoluteFill, PIXEL_IMAGE_STYLE, { width: size, height: size }]}
+              />
+            );
+          })
+        : WARDROBE_SLOTS.map((slot) => {
+            const id = equippedOutfits[slot];
+            const source = id ? WARDROBE_ITEM_ASSETS[id]?.front_2 : undefined;
+            return source === undefined ? null : (
           <Image
             key={`portrait-${slot}-${id}`}
             source={source}
             resizeMode="contain"
             style={[StyleSheet.absoluteFill, PIXEL_IMAGE_STYLE, { width: size, height: size }]}
           />
-        );
-      })}
+            );
+          })}
     </View>
   );
 }
@@ -4470,6 +4878,121 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(35, 22, 15, 0.78)',
   },
   goldenCarrotPopupHint: { color: '#fff8e9', fontSize: 14, fontWeight: '800' },
+  farmModalBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(35, 22, 15, 0.72)',
+  },
+  farmDeedCard: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    padding: 20,
+    borderWidth: 3,
+    borderColor: '#694326',
+    borderRadius: 16,
+    backgroundColor: '#fff1cf',
+  },
+  farmDeedImage: { width: 84, height: 84 },
+  farmDeedTitle: {
+    marginTop: 8,
+    color: '#51331f',
+    fontSize: 24,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  farmDeedCopy: {
+    marginTop: 8,
+    color: '#694326',
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
+  },
+  farmDeedPrice: {
+    marginTop: 14,
+    color: '#386b2c',
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  capybaraChoiceBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+    backgroundColor: 'rgba(35, 22, 15, 0.78)',
+  },
+  capybaraChoiceCard: {
+    alignItems: 'center',
+    padding: 20,
+    borderWidth: 3,
+    borderColor: '#694326',
+    borderRadius: 16,
+    backgroundColor: '#fff1cf',
+  },
+  capybaraChoiceTitle: {
+    color: '#51331f',
+    fontSize: 22,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  capybaraChoiceCopy: {
+    marginTop: 6,
+    color: '#694326',
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  capybaraChoiceOptions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 16,
+    width: '100%',
+  },
+  capybaraChoiceOption: {
+    flex: 1,
+    minHeight: 132,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8,
+    borderWidth: 2,
+    borderColor: '#d3a66c',
+    borderRadius: 12,
+    backgroundColor: '#f9e4b7',
+  },
+  capybaraChoicePortrait: { width: 88, height: 88 },
+  capybaraChoiceOptionLabel: {
+    color: '#51331f',
+    fontSize: 13,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  farmDeedShortfall: {
+    marginTop: 6,
+    color: '#a43f30',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  farmDeedButtons: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 18,
+  },
+  farmDeedButton: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderRadius: 10,
+  },
+  farmDeedBuyButton: { borderColor: '#3f762e', backgroundColor: '#78b951' },
+  farmDeedLaterButton: { borderColor: '#865d3d', backgroundColor: '#d2aa75' },
+  farmDeedDisabledButton: { opacity: 0.48 },
+  farmDeedButtonText: { color: '#3d2a1b', fontSize: 17, fontWeight: '900' },
+  farmTransition: { backgroundColor: '#19130d' },
   levelHud: {
     position: 'absolute',
     flexDirection: 'row',

@@ -25,6 +25,10 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     body: 'When a crop is ready, face it and tap the plant button to harvest it. Harvests go into your inventory bag.',
   },
   {
+    title: 'Buy and work the Farm Lot',
+    body: 'Buy the lot from the mouse for 2,000 coins, then follow the garden sign. Tap an open tile to walk; drag to pan the farm view. The perimeter fence blocks movement out, so use the gate. Open the bag to choose an unlocked seed from your inventory. Growth rings show crop and tree progress, and READY marks produce you can harvest. Trees cost 500 coins each; farm crops need one watering, while orchard trees grow in three ten-minute stages and regrow fruit over time.',
+  },
+  {
     title: 'Sell at the market',
     body: 'Tap the market stall to sell harvested crops. Select the ones you want to sell, or sell everything at once. You earn coins.',
   },
@@ -61,7 +65,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
 export type ButtonGuideEntry = {
   // Name as it appears on screen or in the accessibility label.
   name: string;
-  where: 'Garden' | 'House' | 'Menu';
+  where: 'Garden' | 'House' | 'Menu' | 'Farm';
   what: string;
   // Text that must appear in the screen source for this button. Checked by tests so the guide
   // cannot drift from the real buttons.
@@ -91,7 +95,7 @@ export const BUTTON_GUIDE: readonly ButtonGuideEntry[] = [
   {
     name: 'Inventory bag',
     where: 'Garden',
-    what: 'Shows your seeds, harvested crops, and fertilizer. Tap a seed to select it for planting.',
+    what: 'Shows your seeds, harvested crops, farm-tree fruit, and fertilizer. Tap a seed to select it for planting.',
     sourceText: 'Open inventory',
   },
   {
@@ -152,8 +156,20 @@ export const BUTTON_GUIDE: readonly ButtonGuideEntry[] = [
   {
     name: 'Settings',
     where: 'Garden',
-    what: 'Music, sound, snow, volume, alerts, account, this guide, and Reset Save.',
+    what: 'Music, sound, snow, Christmas farm decorations, volume, alerts, account, this guide, and Reset Save.',
     sourceText: 'Open settings',
+  },
+  {
+    name: 'Farm Lot vendor',
+    where: 'Garden',
+    what: 'Talk to the mouse to view the deed. The lot costs 2,000 coins.',
+    sourceText: 'Talk to the mouse about buying the farm lot',
+  },
+  {
+    name: 'Farm entrance',
+    where: 'Garden',
+    what: 'After buying the lot, tap the farm arrow and Cappy will walk to the entrance.',
+    sourceText: 'Visit the farm lot',
   },
   {
     name: 'House door',
@@ -209,6 +225,31 @@ export const BUTTON_GUIDE: readonly ButtonGuideEntry[] = [
     where: 'House',
     what: 'Feed Cappy one of your harvested crops to fill hunger.',
     sourceText: 'Feed Cappy one',
+  },
+  // Farm Lot
+  {
+    name: 'Farm seed inventory',
+    where: 'Farm',
+    what: 'Open the bag to choose an unlocked seed you have in your inventory for farm planting.',
+    sourceText: 'Open seed inventory',
+  },
+  {
+    name: 'Farm build controls',
+    where: 'Farm',
+    what: 'Choose a tool, select a tile or drag an area, then confirm or cancel the build.',
+    sourceText: 'Confirm farm build',
+  },
+  {
+    name: 'Farm exit sign',
+    where: 'Farm',
+    what: 'Tap the arrow by the gate to return to Capybara’s Garden.',
+    sourceText: 'Follow the farm sign back to Capybara',
+  },
+  {
+    name: 'Christmas farm decorations',
+    where: 'Farm',
+    what: 'Toggle seasonal decorations and snow. Snow appears December 1 through January 6.',
+    sourceText: 'Turn Christmas farm decorations off',
   },
   // Menu
   {

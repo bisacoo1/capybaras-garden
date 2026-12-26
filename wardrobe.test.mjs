@@ -4,6 +4,16 @@ import {
   createEmptyEquippedOutfits,
   sanitizeEquippedOutfits,
 } from './wardrobe.ts';
+import {
+  GIRL_WARDROBE_OUTFITS,
+  createEmptyGirlEquippedOutfits,
+  equipGirlWardrobeItem,
+  getGirlWardrobeItem,
+  isGirlWardrobeItemOnSale,
+  normalizeSavedCapybaraType,
+  purchaseGirlWardrobeItem,
+  sanitizeGirlEquippedOutfits,
+} from './girlWardrobe.ts';
 
 test('sanitizeEquippedOutfits keeps valid catalog ids in their own slots', () => {
   const result = sanitizeEquippedOutfits({
@@ -42,4 +52,63 @@ test('sanitizeEquippedOutfits tolerates junk payloads', () => {
   assert.deepEqual(sanitizeEquippedOutfits('straw_hat'), empty);
   assert.deepEqual(sanitizeEquippedOutfits(42), empty);
   assert.deepEqual(sanitizeEquippedOutfits({ body: 7, head: {} }), empty);
+});
+
+test('girl wardrobe prices and slots match their category', () => {
+  const items = Object.fromEntries(GIRL_WARDROBE_OUTFITS.map((item) => [item.id, item]));
+  assert.equal(items.blue_bow.price, 100);
+  assert.equal(items.pink_bow.price, 100);
+  assert.equal(items.hair_clips.price, 100);
+  assert.equal(items.flower_crown.price, 200);
+  assert.equal(items.handbag.price, 150);
+  assert.equal(items.pink_dress.price, 300);
+  assert.equal(items.xmas_dress.price, 300);
+  assert.equal(items.xmas_bow_hat.price, 200);
+  assert.equal(items.princess_gown.price, 800);
+  assert.equal(
+    new Set(GIRL_WARDROBE_OUTFITS.map((item) => item.id)).size,
+    GIRL_WARDROBE_OUTFITS.length,
+  );
+  assert.deepEqual(createEmptyGirlEquippedOutfits(), {
+    dress: null,
+    accessory: null,
+    head: null,
+  });
+});
+
+test('Christmas girl items are sold only from December 1 through January 6', () => {
+  const dress = getGirlWardrobeItem('xmas_dress');
+  const hat = getGirlWardrobeItem('xmas_bow_hat');
+  const regularItem = getGirlWardrobeItem('pink_dress');
+  assert.ok(dress && hat && regularItem);
+  assert.equal(isGirlWardrobeItemOnSale(dress, new Date(2026, 10, 30)), false);
+  assert.equal(isGirlWardrobeItemOnSale(dress, new Date(2026, 11, 1)), true);
+  assert.equal(isGirlWardrobeItemOnSale(hat, new Date(2027, 0, 6)), true);
+  assert.equal(isGirlWardrobeItemOnSale(hat, new Date(2027, 0, 7)), false);
+  assert.equal(isGirlWardrobeItemOnSale(regularItem, new Date(2027, 5, 1)), true);
+  assert.equal(purchaseGirlWardrobeItem([], 1000, dress, new Date(2026, 10, 30)).result, 'unavailable');
+  assert.equal(
+    purchaseGirlWardrobeItem(['xmas_dress'], 0, dress, new Date(2026, 10, 30)).result,
+    'owned',
+  );
+});
+
+test('girl outfit state is sanitized and equipped by slot without touching boy data', () => {
+  const dress = getGirlWardrobeItem('pink_dress');
+  const head = getGirlWardrobeItem('tiara');
+  assert.ok(dress && head);
+  const clean = sanitizeGirlEquippedOutfits({
+    dress: 'pink_dress',
+    accessory: 'tiara',
+    head: 'tiara',
+    unknown: 'handbag',
+  });
+  assert.deepEqual(clean, { dress: 'pink_dress', accessory: null, head: 'tiara' });
+  assert.deepEqual(equipGirlWardrobeItem(['pink_dress', 'princess_gown'], clean, {
+    ...dress,
+    id: 'princess_gown',
+  }), { dress: 'princess_gown', accessory: null, head: 'tiara' });
+  assert.equal(normalizeSavedCapybaraType(undefined, false), 'boy');
+  assert.equal(normalizeSavedCapybaraType(null, true), null);
+  assert.equal(normalizeSavedCapybaraType('girl', true), 'girl');
 });

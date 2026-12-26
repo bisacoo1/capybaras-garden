@@ -16,6 +16,11 @@ import { areSavesEqual, resolveSaveForSync } from './saveSnapshotRules';
 import { getSupabaseClient } from './supabaseClient';
 import type { GardenCell, GardenFencePlacement } from './gameRules';
 import { normalizeStallPositions } from './gameRules';
+import { isFarmLotSave, normalizeFarmLotSave } from './farmLotRules';
+import {
+  normalizeSavedCapybaraType,
+  sanitizeGirlEquippedOutfits,
+} from './girlWardrobe';
 import type { Json } from './supabaseDatabase';
 
 type CloudSaveRow = {
@@ -98,6 +103,7 @@ const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => {
   const settings = isRecord(value.settings) ? value.settings : null;
   const player = isRecord(value.player) ? value.player : null;
   const outfits = isRecord(value.equippedOutfits) ? value.equippedOutfits : null;
+  const girlOutfits = isRecord(value.girlEquippedOutfits) ? value.girlEquippedOutfits : null;
   const placements = isRecord(value.placedDecorations) ? value.placedDecorations : null;
   const fertilizerInventory = isRecord(value.fertilizerInventory)
     ? value.fertilizerInventory
@@ -120,6 +126,7 @@ const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => {
     (value.unlockedCells === undefined || isGardenCellArray(value.unlockedCells)) &&
     (value.removedObstacles === undefined || isStringArray(value.removedObstacles)) &&
     (value.expandedParcels === undefined || isStringArray(value.expandedParcels)) &&
+    (value.farmLot === undefined || isFarmLotSave(value.farmLot)) &&
     hasNumericValues(value.seeds) &&
     hasNumericValues(value.harvests) &&
     plotsValid &&
@@ -131,11 +138,23 @@ const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => {
     settings !== null &&
     typeof settings.musicEnabled === 'boolean' &&
     typeof settings.soundEnabled === 'boolean' &&
+    (settings.christmasThemeEnabled === undefined ||
+      typeof settings.christmasThemeEnabled === 'boolean') &&
     (settings.musicVolume === undefined ||
       (isFiniteNumber(settings.musicVolume) &&
         settings.musicVolume >= 0 &&
         settings.musicVolume <= 1)) &&
     isStringArray(value.ownedOutfits) &&
+    (value.selectedCapybara === undefined ||
+      value.selectedCapybara === null ||
+      value.selectedCapybara === 'boy' ||
+      value.selectedCapybara === 'girl') &&
+    (value.girlOwnedOutfits === undefined || isStringArray(value.girlOwnedOutfits)) &&
+    (value.girlEquippedOutfits === undefined ||
+      (girlOutfits !== null &&
+        ['dress', 'accessory', 'head'].every(
+          (slot) => girlOutfits[slot] === null || typeof girlOutfits[slot] === 'string',
+        ))) &&
     isStringArray(value.ownedDecorations) &&
     outfits !== null &&
     ['body', 'neck', 'face', 'head'].every(
@@ -192,11 +211,19 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
     unlockedCells: value.unlockedCells ?? [],
     removedObstacles: value.removedObstacles ?? [],
     expandedParcels: value.expandedParcels ?? [],
+    selectedCapybara: normalizeSavedCapybaraType(
+      value.selectedCapybara,
+      Object.prototype.hasOwnProperty.call(value, 'selectedCapybara'),
+    ),
+    girlOwnedOutfits: value.girlOwnedOutfits ?? [],
+    girlEquippedOutfits: sanitizeGirlEquippedOutfits(value.girlEquippedOutfits),
+    farmLot: normalizeFarmLotSave(value.farmLot),
     stallPositions: normalizeStallPositions(value.stallPositions),
     appliedFriendGiftIds: value.appliedFriendGiftIds ?? [],
     settings: {
       ...value.settings,
       musicVolume: value.settings.musicVolume ?? DEFAULT_MUSIC_VOLUME,
+      christmasThemeEnabled: value.settings.christmasThemeEnabled !== false,
     },
   };
 };

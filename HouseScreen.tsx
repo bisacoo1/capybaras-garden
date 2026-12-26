@@ -26,11 +26,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CROPS, type CropType } from './gameRules';
 import { useGameStore } from './gameStore';
 import {
+  getWardrobeItem,
   WARDROBE_OUTFITS,
   WARDROBE_SLOTS,
   type WardrobeItem,
 } from './wardrobe';
 import { WARDROBE_ICON_ASSETS, WARDROBE_ITEM_ASSETS } from './wardrobeAssets';
+import {
+  GIRL_WARDROBE_OUTFITS,
+  GIRL_WARDROBE_SLOTS,
+  getGirlWardrobeItem,
+  type GirlWardrobeItem,
+} from './girlWardrobe';
+import {
+  GIRL_WARDROBE_BODY_ASSETS,
+  GIRL_WARDROBE_ICON_ASSETS,
+  GIRL_WARDROBE_ITEM_ASSETS,
+} from './girlWardrobeAssets';
 import { isHolidayDecoration, isHolidayDecorationOnSale } from './decorationRules';
 import {
   DECORATION_ASSETS,
@@ -123,8 +135,11 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
   const cappyTarget = useRef<ComponentRef<typeof View>>(null);
   const harvests = useGameStore((state) => state.harvests);
   const care = useGameStore((state) => state.petCare);
+  const selectedCapybara = useGameStore((state) => state.selectedCapybara);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   const ownedOutfits = useGameStore((state) => state.ownedOutfits);
+  const girlEquippedOutfits = useGameStore((state) => state.girlEquippedOutfits);
+  const girlOwnedOutfits = useGameStore((state) => state.girlOwnedOutfits);
   const ownedDecorations = useGameStore((state) => state.ownedDecorations);
   const placedDecorations = useGameStore((state) => state.placedDecorations);
   const coins = useGameStore((state) => state.coins);
@@ -134,6 +149,9 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
   const cuddleCapy = useGameStore((state) => state.cuddleCapy);
   const equipOutfit = useGameStore((state) => state.equipOutfit);
   const removeOutfit = useGameStore((state) => state.removeOutfit);
+  const equipGirlOutfit = useGameStore((state) => state.equipGirlOutfit);
+  const removeGirlOutfit = useGameStore((state) => state.removeGirlOutfit);
+  const selectCapybara = useGameStore((state) => state.selectCapybara);
   const buyDecoration = useGameStore((state) => state.buyDecoration);
   const placeDecoration = useGameStore((state) => state.placeDecoration);
 
@@ -202,22 +220,34 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
             ? happy1
             : happy2
           : cappyIdle;
+  const girlSitting = useImage(GIRL_WARDROBE_BODY_ASSETS.sitting);
+  const displayedCappy = selectedCapybara === 'girl' ? girlSitting : cappy;
   const cappyPosition = sleeping
     ? { x: 880, y: 590 }
     : bathing
       ? { x: 168, y: 560 }
       : { x: 660, y: 690 };
-  const cappyWidth = cappy ? cappy.width() * ART_SCALE : 320;
-  const cappyHeight = cappy ? cappy.height() * ART_SCALE : 320;
+  const cappyWidth = displayedCappy ? displayedCappy.width() * ART_SCALE : 320;
+  const cappyHeight = displayedCappy ? displayedCappy.height() * ART_SCALE : 320;
   const bowl = bowlFull ? foodBowlFull : foodBowlEmpty;
   const muddy = care.cleanliness < 40 && !bathing && !sleeping;
-  const ownedWardrobeItems = WARDROBE_OUTFITS.filter((item) => ownedOutfits.includes(item.id));
-  const outfitLayers = WARDROBE_SLOTS.flatMap((slot) => {
-    const id = equippedOutfits[slot];
-    if (!id || !ownedOutfits.includes(id)) return [];
-    const source = id ? WARDROBE_ITEM_ASSETS[id]?.sitting : undefined;
-    return source === undefined ? [] : [source];
-  });
+  const isGirlCapybara = selectedCapybara === 'girl';
+  const ownedWardrobeItems = isGirlCapybara
+    ? GIRL_WARDROBE_OUTFITS.filter((item) => girlOwnedOutfits.includes(item.id))
+    : WARDROBE_OUTFITS.filter((item) => ownedOutfits.includes(item.id));
+  const outfitLayers = isGirlCapybara
+    ? GIRL_WARDROBE_SLOTS.flatMap((slot) => {
+        const id = girlEquippedOutfits[slot];
+        if (!id || !girlOwnedOutfits.includes(id)) return [];
+        const source = GIRL_WARDROBE_ITEM_ASSETS[id]?.sitting;
+        return source === undefined ? [] : [source];
+      })
+    : WARDROBE_SLOTS.flatMap((slot) => {
+        const id = equippedOutfits[slot];
+        if (!id || !ownedOutfits.includes(id)) return [];
+        const source = WARDROBE_ITEM_ASSETS[id]?.sitting;
+        return source === undefined ? [] : [source];
+      });
   const now = new Date();
   const decorationItems = decorationSpot
     ? DECORATION_ITEMS.filter(
@@ -393,13 +423,46 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
   );
 
   const toggleWardrobeItem = useCallback(
-    (item: WardrobeItem) => {
-      if (!ownedOutfits.includes(item.id)) {
+    (item: WardrobeItem | GirlWardrobeItem) => {
+      const label = wardrobeLabel(item.id);
+      if (isGirlCapybara) {
+        const girlItem = getGirlWardrobeItem(item.id);
+        if (!girlItem || !girlOwnedOutfits.includes(item.id)) {
+          setWardrobeMessage('Only purchased outfits can be worn.');
+          return;
+        }
+        if (girlEquippedOutfits[girlItem.slot] === item.id) {
+          const result = removeGirlOutfit(item.id);
+          if (result !== 'removed') {
+            playSoundEffect('error');
+            setWardrobeMessage('Unable to remove that outfit.');
+            return;
+          }
+          playSoundEffect('equip_outfit');
+          setWardrobeMessage(`${label} put away.`);
+          animateWardrobeItem(item.id, false);
+          return;
+        }
+        const result = equipGirlOutfit(item.id);
+        if (result !== 'equipped') {
+          playSoundEffect('error');
+          setWardrobeMessage(
+            result === 'not-owned' ? 'Only purchased outfits can be worn.' : 'Unable to equip that outfit.',
+          );
+          return;
+        }
+        playSoundEffect('equip_outfit');
+        setWardrobeMessage(`${label} equipped.`);
+        animateWardrobeItem(item.id, true);
+        return;
+      }
+
+      const boyItem = getWardrobeItem(item.id);
+      if (!boyItem || !ownedOutfits.includes(item.id)) {
         setWardrobeMessage('Only purchased outfits can be worn.');
         return;
       }
-      const label = wardrobeLabel(item.id);
-      if (equippedOutfits[item.slot] === item.id) {
+      if (equippedOutfits[boyItem.slot] === item.id) {
         const result = removeOutfit(item.id);
         if (result !== 'removed') {
           playSoundEffect('error');
@@ -423,7 +486,18 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
       setWardrobeMessage(`${label} equipped.`);
       animateWardrobeItem(item.id, true);
     },
-    [animateWardrobeItem, equipOutfit, equippedOutfits, ownedOutfits, removeOutfit],
+    [
+      animateWardrobeItem,
+      equipGirlOutfit,
+      equipOutfit,
+      equippedOutfits,
+      girlEquippedOutfits,
+      girlOwnedOutfits,
+      isGirlCapybara,
+      ownedOutfits,
+      removeGirlOutfit,
+      removeOutfit,
+    ],
   );
 
   const feedOneCrop = useCallback(
@@ -642,7 +716,11 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
     ? { x: cappyCenter.x - closetCenter.x, y: cappyCenter.y - closetCenter.y }
     : { x: closetCenter.x - cappyCenter.x, y: closetCenter.y - cappyCenter.y };
   const flightIcon =
-    flyingWardrobeItem === null ? undefined : WARDROBE_ICON_ASSETS[flyingWardrobeItem];
+    flyingWardrobeItem === null
+      ? undefined
+      : isGirlCapybara
+        ? GIRL_WARDROBE_ICON_ASSETS[flyingWardrobeItem]
+        : WARDROBE_ICON_ASSETS[flyingWardrobeItem];
   const windowClip = {
     x: offsetX + 700 * scale,
     y: offsetY + 100 * scale,
@@ -671,7 +749,7 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
         {drawImage(closet, 1430, 240, 'closet')}
         {drawImage(bed, 820, 600, 'bed')}
         {drawImage(bathtubBack, 40, 700, 'bathtub-back')}
-        {drawImage(cappy, cappyPosition.x, cappyPosition.y, 'cappy')}
+        {drawImage(displayedCappy, cappyPosition.x, cappyPosition.y, 'cappy')}
         {!sleeping &&
           !bathing &&
           outfitLayers.map((source, index) => (
@@ -946,9 +1024,25 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
           >
             <View style={styles.wardrobeHeader}>
               <View style={styles.wardrobeHeaderCopy}>
-                <Text style={styles.wardrobeTitle}>Cappy’s wardrobe</Text>
+                <Text style={styles.wardrobeTitle}>
+                  {isGirlCapybara ? 'Girl capybara wardrobe' : 'Cappy’s wardrobe'}
+                </Text>
                 <Text style={styles.wardrobeSubtitle}>Only outfits you own are kept here.</Text>
               </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Switch to ${isGirlCapybara ? 'boy' : 'girl'} capybara for free`}
+                onPress={() => {
+                  selectCapybara(isGirlCapybara ? 'boy' : 'girl');
+                  setWardrobeMessage('');
+                  playSoundEffect('equip_outfit');
+                }}
+                style={styles.wardrobeSwitch}
+              >
+                <Text style={styles.wardrobeSwitchText}>
+                  {isGirlCapybara ? 'Boy' : 'Girl'}
+                </Text>
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close Cappy’s wardrobe"
@@ -969,14 +1063,29 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
                     key={item.id}
                     item={item}
                     index={index}
-                    equipped={equippedOutfits[item.slot] === item.id}
+                    icon={
+                      isGirlCapybara
+                        ? GIRL_WARDROBE_ICON_ASSETS[item.id]
+                        : WARDROBE_ICON_ASSETS[item.id]
+                    }
+                    equipped={
+                      isGirlCapybara
+                        ? GIRL_WARDROBE_SLOTS.some(
+                            (slot) => slot === item.slot && girlEquippedOutfits[slot] === item.id,
+                          )
+                        : WARDROBE_SLOTS.some(
+                            (slot) => slot === item.slot && equippedOutfits[slot] === item.id,
+                          )
+                    }
                     onPress={toggleWardrobeItem}
                   />
                 ))}
               </ScrollView>
             ) : (
               <Text style={styles.wardrobeEmpty}>
-                No purchased outfits yet. Buy clothes from the garden shop first.
+                {isGirlCapybara
+                  ? 'No girl outfits yet. The sheep has dresses and accessories in the garden shop.'
+                  : 'No purchased outfits yet. Buy clothes from the garden shop first.'}
               </Text>
             )}
             {!!wardrobeMessage && (
@@ -1176,12 +1285,14 @@ function WardrobeItemCard({
   item,
   index,
   equipped,
+  icon,
   onPress,
 }: {
-  item: WardrobeItem;
+  item: WardrobeItem | GirlWardrobeItem;
   index: number;
   equipped: boolean;
-  onPress: (item: WardrobeItem) => void;
+  icon: number;
+  onPress: (item: WardrobeItem | GirlWardrobeItem) => void;
 }) {
   const [entrance] = useState(() => new Animated.Value(0));
   const label = wardrobeLabel(item.id);
@@ -1222,7 +1333,7 @@ function WardrobeItemCard({
         style={styles.wardrobeCardButton}
       >
         <Image
-          source={WARDROBE_ICON_ASSETS[item.id]}
+          source={icon}
           resizeMode="contain"
           style={styles.wardrobeItemIcon}
         />
@@ -1704,6 +1815,18 @@ const styles = StyleSheet.create({
   wardrobeHeaderCopy: { flex: 1, gap: 3 },
   wardrobeTitle: { color: '#573722', fontSize: 19, fontWeight: '900' },
   wardrobeSubtitle: { color: '#806047', fontSize: 11, fontWeight: '700' },
+  wardrobeSwitch: {
+    minWidth: 48,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderWidth: 2,
+    borderColor: '#8b5a37',
+    borderRadius: 9,
+    backgroundColor: '#f1cc8b',
+  },
+  wardrobeSwitchText: { color: '#573722', fontSize: 12, fontWeight: '900' },
   wardrobeClose: {
     width: 34,
     height: 34,

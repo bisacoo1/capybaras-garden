@@ -119,6 +119,7 @@ function AppContent() {
   const [pressedButton, setPressedButton] = useState<MenuButton | null>(null);
   const [showTicketPrompt, setShowTicketPrompt] = useState(false);
   const eventTickets = useGameStore((state) => state.eventTickets);
+  const selectedCapybara = useGameStore((state) => state.selectedCapybara);
   const { user: fireworksUser } = useSupabaseSession();
   const settings = useGameStore((state) => state.settings);
   const toggleMusic = useGameStore((state) => state.toggleMusic);
@@ -420,7 +421,10 @@ function AppContent() {
   return (
     <View style={styles.screen}>
         <StatusBar hidden />
-        <HowToPlay visible={tutorialVisible} onClose={closeTutorial} />
+        <HowToPlay
+          visible={tutorialVisible && selectedCapybara !== null}
+          onClose={closeTutorial}
+        />
         {screen === 'events' ? (
           <FireworksEvent onClose={() => setScreen('garden')} onVisitGarden={() => setScreen('garden')} />
         ) : screen === 'garden' ? (

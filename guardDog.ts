@@ -10,6 +10,11 @@ import {
   type PlayerPosition,
 } from './gameRules.ts';
 import type { EquippedOutfits } from './wardrobe.ts';
+import {
+  sanitizeGirlEquippedOutfits,
+  type CapybaraType,
+  type GirlEquippedOutfits,
+} from './girlWardrobe.ts';
 
 export type GuardDogStatus = {
   isAwake: boolean;
@@ -25,7 +30,9 @@ export type FriendGarden = {
   placedGardenFences: GardenFencePlacement[];
   player: PlayerPosition;
   facing: Direction;
+  capybaraType: CapybaraType;
   equippedOutfits: EquippedOutfits;
+  girlEquippedOutfits: GirlEquippedOutfits;
   dog: GuardDogStatus;
 };
 
@@ -281,12 +288,14 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
     placedGardenFences,
     player: { col: value.player.col, row: value.player.row },
     facing: value.facing as Direction,
+    capybaraType: value.capybara_type === 'girl' ? 'girl' : 'boy',
     equippedOutfits: {
       body: (outfits.body as string | null | undefined) ?? null,
       neck: (outfits.neck as string | null | undefined) ?? null,
       face: (outfits.face as string | null | undefined) ?? null,
       head: (outfits.head as string | null | undefined) ?? null,
     },
+    girlEquippedOutfits: sanitizeGirlEquippedOutfits(value.girl_equipped_outfits),
     dog,
   };
 };
