@@ -15,12 +15,19 @@ import { clearFriendCollectedPlot } from './guardDog';
 import { areSavesEqual, resolveSaveForSync } from './saveSnapshotRules';
 import { getSupabaseClient } from './supabaseClient';
 import type { GardenCell, GardenFencePlacement } from './gameRules';
-import { normalizeStallPositions } from './gameRules';
-import { isFarmLotSave, normalizeFarmLotSave } from './farmLotRules';
 import {
+  CROP_TYPES_LIST,
+  mergeSavedPlots,
+  normalizeStallPositions,
+  createEmptyPlots,
+} from './gameRules';
+import { normalizeFarmLotSave } from './farmLotRules';
+import {
+  getGirlWardrobeItem,
   normalizeSavedCapybaraType,
   sanitizeGirlEquippedOutfits,
 } from './girlWardrobe';
+import { getWardrobeItem, sanitizeEquippedOutfits } from './wardrobe';
 import type { Json } from './supabaseDatabase';
 
 type CloudSaveRow = {
@@ -43,187 +50,245 @@ const syncedSaveStorageKey = (userId: string) => `${SYNCED_SAVE_STORAGE_PREFIX}$
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-const isFiniteNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value);
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((entry) => typeof entry === 'string');
-const isNonNegativeInteger = (value: unknown) =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 0;
-const isGardenCellArray = (value: unknown): value is GardenCell[] =>
-  Array.isArray(value) &&
-  value.every(
-    (cell) =>
-      isRecord(cell) &&
-      Number.isInteger(cell.col) &&
-      Number.isInteger(cell.row) &&
-      Number(cell.col) >= 0 &&
-      Number(cell.col) < 16 &&
-      Number(cell.row) >= 0 &&
-      Number(cell.row) < 9,
-  );
-const isGardenFencePlacementArray = (value: unknown): value is GardenFencePlacement[] =>
-  Array.isArray(value) &&
-  value.every(
-    (fence) =>
-      isRecord(fence) &&
-      Number.isInteger(fence.col) &&
-      Number.isInteger(fence.row) &&
-      Number(fence.col) >= 0 &&
-      Number(fence.col) < 16 &&
-      Number(fence.row) >= 0 &&
-      Number(fence.row) < 9 &&
-      (fence.orientation === 'horizontal' || fence.orientation === 'vertical'),
-  );
-const hasNumericValues = (value: unknown) =>
-  isRecord(value) && Object.values(value).every(isFiniteNumber);
-const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => {
-  if (!isRecord(value)) return false;
-  const crops = ['carrot', 'daisy', 'strawberry', 'sunflower'];
-  const directions = ['up', 'down', 'left', 'right'];
-  const plotsValid =
-    isRecord(value.plots) &&
-    Object.values(value.plots).every(
-      (plot) =>
-        isRecord(plot) &&
-        (plot.crop === null || crops.includes(String(plot.crop))) &&
-        [0, 1, 2].includes(Number(plot.stage)) &&
-        (plot.wateredUntil === null || isFiniteNumber(plot.wateredUntil)) &&
-        (plot.fertilizer === undefined ||
-          plot.fertilizer === null ||
-          plot.fertilizer === 'basic' ||
-          plot.fertilizer === 'super') &&
-        (plot.growthDuration === undefined ||
-          plot.growthDuration === null ||
-          (isFiniteNumber(plot.growthDuration) && plot.growthDuration >= 0)) &&
-        (plot.isGolden === undefined || typeof plot.isGolden === 'boolean'),
-    );
-  const daily = isRecord(value.daily) ? value.daily : null;
-  const petCare = isRecord(value.petCare) ? value.petCare : null;
-  const requests = isRecord(value.animalRequests) ? value.animalRequests : null;
-  const settings = isRecord(value.settings) ? value.settings : null;
-  const player = isRecord(value.player) ? value.player : null;
-  const outfits = isRecord(value.equippedOutfits) ? value.equippedOutfits : null;
-  const girlOutfits = isRecord(value.girlEquippedOutfits) ? value.girlEquippedOutfits : null;
-  const placements = isRecord(value.placedDecorations) ? value.placedDecorations : null;
-  const fertilizerInventory = isRecord(value.fertilizerInventory)
-    ? value.fertilizerInventory
-    : null;
+// Cloud/device baselines are untrusted too (older app versions, edited storage), but the old
+// all-or-nothing gate rejected the whole save for one missing field. Instead every field is
+// repaired with the same rules the local store uses; only a non-object payload is rejected.
+const isGameSaveSnapshot = (value: unknown): value is GameSaveSnapshot => isRecord(value);
 
-  return (
-    ['coins', 'gems', 'level', 'xp', 'walkFrame'].every((key) => isFiniteNumber(value[key])) &&
-    (value.soilInventory === undefined || isNonNegativeInteger(value.soilInventory)) &&
-    (value.fenceInventory === undefined || isNonNegativeInteger(value.fenceInventory)) &&
-    (value.goldenCarrots === undefined || isNonNegativeInteger(value.goldenCarrots)) &&
-    (value.eventTickets === undefined || isNonNegativeInteger(value.eventTickets)) &&
-    (value.fertilizerInventory === undefined ||
-      (fertilizerInventory !== null &&
-        ['basic', 'super'].every((type) =>
-          isNonNegativeInteger(fertilizerInventory[type]),
-        ))) &&
-    (value.gardenSoilTiles === undefined || isGardenCellArray(value.gardenSoilTiles)) &&
-    (value.placedGardenFences === undefined ||
-      isGardenFencePlacementArray(value.placedGardenFences)) &&
-    (value.unlockedCells === undefined || isGardenCellArray(value.unlockedCells)) &&
-    (value.removedObstacles === undefined || isStringArray(value.removedObstacles)) &&
-    (value.expandedParcels === undefined || isStringArray(value.expandedParcels)) &&
-    (value.farmLot === undefined || isFarmLotSave(value.farmLot)) &&
-    hasNumericValues(value.seeds) &&
-    hasNumericValues(value.harvests) &&
-    plotsValid &&
-    player !== null &&
-    isFiniteNumber(player.col) &&
-    isFiniteNumber(player.row) &&
-    directions.includes(String(value.facing)) &&
-    crops.includes(String(value.selectedSeed)) &&
-    settings !== null &&
-    typeof settings.musicEnabled === 'boolean' &&
-    typeof settings.soundEnabled === 'boolean' &&
-    (settings.christmasThemeEnabled === undefined ||
-      typeof settings.christmasThemeEnabled === 'boolean') &&
-    (settings.musicVolume === undefined ||
-      (isFiniteNumber(settings.musicVolume) &&
-        settings.musicVolume >= 0 &&
-        settings.musicVolume <= 1)) &&
-    isStringArray(value.ownedOutfits) &&
-    (value.selectedCapybara === undefined ||
-      value.selectedCapybara === null ||
-      value.selectedCapybara === 'boy' ||
-      value.selectedCapybara === 'girl') &&
-    (value.girlOwnedOutfits === undefined || isStringArray(value.girlOwnedOutfits)) &&
-    (value.girlEquippedOutfits === undefined ||
-      (girlOutfits !== null &&
-        ['dress', 'accessory', 'head'].every(
-          (slot) => girlOutfits[slot] === null || typeof girlOutfits[slot] === 'string',
-        ))) &&
-    isStringArray(value.ownedDecorations) &&
-    outfits !== null &&
-    ['body', 'neck', 'face', 'head'].every(
-      (slot) => outfits[slot] === null || typeof outfits[slot] === 'string',
-    ) &&
-    placements !== null &&
-    ['wallpapers', 'floors', 'rugs', 'lamps', 'plants', 'paintings', 'furniture'].every(
-      (spot) => placements[spot] === null || typeof placements[spot] === 'string',
-    ) &&
-    requests !== null &&
-    ['bunny', 'duck'].every(
-      (animal) =>
-        isRecord(requests[animal]) &&
-        (requests[animal].quantity === null || isFiniteNumber(requests[animal].quantity)) &&
-        (requests[animal].nextRequestAt === null || isFiniteNumber(requests[animal].nextRequestAt)),
-    ) &&
-    petCare !== null &&
-    ['hunger', 'cleanliness', 'energy', 'mood', 'updatedAt'].every((key) =>
-      isFiniteNumber(petCare[key]),
-    ) &&
-    daily !== null &&
-    typeof daily.date === 'string' &&
-    typeof daily.giftClaimed === 'boolean' &&
-    hasNumericValues(daily.taskProgress) &&
-    (value.appliedFriendGiftIds === undefined || isStringArray(value.appliedFriendGiftIds))
+const repairedNonNegativeInt = (value: unknown, fallback: number) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+
+const repairedLevel = (value: unknown): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : 1;
+
+const repairedCropCounts = (
+  saved: unknown,
+  fallback: Record<string, number>,
+): Record<string, number> => {
+  const record = isRecord(saved) ? saved : {};
+  return Object.fromEntries(
+    CROP_TYPES_LIST.map((crop) => [crop, repairedNonNegativeInt(record[crop], fallback[crop])]),
   );
+};
+
+const repairedAnimalRequests = (
+  saved: GameSaveSnapshot['animalRequests'] | undefined,
+): GameSaveSnapshot['animalRequests'] => {
+  const one = (entry: unknown): GameSaveSnapshot['animalRequests']['bunny'] => {
+    if (!isRecord(entry)) return { quantity: null, nextRequestAt: null };
+    const { quantity, nextRequestAt } = entry;
+    const hasValidRequest =
+      typeof quantity === 'number' &&
+      Number.isSafeInteger(quantity) &&
+      quantity >= 1 &&
+      quantity <= 5;
+    const validNext =
+      nextRequestAt === null ||
+      (typeof nextRequestAt === 'number' && Number.isFinite(nextRequestAt) && nextRequestAt >= 0)
+        ? (nextRequestAt as number | null)
+        : null;
+    if (hasValidRequest) return { quantity, nextRequestAt: null };
+    return { quantity: null, nextRequestAt: validNext };
+  };
+  return {
+    bunny: one(saved?.bunny),
+    duck: one(saved?.duck),
+  };
+};
+
+const repairedPetCare = (
+  saved: GameSaveSnapshot['petCare'] | undefined,
+): GameSaveSnapshot['petCare'] => {
+  const stat = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(0, Math.min(100, value))
+      : 100;
+  return {
+    hunger: stat(saved?.hunger),
+    cleanliness: stat(saved?.cleanliness),
+    energy: stat(saved?.energy),
+    mood: stat(saved?.mood),
+    updatedAt:
+      typeof saved?.updatedAt === 'number' &&
+      Number.isFinite(saved.updatedAt) &&
+      saved.updatedAt >= 0
+        ? saved.updatedAt
+        : Date.now(),
+  };
+};
+
+const repairedDaily = (
+  saved: GameSaveSnapshot['daily'] | undefined,
+): GameSaveSnapshot['daily'] => {
+  const record: Record<string, unknown> = isRecord(saved) ? saved : {};
+  const progress: Record<string, unknown> = isRecord(record.taskProgress)
+    ? record.taskProgress
+    : {};
+  const count = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+  return {
+    date:
+      typeof record.date === 'string' && record.date.length > 0 ? record.date : new Date().toDateString(),
+    giftClaimed: record.giftClaimed === true,
+    taskProgress: {
+      water: count(progress.water),
+      harvest: count(progress.harvest),
+      care: count(progress.care),
+    },
+  };
+};
+
+const repairedCellArray = (value: unknown): GardenCell[] => {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const cells: GardenCell[] = [];
+  for (const cell of value) {
+    if (!isRecord(cell) || !Number.isInteger(cell.col) || !Number.isInteger(cell.row)) continue;
+    const col = Number(cell.col);
+    const row = Number(cell.row);
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    const key = `${col},${row}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cells.push({ col, row });
+  }
+  return cells;
+};
+
+const repairedFenceArray = (value: unknown): GardenFencePlacement[] => {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const fences: GardenFencePlacement[] = [];
+  for (const fence of value) {
+    if (!isRecord(fence) || !Number.isInteger(fence.col) || !Number.isInteger(fence.row)) continue;
+    if (fence.orientation !== 'horizontal' && fence.orientation !== 'vertical') continue;
+    const col = Number(fence.col);
+    const row = Number(fence.row);
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    const key = `${col},${row}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    fences.push({ col, row, orientation: fence.orientation });
+  }
+  return fences;
+};
+
+const repairedStringList = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((entry): entry is string => typeof entry === 'string'))];
+};
+
+const repairedPlayer = (value: unknown): GameSaveSnapshot['player'] => {
+  const record = isRecord(value) ? value : {};
+  return {
+    col:
+      typeof record.col === 'number' && Number.isFinite(record.col)
+        ? Math.max(0, Math.min(16, record.col))
+        : 7.5,
+    row:
+      typeof record.row === 'number' && Number.isFinite(record.row)
+        ? Math.max(0, Math.min(9, record.row))
+        : 4.5,
+  };
 };
 
 const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
   if (!isGameSaveSnapshot(value)) return null;
+  const record = value as unknown as Record<string, unknown>;
+  const settingsRecord = isRecord(record.settings) ? record.settings : {};
+  const fertilizerRecord = isRecord(record.fertilizerInventory) ? record.fertilizerInventory : {};
+  const placedRecord = isRecord(record.placedDecorations) ? record.placedDecorations : {};
+  // Decoration ids are catalog-checked by the store merge on install; here we only keep the
+  // structural string-or-null shape (also avoids importing asset modules into sync code).
+  const placedSpot = (fallback: string | null): string | null => {
+    if (typeof fallback === 'string' && fallback.length > 0) return fallback;
+    return null;
+  };
   return {
     ...value,
-    soilInventory: value.soilInventory ?? 0,
-    fenceInventory: value.fenceInventory ?? 0,
+    coins: repairedNonNegativeInt(record.coins, 0),
+    gems: repairedNonNegativeInt(record.gems, 0),
+    level: repairedLevel(record.level),
+    xp: repairedNonNegativeInt(record.xp, 0),
+    walkFrame: repairedNonNegativeInt(record.walkFrame, 0),
+    soilInventory: repairedNonNegativeInt(record.soilInventory, 0),
+    fenceInventory: repairedNonNegativeInt(record.fenceInventory, 0),
+    goldenCarrots: repairedNonNegativeInt(record.goldenCarrots, 0),
+    eventTickets: repairedNonNegativeInt(record.eventTickets, 0),
     fertilizerInventory: {
-      basic: value.fertilizerInventory?.basic ?? 0,
-      super: value.fertilizerInventory?.super ?? 0,
+      basic: repairedNonNegativeInt(fertilizerRecord.basic, 0),
+      super: repairedNonNegativeInt(fertilizerRecord.super, 0),
     },
-    plots: Object.fromEntries(
-      Object.entries(value.plots).map(([key, plot]) => [
-        key,
-        {
-          ...plot,
-          fertilizer: plot.fertilizer ?? null,
-          growthDuration: plot.growthDuration ?? null,
-          isGolden: plot.isGolden === true,
-        },
-      ]),
-    ),
-    goldenCarrots: value.goldenCarrots ?? 0,
-    eventTickets: value.eventTickets ?? 0,
-    gardenSoilTiles: value.gardenSoilTiles ?? [],
-    placedGardenFences: value.placedGardenFences ?? [],
-    unlockedCells: value.unlockedCells ?? [],
-    removedObstacles: value.removedObstacles ?? [],
-    expandedParcels: value.expandedParcels ?? [],
+    seeds: repairedCropCounts(record.seeds, { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 }) as GameSaveSnapshot['seeds'],
+    harvests: repairedCropCounts(record.harvests, {
+      carrot: 0,
+      daisy: 0,
+      strawberry: 0,
+      sunflower: 0,
+    }) as GameSaveSnapshot['harvests'],
+    plots: mergeSavedPlots(createEmptyPlots(), (value as Partial<GameSaveSnapshot>).plots),
+    gardenSoilTiles: repairedCellArray(record.gardenSoilTiles),
+    placedGardenFences: repairedFenceArray(record.placedGardenFences),
+    unlockedCells: repairedCellArray(record.unlockedCells),
+    removedObstacles: repairedStringList(record.removedObstacles),
+    expandedParcels: repairedStringList(record.expandedParcels),
+    stallPositions: normalizeStallPositions(record.stallPositions),
+    farmLot: normalizeFarmLotSave(record.farmLot),
+    appliedFriendGiftIds: repairedStringList(record.appliedFriendGiftIds),
     selectedCapybara: normalizeSavedCapybaraType(
-      value.selectedCapybara,
+      (value as Partial<GameSaveSnapshot>).selectedCapybara,
       Object.prototype.hasOwnProperty.call(value, 'selectedCapybara'),
     ),
-    girlOwnedOutfits: value.girlOwnedOutfits ?? [],
-    girlEquippedOutfits: sanitizeGirlEquippedOutfits(value.girlEquippedOutfits),
-    farmLot: normalizeFarmLotSave(value.farmLot),
-    stallPositions: normalizeStallPositions(value.stallPositions),
-    appliedFriendGiftIds: value.appliedFriendGiftIds ?? [],
+    player: repairedPlayer(record.player),
+    facing: (['up', 'down', 'left', 'right'] as const).includes(
+      value.facing as 'up' | 'down' | 'left' | 'right',
+    )
+      ? value.facing
+      : 'down',
+    selectedSeed: CROP_TYPES_LIST.includes(value.selectedSeed)
+      ? value.selectedSeed
+      : 'carrot',
+    ownedOutfits: repairedStringList(record.ownedOutfits).filter(
+      (id) => getWardrobeItem(id) !== undefined,
+    ),
+    girlOwnedOutfits: repairedStringList(record.girlOwnedOutfits).filter(
+      (id) => getGirlWardrobeItem(id) !== undefined,
+    ),
+    girlEquippedOutfits: sanitizeGirlEquippedOutfits(
+      (value as Partial<GameSaveSnapshot>).girlEquippedOutfits,
+    ),
+    ownedDecorations: repairedStringList(record.ownedDecorations),
+    equippedOutfits: sanitizeEquippedOutfits(
+      (value as Partial<GameSaveSnapshot>).equippedOutfits,
+    ),
+    placedDecorations: {
+      wallpapers: placedSpot(placedRecord.wallpapers as string | null),
+      floors: placedSpot(placedRecord.floors as string | null),
+      rugs: placedSpot(placedRecord.rugs as string | null),
+      lamps: placedSpot(placedRecord.lamps as string | null),
+      plants: placedSpot(placedRecord.plants as string | null),
+      paintings: placedSpot(placedRecord.paintings as string | null),
+      furniture: placedSpot(placedRecord.furniture as string | null),
+    },
+    animalRequests: repairedAnimalRequests(
+      (value as Partial<GameSaveSnapshot>).animalRequests,
+    ),
+    petCare: repairedPetCare((value as Partial<GameSaveSnapshot>).petCare),
+    daily: repairedDaily((value as Partial<GameSaveSnapshot>).daily),
     settings: {
-      ...value.settings,
-      musicVolume: value.settings.musicVolume ?? DEFAULT_MUSIC_VOLUME,
-      christmasThemeEnabled: value.settings.christmasThemeEnabled !== false,
+      musicEnabled:
+        typeof settingsRecord.musicEnabled === 'boolean' ? settingsRecord.musicEnabled : true,
+      soundEnabled:
+        typeof settingsRecord.soundEnabled === 'boolean' ? settingsRecord.soundEnabled : true,
+      musicVolume:
+        typeof settingsRecord.musicVolume === 'number' &&
+        Number.isFinite(settingsRecord.musicVolume)
+          ? Math.max(0, Math.min(1, settingsRecord.musicVolume))
+          : DEFAULT_MUSIC_VOLUME,
+      christmasThemeEnabled:
+        typeof settingsRecord.christmasThemeEnabled === 'boolean'
+          ? settingsRecord.christmasThemeEnabled
+          : true,
     },
   };
 };

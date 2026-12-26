@@ -30,7 +30,15 @@ export type GardenAlertInput = {
 // A crop becomes ripe when a watered stage-1 plot finishes its timer.
 const ripeAlerts = (plots: Record<string, GardenPlot>, now: number): GardenAlert[] =>
   Object.entries(plots).flatMap(([key, plot]) => {
-    if (!plot.crop || plot.stage !== 1 || plot.wateredUntil === null) return [];
+    if (
+      !plot.crop ||
+      !Object.prototype.hasOwnProperty.call(CROPS, plot.crop) ||
+      plot.stage !== 1 ||
+      typeof plot.wateredUntil !== 'number' ||
+      !Number.isFinite(plot.wateredUntil)
+    ) {
+      return [];
+    }
     if (plot.wateredUntil <= now) return [];
     return [
       {

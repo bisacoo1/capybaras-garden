@@ -36,8 +36,9 @@ test('merging saved plots drops plot keys the save does not contain', () => {
   assert.equal(merged['5,4'].crop, 'daisy');
 });
 
-test('merging with no saved plots returns an empty map', () => {
-  assert.deepEqual(mergeSavedPlots(createEmptyPlots(), undefined), {});
+test('merging with no saved plots falls back to the default garden plots', () => {
+  // Regression: returning {} left every plot unplantable for saves missing the plots key.
+  assert.deepEqual(mergeSavedPlots(createEmptyPlots(), undefined), createEmptyPlots());
 });
 
 test('holiday decorations are on sale only during the Christmas season', () => {

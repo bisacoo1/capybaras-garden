@@ -146,14 +146,32 @@ const isStallAnchor = (value: unknown): value is GardenCell =>
   (value as GardenCell).col <= 16 - STALL_FOOTPRINT.cols &&
   (value as GardenCell).row >= 0 &&
   (value as GardenCell).row <= 9 - STALL_FOOTPRINT.rows;
+const stallFootprintsOverlap = (market: GardenCell, seed: GardenCell) => {
+  const seedKeys = new Set(getStallFootprint(seed).map(({ col, row }) => `${col},${row}`));
+  return getStallFootprint(market).some(({ col, row }) => seedKeys.has(`${col},${row}`));
+};
+
 // Saved stall positions from older saves or bad data fall back to the defaults.
 export const normalizeStallPositions = (value: unknown): StallPositions => {
   const record = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-  return {
+  const positions: StallPositions = {
     market: isStallAnchor(record.market) ? { ...record.market } : { ...DEFAULT_STALL_POSITIONS.market },
     seed: isStallAnchor(record.seed) ? { ...record.seed } : { ...DEFAULT_STALL_POSITIONS.seed },
   };
+  // Two stalls can never share cells; if bad data overlaps them, reset one to its default.
+  if (stallFootprintsOverlap(positions.market, positions.seed)) {
+    if (!stallFootprintsOverlap(positions.market, DEFAULT_STALL_POSITIONS.seed)) {
+      positions.seed = { ...DEFAULT_STALL_POSITIONS.seed };
+    } else if (!stallFootprintsOverlap(DEFAULT_STALL_POSITIONS.market, positions.seed)) {
+      positions.market = { ...DEFAULT_STALL_POSITIONS.market };
+    } else {
+      return { ...DEFAULT_STALL_POSITIONS, market: { ...DEFAULT_STALL_POSITIONS.market }, seed: { ...DEFAULT_STALL_POSITIONS.seed } };
+    }
+  }
+  return positions;
 };
+export const CROP_TYPES_LIST: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+
 export const CROPS: Record<
   CropType,
   { label: string; seedLabel: string; growMs: number; seedPrice: number; sellPrice: number; xp: number; unlockLevel: number }
@@ -196,6 +214,13 @@ export const CROPS: Record<
   },
 };
 
+// Save data can be edited or corrupted, so economy and care math sanitizes numbers instead of
+// propagating NaN/negatives (which soft-lock purchases, poison stats forever, or mint coins).
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const clampPetStat = (value: unknown) =>
+  isFiniteNumber(value) ? Math.max(0, Math.min(100, value)) : 0;
+
 export const GOLDEN_CARROT_CHANCE = 0.25;
 export const GOLDEN_CARROT_SELL_PRICE = 500;
 export const rollGoldenCarrot = (random = Math.random) => random() < GOLDEN_CARROT_CHANCE;
@@ -205,6 +230,7 @@ export const calculateHarvestSale = (
   harvests: Record<CropType, number>,
   requested: Partial<Record<CropType, number>>,
 ) => {
+  const baseCoins = isFiniteNumber(coins) ? Math.max(0, Math.floor(coins)) : 0;
   const remainingHarvests = { ...harvests };
   const sold: Record<CropType, number> = {
     carrot: 0,
@@ -230,7 +256,7 @@ export const calculateHarvestSale = (
   }
 
   return {
-    coins: coins + coinsEarned,
+    coins: baseCoins + coinsEarned,
     coinsEarned,
     harvests: remainingHarvests,
     sold,
@@ -272,16 +298,42 @@ export const createPetCareState = (now = Date.now()): PetCareState => ({
 });
 
 export const decayPetCare = (care: PetCareState, now: number): PetCareState => {
-  const elapsedHours = Math.floor((now - care.updatedAt) / PET_CARE_HOUR_MS);
-  if (elapsedHours <= 0) return care;
+  const statsValid =
+    isFiniteNumber(care.hunger) &&
+    care.hunger >= 0 &&
+    care.hunger <= 100 &&
+    isFiniteNumber(care.cleanliness) &&
+    care.cleanliness >= 0 &&
+    care.cleanliness <= 100 &&
+    isFiniteNumber(care.energy) &&
+    care.energy >= 0 &&
+    care.energy <= 100 &&
+    isFiniteNumber(care.mood) &&
+    care.mood >= 0 &&
+    care.mood <= 100 &&
+    isFiniteNumber(care.updatedAt);
+  const elapsedHours =
+    isFiniteNumber(now) && isFiniteNumber(care.updatedAt)
+      ? Math.floor((now - care.updatedAt) / PET_CARE_HOUR_MS)
+      : 0;
+  if (elapsedHours <= 0) {
+    if (statsValid) return care;
+    return {
+      hunger: clampPetStat(care.hunger),
+      cleanliness: clampPetStat(care.cleanliness),
+      energy: clampPetStat(care.energy),
+      mood: clampPetStat(care.mood),
+      updatedAt: isFiniteNumber(care.updatedAt) ? care.updatedAt : isFiniteNumber(now) ? now : 0,
+    };
+  }
   return {
-    hunger: Math.max(0, care.hunger - PET_CARE_DECAY_PER_HOUR.hunger * elapsedHours),
+    hunger: Math.max(0, clampPetStat(care.hunger) - PET_CARE_DECAY_PER_HOUR.hunger * elapsedHours),
     cleanliness: Math.max(
       0,
-      care.cleanliness - PET_CARE_DECAY_PER_HOUR.cleanliness * elapsedHours,
+      clampPetStat(care.cleanliness) - PET_CARE_DECAY_PER_HOUR.cleanliness * elapsedHours,
     ),
-    energy: Math.max(0, care.energy - PET_CARE_DECAY_PER_HOUR.energy * elapsedHours),
-    mood: Math.max(0, care.mood - PET_CARE_DECAY_PER_HOUR.mood * elapsedHours),
+    energy: Math.max(0, clampPetStat(care.energy) - PET_CARE_DECAY_PER_HOUR.energy * elapsedHours),
+    mood: Math.max(0, clampPetStat(care.mood) - PET_CARE_DECAY_PER_HOUR.mood * elapsedHours),
     updatedAt: care.updatedAt + elapsedHours * PET_CARE_HOUR_MS,
   };
 };
@@ -293,9 +345,10 @@ export const restorePetCare = (
   now: number,
 ): PetCareState => {
   const decayed = decayPetCare(care, now);
+  const safeAmount = isFiniteNumber(amount) && amount > 0 ? amount : 0;
   return {
     ...decayed,
-    [stat]: Math.min(100, decayed[stat] + amount),
+    [stat]: Math.min(100, Math.max(0, decayed[stat] + safeAmount)),
   };
 };
 
@@ -331,10 +384,23 @@ export const purchaseEventTicket = (coins: number, inventory: number) => {
   }
   return purchaseGardenItem(coins, inventory, FIREWORKS_TICKET_PRICE);
 };
-export const purchaseGardenItem = (coins: number, inventory: number, price: number) =>
-  coins < price
+export const purchaseGardenItem = (coins: number, inventory: number, price: number) => {
+  // NaN comparisons are always false, so unvalidated values would report a "bought" purchase
+  // and poison the balance forever. Treat anything malformed as unaffordable.
+  if (
+    !Number.isSafeInteger(coins) ||
+    coins < 0 ||
+    !Number.isSafeInteger(inventory) ||
+    inventory < 0 ||
+    !Number.isSafeInteger(price) ||
+    price <= 0
+  ) {
+    return { result: 'poor' as const, coins, inventory };
+  }
+  return coins < price
     ? { result: 'poor' as const, coins, inventory }
     : { result: 'bought' as const, coins: coins - price, inventory: inventory + 1 };
+};
 export const purchaseFertilizer = (
   coins: number,
   inventory: number,
@@ -342,7 +408,7 @@ export const purchaseFertilizer = (
   level: number,
 ) => {
   const item = FERTILIZERS[fertilizer];
-  if (level < item.unlockLevel) return { result: 'locked' as const, coins, inventory };
+  if (!item || !(level >= item.unlockLevel)) return { result: 'locked' as const, coins, inventory };
   return purchaseGardenItem(coins, inventory, item.price);
 };
 export const purchaseSeeds = (
@@ -419,7 +485,8 @@ export const advanceDailyTask = (
 ): { progress: DailyProgressState; completed: boolean; gems: number } => {
   const current = refreshDailyProgressState(progress, now);
   const definition = DAILY_TASKS[task];
-  const value = current.taskProgress[task];
+  const rawValue = current.taskProgress[task];
+  const value = isFiniteNumber(rawValue) ? Math.max(0, Math.floor(rawValue)) : 0;
   if (value >= definition.goal) return { progress: current, completed: true, gems: 0 };
   const nextValue = Math.min(definition.goal, value + 1);
   const completed = nextValue >= definition.goal;
@@ -460,9 +527,14 @@ export const refreshAnimalRequests = (
 
 export const getAnimalRequestReward = (animal: AnimalId, quantity: number) => {
   const crop = ANIMAL_REQUESTS[animal].crop;
+  // Requests are generated at 1-5 crops; clamp so a tampered quantity cannot mint coins/XP.
+  const safeQuantity =
+    typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 5
+      ? quantity
+      : 0;
   return {
-    coins: Math.ceil(CROPS[crop].sellPrice * 1.25) * quantity,
-    xp: CROPS[crop].xp * quantity,
+    coins: Math.ceil(CROPS[crop].sellPrice * 1.25) * safeQuantity,
+    xp: CROPS[crop].xp * safeQuantity,
   };
 };
 
@@ -473,9 +545,17 @@ export const completeAnimalRequest = (
   now: number,
 ): AnimalDeliveryResult => {
   const quantity = requests[animal].quantity;
-  if (quantity === null) return { status: 'waiting' };
+  if (
+    typeof quantity !== 'number' ||
+    !Number.isSafeInteger(quantity) ||
+    quantity < 1 ||
+    quantity > 5
+  ) {
+    return { status: 'waiting' };
+  }
   const crop = ANIMAL_REQUESTS[animal].crop;
-  if (harvests[crop] < quantity) return { status: 'insufficient' };
+  const available = harvests[crop];
+  if (!isFiniteNumber(available) || available < quantity) return { status: 'insufficient' };
   const reward = getAnimalRequestReward(animal, quantity);
   return {
     status: 'delivered',
@@ -491,8 +571,13 @@ export const completeAnimalRequest = (
 };
 
 export const awardExperience = (level: number, xp: number, amount: number) => {
-  let nextLevel = level;
-  let nextXp = xp + amount;
+  // A level of 0 or below makes the threshold <= 0 and would grant free levels (and a negative
+  // amount/xp would poison progression), so sanitize first. Valid saves are unaffected.
+  let nextLevel =
+    typeof level === 'number' && Number.isSafeInteger(level) && level >= 1 ? level : 1;
+  let nextXp = isFiniteNumber(xp) && xp > 0 ? Math.floor(xp) : 0;
+  const safeAmount = isFiniteNumber(amount) && amount > 0 ? Math.floor(amount) : 0;
+  nextXp += safeAmount;
   while (nextXp >= nextLevel * 50) {
     nextXp -= nextLevel * 50;
     nextLevel += 1;
@@ -508,15 +593,70 @@ export const getPlantingBlockReason = (
   level: number,
   seeds: Record<CropType, number>,
 ): 'locked' | 'no-seeds' | null => {
-  if (CROPS[crop].unlockLevel > level) return 'locked';
-  if (seeds[crop] <= 0) return 'no-seeds';
+  const definition = Object.prototype.hasOwnProperty.call(CROPS, crop) ? CROPS[crop] : undefined;
+  if (!definition) return 'locked';
+  if (definition.unlockLevel > level) return 'locked';
+  const available = seeds?.[crop];
+  if (!isFiniteNumber(available) || available <= 0) return 'no-seeds';
   return null;
+};
+
+const emptyGardenPlot = (): GardenPlot => ({
+  crop: null,
+  stage: 0,
+  wateredUntil: null,
+  fertilizer: null,
+  growthDuration: null,
+  isGolden: false,
+});
+
+// Saved plots come from storage other code (or a modified client) may have written, so every
+// field is re-validated before it can drive growth/rendering math. Malformed plots become empty.
+export const sanitizeGardenPlot = (value: unknown): GardenPlot => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return emptyGardenPlot();
+  const plot = value as Record<string, unknown>;
+  const crop =
+    plot.crop === null ||
+    (typeof plot.crop === 'string' && Object.prototype.hasOwnProperty.call(CROPS, plot.crop))
+      ? (plot.crop as CropType | null)
+      : undefined;
+  if (crop === undefined) return emptyGardenPlot();
+  const fertilizer =
+    plot.fertilizer === 'basic' || plot.fertilizer === 'super' ? plot.fertilizer : null;
+  return {
+    crop,
+    stage: ([0, 1, 2].includes(plot.stage as number) ? plot.stage : 0) as GardenPlot['stage'],
+    wateredUntil:
+      typeof plot.wateredUntil === 'number' && Number.isFinite(plot.wateredUntil) && plot.wateredUntil >= 0
+        ? plot.wateredUntil
+        : null,
+    fertilizer,
+    growthDuration:
+      typeof plot.growthDuration === 'number' &&
+      Number.isFinite(plot.growthDuration) &&
+      plot.growthDuration >= 0
+        ? plot.growthDuration
+        : null,
+    isGolden: plot.isGolden === true,
+  };
 };
 
 export const mergeSavedPlots = (
   _currentPlots: Record<string, GardenPlot>,
   savedPlots: Record<string, GardenPlot> | undefined,
-): Record<string, GardenPlot> => (savedPlots ? { ...createEmptyPlots(), ...savedPlots } : {});
+): Record<string, GardenPlot> => {
+  // A save with no plots key (legacy/corrupt) must fall back to the default garden plots;
+  // returning {} would leave every plot unplantable forever.
+  const merged = createEmptyPlots();
+  if (typeof savedPlots === 'object' && savedPlots !== null && !Array.isArray(savedPlots)) {
+    for (const [key, plot] of Object.entries(savedPlots)) {
+      const match = /^(0|[1-9]|1[0-5]),[0-8]$/.exec(key);
+      if (!match) continue;
+      merged[key] = sanitizeGardenPlot(plot);
+    }
+  }
+  return merged;
+};
 
 export const createEmptyPlots = (): Record<string, GardenPlot> =>
   Object.fromEntries(
@@ -542,7 +682,8 @@ export const facingPlotKey = (
     right: { col: 1, row: 0 },
   };
   const cell = playerCell(player);
-  return `${cell.col + delta[facing].col},${cell.row + delta[facing].row}`;
+  const step = delta[facing] ?? delta.down;
+  return `${cell.col + step.col},${cell.row + step.row}`;
 };
 
 export const isBlocked = (
@@ -914,7 +1055,12 @@ export const findPlayerPathToAdjacentCell = (
 };
 
 export const applyWatering = (plot: GardenPlot, now: number): GardenPlot | null => {
-  if (!plot.crop || plot.stage >= 2 || (plot.wateredUntil !== null && plot.wateredUntil > now)) {
+  if (
+    !plot.crop ||
+    !Object.prototype.hasOwnProperty.call(CROPS, plot.crop) ||
+    plot.stage >= 2 ||
+    (plot.wateredUntil !== null && plot.wateredUntil > now)
+  ) {
     return null;
   }
   const stageDuration = growthStageDuration(plot);
@@ -941,8 +1087,8 @@ export const advanceGrowth = (
 };
 
 const growthStageDuration = (plot: GardenPlot) => {
-  if (!plot.crop) return 0;
-  const reduction = plot.fertilizer ? FERTILIZERS[plot.fertilizer].growthReduction : 0;
+  if (!plot.crop || !Object.prototype.hasOwnProperty.call(CROPS, plot.crop)) return 0;
+  const reduction = plot.fertilizer ? FERTILIZERS[plot.fertilizer]?.growthReduction ?? 0 : 0;
   return (CROPS[plot.crop].growMs / 2) * (1 - reduction);
 };
 
@@ -952,20 +1098,33 @@ export const applyFertilizer = (
   now: number,
 ): GardenPlot | null => {
   const currentPlot = advanceGrowth(plot, now);
-  if (!currentPlot.crop || currentPlot.stage >= 2 || currentPlot.fertilizer) return null;
+  if (
+    !currentPlot.crop ||
+    !Object.prototype.hasOwnProperty.call(CROPS, currentPlot.crop) ||
+    currentPlot.stage >= 2 ||
+    currentPlot.fertilizer ||
+    !FERTILIZERS[fertilizer]
+  ) {
+    return null;
+  }
   const reduction = FERTILIZERS[fertilizer].growthReduction;
-  const currentDuration = currentPlot.growthDuration ?? CROPS[currentPlot.crop].growMs / 2;
+  const fallbackDuration = CROPS[currentPlot.crop].growMs / 2;
+  const currentDuration =
+    isFiniteNumber(currentPlot.growthDuration) && currentPlot.growthDuration > 0
+      ? currentPlot.growthDuration
+      : fallbackDuration;
   const remaining =
-    currentPlot.wateredUntil === null ? 0 : Math.max(0, currentPlot.wateredUntil - now);
+    currentPlot.wateredUntil === null || !isFiniteNumber(currentPlot.wateredUntil)
+      ? 0
+      : Math.max(0, currentPlot.wateredUntil - now);
   const reducedRemaining = remaining * (1 - reduction);
-  const wateredUntil =
-    currentPlot.wateredUntil !== null && currentPlot.wateredUntil > now
-      ? now + reducedRemaining
-      : currentPlot.wateredUntil;
-  const growthDuration =
-    currentPlot.wateredUntil !== null && currentPlot.wateredUntil > now
-      ? currentDuration - remaining + reducedRemaining
-      : currentPlot.growthDuration ?? null;
+  const isWatered = currentPlot.wateredUntil !== null && currentPlot.wateredUntil > now;
+  const wateredUntil = isWatered ? now + reducedRemaining : currentPlot.wateredUntil;
+  // Clamp at 0: a malformed stored duration must not produce a negative duration that makes
+  // the crop look instantly ripe (and that the server would reject on the next sync).
+  const growthDuration = isWatered
+    ? Math.max(0, currentDuration - remaining + reducedRemaining)
+    : currentPlot.growthDuration ?? null;
   return { ...currentPlot, fertilizer, wateredUntil, growthDuration };
 };
 
@@ -974,19 +1133,26 @@ export const getCropGrowthProgress = (
   now: number,
 ): { progress: number; needsWater: boolean } | null => {
   const currentPlot = advanceGrowth(plot, now);
-  if (!currentPlot.crop) return null;
-  if (currentPlot.stage >= 2) {
+  if (!currentPlot.crop || !Object.prototype.hasOwnProperty.call(CROPS, currentPlot.crop)) return null;
+  const stage = [0, 1, 2].includes(currentPlot.stage as number) ? currentPlot.stage : 0;
+  if (stage >= 2) {
     return { progress: 1, needsWater: false };
   }
 
-  const stageDuration = currentPlot.growthDuration ?? growthStageDuration(currentPlot);
+  const computedDuration = growthStageDuration(currentPlot);
+  const stageDuration =
+    isFiniteNumber(currentPlot.growthDuration) && currentPlot.growthDuration > 0
+      ? currentPlot.growthDuration
+      : computedDuration;
   const wateredUntil = currentPlot.wateredUntil;
-  const needsWater = wateredUntil === null;
-  const stageProgress = wateredUntil === null
-    ? 0
-    : 1 - Math.max(0, wateredUntil - now) / stageDuration;
+  const needsWater = wateredUntil === null || !isFiniteNumber(wateredUntil);
+  let stageProgress = 0;
+  if (!needsWater && stageDuration > 0) {
+    stageProgress = 1 - Math.max(0, wateredUntil - now) / stageDuration;
+  }
+  if (!Number.isFinite(stageProgress)) stageProgress = 0;
   return {
-    progress: Math.min(1, Math.max(0, (currentPlot.stage + stageProgress) / 2)),
+    progress: Math.min(1, Math.max(0, (stage + stageProgress) / 2)),
     needsWater,
   };
 };

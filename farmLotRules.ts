@@ -180,9 +180,17 @@ export const normalizeFarmLotSave = (value: unknown): FarmLotSave => {
   const rawSoilTiles = Array.isArray(value.soilTiles)
     ? value.soilTiles.filter(isFarmCell).filter(isFarmFieldCell)
     : defaults.soilTiles;
-  const rawSoilKeys = cellKeys(rawSoilTiles);
+  // Dedupe: a duplicated soil tile would otherwise be charged twice when plowing a selection.
+  const seenSoilKeys = new Set<string>();
+  const dedupedSoilTiles = rawSoilTiles.filter((cell) => {
+    const key = cellKey(cell);
+    if (seenSoilKeys.has(key)) return false;
+    seenSoilKeys.add(key);
+    return true;
+  });
+  const rawSoilKeys = cellKeys(dedupedSoilTiles);
   const soilTiles = [
-    ...rawSoilTiles,
+    ...dedupedSoilTiles,
     ...defaults.soilTiles.filter((cell) => !rawSoilKeys.has(cellKey(cell))),
   ];
   const soilKeys = cellKeys(soilTiles);
@@ -193,18 +201,28 @@ export const normalizeFarmLotSave = (value: unknown): FarmLotSave => {
         .filter((cell, index, all) => all.findIndex((item) => cellKey(item) === cellKey(cell)) === index)
     : defaults.tilledTiles;
   const rawFences = Array.isArray(value.fences) ? value.fences.filter(isFarmFence) : null;
+  const dedupedFences =
+    rawFences === null
+      ? null
+      : rawFences.filter(
+          (fence, index, all) =>
+            all.findIndex(
+              (item) => item.col === fence.col && item.row === fence.row && item.edge === fence.edge,
+            ) === index,
+        );
   const fences =
-    rawFences === null || sameFences(rawFences, legacyInitialFarmFences)
+    dedupedFences === null || sameFences(dedupedFences, legacyInitialFarmFences)
       ? initialFarmFences
-      : rawFences;
+      : dedupedFences;
   const crops: FarmLotSave['crops'] = {};
   if (isRecord(value.crops)) {
     for (const [key, plot] of Object.entries(value.crops)) {
       const match = /^(\d+),(\d+)$/.exec(key);
       if (!match || !isRecord(plot) || !soilKeys.has(key)) continue;
-      const plantedAt = plot.plantedAt === null ? null : plot.plantedAt;
-      const wateredAt = plot.wateredAt === null ? null : plot.wateredAt;
-      const fertilizer = plot.fertilizer;
+      // Missing keys (older/partial saves) count as null; only present-but-malformed values drop the plot.
+      const plantedAt = plot.plantedAt === null || plot.plantedAt === undefined ? null : plot.plantedAt;
+      const wateredAt = plot.wateredAt === null || plot.wateredAt === undefined ? null : plot.wateredAt;
+      const fertilizer = plot.fertilizer === undefined ? null : plot.fertilizer;
       if (
         (plot.crop !== null && !isFarmCrop(plot.crop)) ||
         (plot.crop === null && (plantedAt !== null || wateredAt !== null)) ||
@@ -225,14 +243,17 @@ export const normalizeFarmLotSave = (value: unknown): FarmLotSave => {
   const trees: FarmTree[] = [];
   if (Array.isArray(value.trees)) {
     for (const tree of value.trees) {
+      // Missing wateredAt/fruitReadyAt keys (partial saves) count as null rather than dropping the tree.
+      const wateredAt = isRecord(tree) && tree.wateredAt !== undefined ? tree.wateredAt : null;
+      const fruitReadyAt =
+        isRecord(tree) && tree.fruitReadyAt !== undefined ? tree.fruitReadyAt : null;
       if (
         !isRecord(tree) ||
         typeof tree.spot !== 'string' ||
         !isOrchardSpot(tree.spot) ||
         !isTreeType(tree.type) ||
-        (tree.wateredAt !== null && (!isFiniteNumber(tree.wateredAt) || tree.wateredAt < 0)) ||
-        (tree.fruitReadyAt !== null &&
-          (!isFiniteNumber(tree.fruitReadyAt) || tree.fruitReadyAt < 0)) ||
+        (wateredAt !== null && (!isFiniteNumber(wateredAt) || wateredAt < 0)) ||
+        (fruitReadyAt !== null && (!isFiniteNumber(fruitReadyAt) || fruitReadyAt < 0)) ||
         trees.some((existing) => existing.spot === tree.spot)
       ) {
         continue;
@@ -240,8 +261,8 @@ export const normalizeFarmLotSave = (value: unknown): FarmLotSave => {
       trees.push({
         spot: tree.spot,
         type: tree.type,
-        wateredAt: tree.wateredAt as number | null,
-        fruitReadyAt: tree.fruitReadyAt as number | null,
+        wateredAt: wateredAt as number | null,
+        fruitReadyAt: fruitReadyAt as number | null,
       });
     }
   }
@@ -304,9 +325,12 @@ export const isFarmLotSave = (value: unknown): value is FarmLotSave => {
         /^\d+,\d+$/.test(key) &&
         isRecord(plot) &&
         (plot.crop === null || isFarmCrop(plot.crop)) &&
-        (plot.plantedAt === null || isFiniteNumber(plot.plantedAt)) &&
-        (plot.wateredAt === null || isFiniteNumber(plot.wateredAt)) &&
-        (plot.fertilizer === null || fertilizerTypes.includes(plot.fertilizer as FertilizerType)),
+        // Missing keys count as null (matches normalizeFarmLotSave).
+        (plot.plantedAt === undefined || plot.plantedAt === null || isFiniteNumber(plot.plantedAt)) &&
+        (plot.wateredAt === undefined || plot.wateredAt === null || isFiniteNumber(plot.wateredAt)) &&
+        (plot.fertilizer === undefined ||
+          plot.fertilizer === null ||
+          fertilizerTypes.includes(plot.fertilizer as FertilizerType)),
     ) &&
     Array.isArray(value.trees) &&
     value.trees.every(
@@ -315,8 +339,10 @@ export const isFarmLotSave = (value: unknown): value is FarmLotSave => {
         typeof tree.spot === 'string' &&
         isOrchardSpot(tree.spot) &&
         isTreeType(tree.type) &&
-        (tree.wateredAt === null || isFiniteNumber(tree.wateredAt)) &&
-        (tree.fruitReadyAt === null || isFiniteNumber(tree.fruitReadyAt)),
+        (tree.wateredAt === undefined || tree.wateredAt === null || isFiniteNumber(tree.wateredAt)) &&
+        (tree.fruitReadyAt === undefined ||
+          tree.fruitReadyAt === null ||
+          isFiniteNumber(tree.fruitReadyAt)),
     ) &&
     treeTypes.every(
       (type) =>
@@ -329,7 +355,7 @@ export const isFarmLotSave = (value: unknown): value is FarmLotSave => {
 };
 
 export const getFarmTreeStage = (tree: FarmTree, now: number) => {
-  if (tree.wateredAt === null || now < tree.wateredAt) return 0;
+  if (!isFiniteNumber(tree.wateredAt) || !isFiniteNumber(now) || now < tree.wateredAt) return 0;
   return Math.min(3, Math.floor((now - tree.wateredAt) / FARM_TREE_STAGE_MS));
 };
 
@@ -344,12 +370,12 @@ export const getFarmTreeGrowth = (
   tree: FarmTree,
   now: number,
 ): { progress: number; needsWater: boolean; ripe: boolean } => {
-  if (tree.wateredAt === null || now < tree.wateredAt) {
+  if (!isFiniteNumber(tree.wateredAt) || !isFiniteNumber(now) || now < tree.wateredAt) {
     return { progress: 0, needsWater: true, ripe: false };
   }
 
   const ripe = isFarmTreeFruitReady(tree, now);
-  if (tree.fruitReadyAt !== null) {
+  if (isFiniteNumber(tree.fruitReadyAt)) {
     const regrowMs = getFarmTreeFruitRegrowMs(tree.type);
     const regrowStartedAt = tree.fruitReadyAt - regrowMs;
     return {
@@ -370,13 +396,13 @@ export const getFarmCropGrowth = (
   plot: FarmCropPlot,
   now: number,
 ): { progress: number; stage: 0 | 1 | 2; needsWater: boolean; ripe: boolean } | null => {
-  if (!plot.crop) return null;
-  if (plot.wateredAt === null) {
+  if (!plot.crop || !Object.prototype.hasOwnProperty.call(CROPS, plot.crop)) return null;
+  if (!isFiniteNumber(plot.wateredAt)) {
     return { progress: 0, stage: 0, needsWater: true, ripe: false };
   }
-  const reduction = plot.fertilizer ? FERTILIZERS[plot.fertilizer].growthReduction : 0;
+  const reduction = plot.fertilizer ? FERTILIZERS[plot.fertilizer]?.growthReduction ?? 0 : 0;
   const growthMs = FARM_CROP_GROW_MS * (1 - reduction);
-  const elapsed = Math.max(0, now - plot.wateredAt);
+  const elapsed = isFiniteNumber(now) ? Math.max(0, now - plot.wateredAt) : 0;
   return {
     progress: Math.min(1, elapsed / growthMs),
     stage: Math.min(2, Math.floor((elapsed / growthMs) * 3)) as 0 | 1 | 2,

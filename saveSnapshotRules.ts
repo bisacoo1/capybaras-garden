@@ -1,14 +1,21 @@
-const stableJson = (value: unknown): string => {
+const stableJson = (value: unknown, depth = 0): string => {
+  // Saves are plain JSON-shaped data; the depth cap keeps a (hypothetical) cyclic or absurdly
+  // deep value from overflowing the stack while comparing snapshots for sync.
+  if (depth > 100) return '"[truncated]"';
   if (Array.isArray(value)) {
-    return `[${value.map(stableJson).join(',')}]`;
+    return `[${value.map((child) => stableJson(child, depth + 1)).join(',')}]`;
   }
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right));
     return `{${entries
-      .map(([key, child]) => `${JSON.stringify(key)}:${stableJson(child)}`)
+      .map(([key, child]) => `${JSON.stringify(key)}:${stableJson(child, depth + 1)}`)
       .join(',')}}`;
   }
-  return JSON.stringify(value) ?? 'null';
+  try {
+    return JSON.stringify(value) ?? 'null';
+  } catch {
+    return '"[unserializable]"';
+  }
 };
 
 export const areSavesEqual = (left: unknown, right: unknown) =>

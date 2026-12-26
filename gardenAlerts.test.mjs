@@ -71,3 +71,10 @@ test('alert ids are unique so rescheduling never duplicates a notification', () 
   const alerts = planGardenAlerts({ plots, petCare: createPetCareState(NOW), now: NOW });
   assert.equal(new Set(alerts.map((alert) => alert.id)).size, alerts.length);
 });
+
+test('garden alerts do not throw on plots with unknown crops', () => {
+  const plots = {
+    '5,4': { crop: 'banana', stage: 1, wateredUntil: NOW + 60_000, fertilizer: null, growthDuration: null, isGolden: false },
+  };
+  assert.doesNotThrow(() => planGardenAlerts({ plots, petCare: createPetCareState(NOW), now: NOW }));
+});

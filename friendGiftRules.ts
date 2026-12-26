@@ -24,6 +24,16 @@ export const isFriendGiftContents = (value: unknown): value is FriendGiftContent
   );
 };
 
+const areBalancesValid = (balances: FriendGiftBalances) =>
+  Number.isSafeInteger(balances?.coins) &&
+  Number(balances.coins) >= 0 &&
+  Number.isSafeInteger(balances?.gems) &&
+  Number(balances.gems) >= 0 &&
+  cropIds.every(
+    (crop) =>
+      Number.isSafeInteger(balances?.seeds?.[crop]) && Number(balances.seeds[crop]) >= 0,
+  );
+
 export const spendFriendGift = (
   balances: FriendGiftBalances,
   contents: FriendGiftContents,
@@ -31,7 +41,7 @@ export const spendFriendGift = (
   | { kind: 'paid'; balances: FriendGiftBalances }
   | { kind: 'insufficient' }
   | { kind: 'invalid' } => {
-  if (!isFriendGiftContents(contents)) return { kind: 'invalid' };
+  if (!isFriendGiftContents(contents) || !areBalancesValid(balances)) return { kind: 'invalid' };
   if (
     balances.coins < contents.coins ||
     balances.gems < contents.gems ||
@@ -61,7 +71,9 @@ export const applyFriendGift = (
   | { kind: 'already-applied' }
   | { kind: 'overflow' }
   | { kind: 'invalid' } => {
-  if (!giftId || !isFriendGiftContents(contents)) return { kind: 'invalid' };
+  if (!giftId || !isFriendGiftContents(contents) || !areBalancesValid(balances)) {
+    return { kind: 'invalid' };
+  }
   if (appliedGiftIds.includes(giftId)) return { kind: 'already-applied' };
   const nextBalances = {
     coins: balances.coins + contents.coins,

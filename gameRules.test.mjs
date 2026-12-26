@@ -847,3 +847,123 @@ test('stall footprint covers a 3 by 2 block of cells', async () => {
   assert.deepEqual(cells[0], { col: 1, row: 2 });
   assert.deepEqual(cells[5], { col: 3, row: 3 });
 });
+
+// --- Regression tests: malformed/corrupt numeric state must not mint currency, crash, or poison saves ---
+
+test('awardExperience ignores invalid levels, negative xp, and negative amounts', () => {
+  assert.deepEqual(awardExperience(0, 0, 10), { level: 1, xp: 10 });
+  assert.deepEqual(awardExperience(1, 0, -100), { level: 1, xp: 0 });
+  assert.deepEqual(awardExperience(1, Number.NaN, 10), { level: 1, xp: 10 });
+  assert.deepEqual(awardExperience(-3, -999, 10), { level: 1, xp: 10 });
+  // Valid progression still works.
+  assert.deepEqual(awardExperience(1, 40, 20), { level: 2, xp: 10 });
+});
+
+test('animal requests with corrupt quantities cannot be delivered or mint rewards', () => {
+  const harvests = { carrot: 100000, daisy: 0, strawberry: 0, sunflower: 0 };
+  for (const quantity of [999999, -3, 0, 2.5, Number.NaN]) {
+    const requests = {
+      bunny: { quantity, nextRequestAt: null },
+      duck: { quantity: null, nextRequestAt: null },
+    };
+    assert.equal(completeAnimalRequest(requests, 'bunny', harvests, 1000).status, 'waiting');
+    assert.deepEqual(getAnimalRequestReward('bunny', quantity), { coins: 0, xp: 0 });
+  }
+  // Valid delivery still works.
+  const requests = {
+    bunny: { quantity: 2, nextRequestAt: null },
+    duck: { quantity: null, nextRequestAt: null },
+  };
+  const delivered = completeAnimalRequest(requests, 'bunny', harvests, 1000);
+  assert.equal(delivered.status, 'delivered');
+  assert.ok(Number.isFinite(delivered.coins) && delivered.coins > 0);
+});
+
+test('purchases and harvest sales reject NaN balances instead of minting or poisoning coins', () => {
+  const item = { price: 50 };
+  assert.equal(purchaseGardenItem(Number.NaN, 0, item).result, 'poor');
+  assert.equal(purchaseGardenItem(-500, 0, item).result, 'poor');
+  assert.equal(purchaseGardenItem(100.5, 0, item).result, 'poor');
+  const sale = calculateHarvestSale(Number.NaN, { carrot: 2, daisy: 0, strawberry: 0, sunflower: 0 }, { carrot: 2 });
+  assert.ok(Number.isFinite(sale.coins) && sale.coins >= 0);
+  assert.equal(sale.coins, sale.coinsEarned);
+});
+
+test('pet care decay repairs invalid stats instead of propagating NaN', () => {
+  const corrupt = { hunger: Number.NaN, cleanliness: 500, energy: -20, mood: 50, updatedAt: 1000 };
+  const decayed = decayPetCare(corrupt, 1000 + PET_CARE_HOUR_MS);
+  for (const key of ['hunger', 'cleanliness', 'energy', 'mood']) {
+    assert.ok(Number.isFinite(decayed[key]) && decayed[key] >= 0 && decayed[key] <= 100, key);
+  }
+  const restored = restorePetCare(corrupt, 30);
+  assert.ok(Number.isFinite(restored.hunger));
+});
+
+test('daily task progress is floored and clamped from corrupt values', () => {
+  const corrupt = {
+    date: new Date().toDateString(),
+    giftClaimed: false,
+    taskProgress: { water: 0.5, harvest: Number.NaN, care: -3 },
+  };
+  const result = advanceDailyTask(corrupt, 'water', 1000);
+  assert.equal(result.progress.taskProgress.water, 1);
+  assert.equal(result.completed, false);
+});
+
+test('fertilizer and growth math survive zero/negative growthDuration and string stages', () => {
+  const plot = {
+    crop: 'carrot',
+    stage: 1,
+    wateredUntil: 5000,
+    fertilizer: null,
+    growthDuration: 0,
+    isGolden: false,
+  };
+  const fertilized = applyFertilizer(plot, 'basic', 1000);
+  assert.ok(fertilized === null || fertilized.growthDuration === null || fertilized.growthDuration >= 0);
+  const progress = getCropGrowthProgress({ ...plot, stage: '1' }, 1000);
+  assert.ok(progress === null || Number.isFinite(progress.progress));
+});
+
+test('mergeSavedPlots sanitizes corrupt plots and drops non-garden keys', async () => {
+  const { mergeSavedPlots, createEmptyPlots: empty } = await import('./gameRules.ts');
+  const merged = mergeSavedPlots(empty(), {
+    '5,4': { crop: 'banana', stage: 9, wateredUntil: -5, fertilizer: 'mega', growthDuration: -1, isGolden: 'yes' },
+    '6,4': { crop: 'carrot', stage: '1', wateredUntil: 'soon', fertilizer: null, growthDuration: null, isGolden: false },
+    '999,999': { crop: 'carrot', stage: 0, wateredUntil: null, fertilizer: null, growthDuration: null },
+  });
+  assert.equal(merged['5,4'].crop, null);
+  assert.equal(merged['5,4'].stage, 0);
+  assert.equal(merged['5,4'].wateredUntil, null);
+  assert.equal(merged['6,4'].stage, 0);
+  assert.equal(merged['999,999'], undefined);
+});
+
+test('facingPlotKey does not throw for an invalid facing value', () => {
+  const key = facingPlotKey({ col: 5, row: 4 }, 'diagonal');
+  assert.equal(typeof key, 'string');
+});
+
+test('stall positions never overlap after normalization', async () => {
+  const { normalizeStallPositions, getStallFootprint } = await import('./gameRules.ts');
+  const normalized = normalizeStallPositions({
+    market: { col: 2, row: 2 },
+    seed: { col: 3, row: 3 },
+  });
+  const marketCells = new Set(getStallFootprint(normalized.market).map((c) => `${c.col},${c.row}`));
+  const overlaps = getStallFootprint(normalized.seed).some((c) => marketCells.has(`${c.col},${c.row}`));
+  assert.equal(overlaps, false);
+});
+
+test('friend gift spending rejects NaN balances', () => {
+  const contents = { coins: 10, gems: 0, seeds: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 } };
+  const balances = { coins: Number.NaN, gems: 0, seeds: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 } };
+  assert.deepEqual(spendFriendGift(balances, contents), { kind: 'invalid' });
+});
+
+test('save comparison does not stack-overflow on circular values', async () => {
+  const { areSavesEqual } = await import('./saveSnapshotRules.ts');
+  const circular = { a: 1 };
+  circular.self = circular;
+  assert.equal(typeof areSavesEqual(circular, { a: 1 }), 'boolean');
+});
