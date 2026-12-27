@@ -115,9 +115,13 @@ const errorText = (error: unknown) =>
 export default function CrewPanel({
   onClose,
   onVisitGarden,
+  initialView = 'chat',
 }: {
   onClose: () => void;
   onVisitGarden: (friend: { user_id: string; nickname: string }) => void;
+  // The crew hall button opens the member list ('hall', shown centered);
+  // the chat drawer toggle opens chat. Defaults to chat for other callers.
+  initialView?: 'chat' | 'hall';
 }) {
   const { width, height } = useWindowDimensions();
   const { user } = useSupabaseSession();
@@ -131,7 +135,7 @@ export default function CrewPanel({
 
   // Chat state
   const [tab, setTab] = useState<ChatTab>('global');
-  const [view, setView] = useState<'chat' | 'hall' | 'search'>('chat');
+  const [view, setView] = useState<'chat' | 'hall' | 'search'>(initialView);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [requests, setRequests] = useState<CrewRequest[]>([]);
   const [draft, setDraft] = useState('');
@@ -172,6 +176,12 @@ export default function CrewPanel({
   const isLandscape = width > height;
   const panelWidth = Math.min(width * 0.92, isLandscape ? 440 : 620);
   const panelHeight = height;
+  // The hall (crew member list, crew search, create/edit crew) is a centered
+  // modal over a dimmed scrim, like a clan page. Chat stays a side drawer.
+  const centered = view !== 'chat';
+  const centeredPanelHeight = Math.round(height * 0.92);
+  const centeredLeft = Math.max(0, (width - panelWidth) / 2);
+  const centeredTop = Math.max(0, (height - centeredPanelHeight) / 2);
   const crew = myCrew;
 
   const loadNicknames = useCallback(async (ids: string[]) => {
@@ -572,8 +582,30 @@ export default function CrewPanel({
 
   return (
     <View pointerEvents="box-none" style={styles.drawerOverlay}>
-      <View style={[styles.backdrop, { width: panelWidth + 36, height: panelHeight }]}>
-        <ImageBackground source={CREW_ASSETS.panel} style={{ width: panelWidth, height: panelHeight }} resizeMode="stretch">
+      {centered && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close crew hall"
+          onPress={() => {
+            playSoundEffect('button_tap');
+            onClose();
+          }}
+          style={styles.centeredScrim}
+        />
+      )}
+      <View
+        style={[
+          styles.backdrop,
+          centered
+            ? { width: panelWidth, height: centeredPanelHeight, left: centeredLeft, top: centeredTop }
+            : { width: panelWidth + 36, height: panelHeight },
+        ]}
+      >
+        <ImageBackground
+          source={CREW_ASSETS.panel}
+          style={{ width: panelWidth, height: centered ? centeredPanelHeight : panelHeight }}
+          resizeMode="stretch"
+        >
           <View style={styles.panelInner}>
             {loading ? (
               <View style={styles.centerFill}>
@@ -614,6 +646,10 @@ export default function CrewPanel({
                 userId={userId}
                 panelWidth={panelWidth}
                 onBack={() => setView('chat')}
+                onClose={() => {
+                  playSoundEffect('button_tap');
+                  onClose();
+                }}
                 onSearch={() => setView('search')}
                 onLeave={handleLeaveCrew}
                 onVisit={(member) => onVisitGarden({ user_id: member.user_id, nickname: member.nickname })}
@@ -684,17 +720,19 @@ export default function CrewPanel({
             )}
           </View>
         </ImageBackground>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Collapse chat panel"
-          onPress={() => {
-            playSoundEffect('button_tap');
-            onClose();
-          }}
-          style={styles.collapseHandle}
-        >
-          <Text style={styles.collapseHandleText}>‹</Text>
-        </Pressable>
+        {!centered && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Collapse chat panel"
+            onPress={() => {
+              playSoundEffect('button_tap');
+              onClose();
+            }}
+            style={styles.collapseHandle}
+          >
+            <Text style={styles.collapseHandleText}>‹</Text>
+          </Pressable>
+        )}
 
         {showRules && (
           <RulesOverlay onClose={() => setShowRules(false)} />
@@ -1046,6 +1084,7 @@ function HallView({
   userId,
   panelWidth,
   onBack,
+  onClose,
   onSearch,
   onLeave,
   onVisit,
@@ -1060,6 +1099,7 @@ function HallView({
   userId: string;
   panelWidth: number;
   onBack: () => void;
+  onClose: () => void;
   onSearch: () => void;
   onLeave: () => void;
   onVisit: (member: CrewMemberSummary) => void;
@@ -1106,8 +1146,8 @@ function HallView({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back to chat"
-          onPress={() => { playSoundEffect('button_tap'); onBack(); }}
+          accessibilityLabel="Close crew hall"
+          onPress={() => { playSoundEffect('button_tap'); onClose(); }}
           style={styles.hallCloseButton}
         >
           <Text style={styles.hallCloseText}>×</Text>
@@ -1902,6 +1942,11 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     overflow: 'visible',
+  },
+  centeredScrim: {
+    position: 'absolute',
+    inset: 0,
+    backgroundColor: 'rgba(43,26,12,0.45)',
   },
   panelInner: {
     flex: 1,
