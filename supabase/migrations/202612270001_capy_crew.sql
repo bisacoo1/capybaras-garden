@@ -104,6 +104,85 @@ create table if not exists public.chat_bans (
 alter table public.player_profiles
   add column if not exists is_admin boolean not null default false;
 
+-- Helpers ---------------------------------------------------------------
+create or replace function public.current_crew_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select crew_id from public.crew_members where user_id = auth.uid()
+$$;
+
+create or replace function public.am_chat_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.player_profiles
+    where user_id = auth.uid() and is_admin
+  )
+$$;
+
+create or replace function public.censor_chat_text(p_text text)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  result text := p_text;
+  banned record;
+begin
+  for banned in select word from public.chat_banned_words loop
+    result := regexp_replace(result, '\y' || banned.word || '\y', '***', 'gi');
+  end loop;
+  return result;
+end;
+$$;
+
+create or replace function public.validate_crew_appearance(
+  p_color text, p_flag text, p_badge text, p_emblem text
+)
+returns void
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  colors constant text[] := array['red','orange','yellow','green','blue','purple','pink','teal'];
+  emblems constant text[] := array[
+    'emblem_capy','emblem_carrot','emblem_crown','emblem_flower','emblem_heart','emblem_leaf','emblem_star'
+  ];
+begin
+  if not (p_color = any (colors)) then
+    raise exception 'Choose a crew color.';
+  end if;
+  if p_flag is not null and not exists (
+    select 1 from unnest(colors) as c where p_flag = 'flag_' || c
+  ) then
+    raise exception 'Choose a crew flag.';
+  end if;
+  if p_badge is not null and not exists (
+    select 1 from unnest(colors) as c
+    where p_badge = 'circle_' || c or p_badge = 'shield_' || c
+  ) then
+    raise exception 'Choose a crew badge.';
+  end if;
+  if p_flag is null and p_badge is null then
+    raise exception 'Choose a crew flag or badge.';
+  end if;
+  if not (p_emblem = any (emblems)) then
+    raise exception 'Choose a crew emblem.';
+  end if;
+end;
+$$;
+
 -- Row Level Security: reads are scoped; all writes happen through RPCs below.
 alter table public.crews enable row level security;
 alter table public.crew_members enable row level security;
@@ -210,85 +289,6 @@ begin
   alter publication supabase_realtime add table public.crew_members;
 exception when duplicate_object then null;
 end $$;
-
--- Helpers ---------------------------------------------------------------
-create or replace function public.current_crew_id()
-returns uuid
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select crew_id from public.crew_members where user_id = auth.uid()
-$$;
-
-create or replace function public.am_chat_admin()
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select exists (
-    select 1 from public.player_profiles
-    where user_id = auth.uid() and is_admin
-  )
-$$;
-
-create or replace function public.censor_chat_text(p_text text)
-returns text
-language plpgsql
-volatile
-security definer
-set search_path = ''
-as $$
-declare
-  result text := p_text;
-  banned record;
-begin
-  for banned in select word from public.chat_banned_words loop
-    result := regexp_replace(result, '\y' || banned.word || '\y', '***', 'gi');
-  end loop;
-  return result;
-end;
-$$;
-
-create or replace function public.validate_crew_appearance(
-  p_color text, p_flag text, p_badge text, p_emblem text
-)
-returns void
-language plpgsql
-immutable
-set search_path = ''
-as $$
-declare
-  colors constant text[] := array['red','orange','yellow','green','blue','purple','pink','teal'];
-  emblems constant text[] := array[
-    'emblem_capy','emblem_carrot','emblem_crown','emblem_flower','emblem_heart','emblem_leaf','emblem_star'
-  ];
-begin
-  if not (p_color = any (colors)) then
-    raise exception 'Choose a crew color.';
-  end if;
-  if p_flag is not null and not exists (
-    select 1 from unnest(colors) as c where p_flag = 'flag_' || c
-  ) then
-    raise exception 'Choose a crew flag.';
-  end if;
-  if p_badge is not null and not exists (
-    select 1 from unnest(colors) as c
-    where p_badge = 'circle_' || c or p_badge = 'shield_' || c
-  ) then
-    raise exception 'Choose a crew badge.';
-  end if;
-  if p_flag is null and p_badge is null then
-    raise exception 'Choose a crew flag or badge.';
-  end if;
-  if not (p_emblem = any (emblems)) then
-    raise exception 'Choose a crew emblem.';
-  end if;
-end;
-$$;
 
 -- Crew CRUD -------------------------------------------------------------
 create or replace function public.create_crew(
