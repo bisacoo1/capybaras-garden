@@ -14,6 +14,7 @@ export type Database = {
           user_id: string;
           username: string | null;
           nickname: string;
+          is_admin: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -21,12 +22,14 @@ export type Database = {
           user_id: string;
           username?: string | null;
           nickname: string;
+          is_admin?: boolean;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           username?: string | null;
           nickname?: string;
+          is_admin?: boolean;
           updated_at?: string;
         };
         Relationships: [];
@@ -97,6 +100,172 @@ export type Database = {
           status?: 'active' | 'gift_pending';
           claimed_at?: string | null;
         };
+        Relationships: [];
+      };
+      crews: {
+        Row: {
+          id: string;
+          name: string;
+          color: string;
+          flag: string;
+          badge: string;
+          emblem: string;
+          leader_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          color?: string;
+          flag?: string;
+          badge?: string;
+          emblem?: string;
+          leader_id: string;
+          created_at?: string;
+        };
+        Update: {
+          name?: string;
+          color?: string;
+          flag?: string;
+          badge?: string;
+          emblem?: string;
+          leader_id?: string;
+        };
+        Relationships: [];
+      };
+      crew_members: {
+        Row: {
+          crew_id: string;
+          user_id: string;
+          role: 'leader' | 'co_leader' | 'member';
+          joined_at: string;
+        };
+        Insert: {
+          crew_id: string;
+          user_id: string;
+          role?: 'leader' | 'co_leader' | 'member';
+          joined_at?: string;
+        };
+        Update: {
+          role?: 'leader' | 'co_leader' | 'member';
+        };
+        Relationships: [];
+      };
+      chat_messages: {
+        Row: {
+          id: string;
+          channel: 'global' | 'crew';
+          crew_id: string | null;
+          user_id: string;
+          body: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          channel: 'global' | 'crew';
+          crew_id?: string | null;
+          user_id: string;
+          body: string;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      crew_requests: {
+        Row: {
+          id: string;
+          crew_id: string;
+          requester_id: string;
+          kind: 'seeds' | 'crops' | 'coins';
+          crop: string | null;
+          amount: number;
+          fulfilled: number;
+          status: 'open' | 'fulfilled' | 'cancelled';
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          id?: string;
+          crew_id: string;
+          requester_id: string;
+          kind: 'seeds' | 'crops' | 'coins';
+          crop?: string | null;
+          amount: number;
+          fulfilled?: number;
+          status?: 'open' | 'fulfilled' | 'cancelled';
+          created_at?: string;
+          expires_at?: string;
+        };
+        Update: {
+          fulfilled?: number;
+          status?: 'open' | 'fulfilled' | 'cancelled';
+        };
+        Relationships: [];
+      };
+      crew_donations: {
+        Row: {
+          id: string;
+          request_id: string;
+          crew_id: string;
+          donor_id: string;
+          amount: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          request_id: string;
+          crew_id: string;
+          donor_id: string;
+          amount: number;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      chat_reports: {
+        Row: {
+          id: string;
+          reporter_id: string;
+          message_id: string | null;
+          reported_user_id: string;
+          reason: string | null;
+          status: 'open' | 'reviewed' | 'actioned';
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          reporter_id: string;
+          message_id?: string | null;
+          reported_user_id: string;
+          reason?: string | null;
+          status?: 'open' | 'reviewed' | 'actioned';
+          created_at?: string;
+        };
+        Update: {
+          status?: 'open' | 'reviewed' | 'actioned';
+        };
+        Relationships: [];
+      };
+      chat_bans: {
+        Row: {
+          user_id: string;
+          reason: string | null;
+          banned_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          reason?: string | null;
+          banned_by?: string | null;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      chat_banned_words: {
+        Row: { word: string };
+        Insert: { word: string };
+        Update: never;
         Relationships: [];
       };
       player_saves: {
@@ -303,6 +472,112 @@ export type Database = {
       acknowledge_guard_dog_notices: {
         Args: { p_notice_ids: number[] };
         Returns: number;
+      };
+      create_crew: {
+        Args: { p_name: string; p_color: string; p_flag: string | null; p_badge: string | null; p_emblem: string };
+        Returns: string;
+      };
+      join_crew: {
+        Args: { p_crew_id: string };
+        Returns: boolean;
+      };
+      leave_crew: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      update_crew: {
+        Args: { p_name: string; p_color: string; p_flag: string | null; p_badge: string | null; p_emblem: string };
+        Returns: boolean;
+      };
+      set_crew_member_role: {
+        Args: { p_user_id: string; p_role: string };
+        Returns: boolean;
+      };
+      list_crews: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          crew_id: string;
+          name: string;
+          color: string;
+          flag: string;
+          badge: string;
+          emblem: string;
+          member_count: number;
+          leader_nickname: string;
+        }[];
+      };
+      get_my_crew: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          crew_id: string;
+          name: string;
+          color: string;
+          flag: string;
+          badge: string;
+          emblem: string;
+          my_role: 'leader' | 'co_leader' | 'member';
+          joined_at: string;
+          member_count: number;
+        }[];
+      };
+      get_crew_members: {
+        Args: { p_crew_id: string };
+        Returns: {
+          user_id: string;
+          nickname: string;
+          role: 'leader' | 'co_leader' | 'member';
+          joined_at: string;
+        }[];
+      };
+      get_player_nicknames: {
+        Args: { p_user_ids: string[] };
+        Returns: { user_id: string; nickname: string }[];
+      };
+      post_chat_message: {
+        Args: { p_channel: string; p_crew_id: string | null; p_body: string };
+        Returns: string;
+      };
+      report_chat_message: {
+        Args: { p_message_id: string; p_reason: string };
+        Returns: string;
+      };
+      create_crew_request: {
+        Args: { p_kind: string; p_crop: string | null; p_amount: number };
+        Returns: string;
+      };
+      cancel_crew_request: {
+        Args: { p_request_id: string };
+        Returns: boolean;
+      };
+      donate_to_request: {
+        Args: { p_request_id: string; p_amount: number };
+        Returns: Json;
+      };
+      admin_list_reports: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          report_id: string;
+          reporter_nickname: string;
+          reported_nickname: string;
+          reported_user_id: string;
+          message_id: string | null;
+          message_body: string | null;
+          reason: string | null;
+          status: string;
+          created_at: string;
+        }[];
+      };
+      admin_resolve_report: {
+        Args: { p_report_id: string; p_action: string };
+        Returns: boolean;
+      };
+      admin_ban_user: {
+        Args: { p_user_id: string; p_reason: string };
+        Returns: boolean;
+      };
+      admin_unban_user: {
+        Args: { p_user_id: string };
+        Returns: boolean;
       };
     };
     Enums: Record<string, never>;
