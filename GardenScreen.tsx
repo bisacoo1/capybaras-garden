@@ -1121,6 +1121,9 @@ export default function GardenScreen({
   const [dogNotices, setDogNotices] = useState<GuardDogCollectionNotice[]>([]);
   const [dogNoticesBusy, setDogNoticesBusy] = useState(false);
   const [crewPanelOpen, setCrewPanelOpen] = useState(false);
+  // Which screen CrewPanel shows first: the hall button opens the crew member
+  // list (centered), the chat drawer toggle opens global/crew chat.
+  const [crewPanelInitialView, setCrewPanelInitialView] = useState<'chat' | 'hall'>('chat');
   const [visitedFriend, setVisitedFriend] = useState<{ user_id: string; nickname: string } | null>(
     null,
   );
@@ -3116,7 +3119,7 @@ export default function GardenScreen({
             },
           ]}
         >
-          <Pressable accessibilityRole="button" accessibilityLabel="Open Capy Crew" onPress={() => { playSoundEffect('button_tap'); setCrewPanelOpen(true); }} style={{ width: controlSize, height: controlSize }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open crew hall" onPress={() => { playSoundEffect('button_tap'); setCrewPanelInitialView('hall'); setCrewPanelOpen(true); }} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/capy_crew/button/btn_crew_hall.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
         </View>
@@ -4314,6 +4317,7 @@ export default function GardenScreen({
           accessibilityLabel="Open chat"
           onPress={() => {
             playSoundEffect('button_tap');
+            setCrewPanelInitialView('chat');
             setCrewPanelOpen(true);
           }}
           style={[styles.chatDrawerToggle, { top: drawerToggleTop }]}
@@ -4323,6 +4327,8 @@ export default function GardenScreen({
       )}
       {crewPanelOpen && (
         <CrewPanel
+          key={crewPanelInitialView}
+          initialView={crewPanelInitialView}
           onClose={() => setCrewPanelOpen(false)}
           onVisitGarden={(friend) => {
             setCrewPanelOpen(false);

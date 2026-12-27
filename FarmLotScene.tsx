@@ -309,6 +309,7 @@ export default function FarmLotScene({
   const layoutRef = useRef<SceneLayout>({ tilePixels: 24, offsetX: 0, offsetY: 0 });
   const handleTapRef = useRef<(x: number, y: number) => void>(() => {});
   const movementFrameRef = useRef<number | null>(null);
+  const moveArrivalRef = useRef<(() => void) | null>(null);
   const operationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const movingRef = useRef(false);
@@ -595,15 +596,21 @@ export default function FarmLotScene({
     [cameraViewportWidth, height, tilePixels, updateCamera],
   );
 
-  const movePlayerTo = (destination: FarmCell) => {
-    if (movingRef.current || busy) return;
+  const movePlayerTo = (destination: FarmCell, onArrive?: () => void) => {
+    // Walking stays available while the tractor/snow truck is working;
+    // only building and remote farm actions wait for the vehicle to finish.
+    if (movingRef.current) return;
     const path = findFarmPath(playerRef.current, destination, farm.fences);
     if (!path) {
       showHint('A fence blocks that path. Walk through the gate.');
       return;
     }
     const waypoints = path.map((cell) => ({ col: cell.col - 0.75, row: cell.row - 0.75 }));
-    if (waypoints.length === 0) return;
+    if (waypoints.length === 0) {
+      onArrive?.();
+      return;
+    }
+    moveArrivalRef.current = onArrive ?? null;
     movingRef.current = true;
     setIsMoving(true);
     let waypointIndex = 0;
@@ -647,6 +654,9 @@ export default function FarmLotScene({
         const latestFarm = useGameStore.getState().farmLot;
         setFarmLot({ ...latestFarm, player: current });
         movementFrameRef.current = null;
+        const arrival = moveArrivalRef.current;
+        moveArrivalRef.current = null;
+        arrival?.();
         return;
       }
       movementFrameRef.current = requestAnimationFrame(step);
@@ -714,7 +724,6 @@ export default function FarmLotScene({
   };
 
   const handleMapTap = (screenX: number, screenY: number) => {
-    if (busy) return;
     const currentLayout = layoutRef.current;
     const cell = cellAtPoint(screenX, screenY, currentLayout);
     if (
@@ -732,6 +741,12 @@ export default function FarmLotScene({
     if (farmExitSign) {
       playSoundEffect('door');
       onExit();
+      return;
+    }
+    if (busy) {
+      // The tractor/snow truck is still working, but the player can walk —
+      // including onto tiles the vehicle has just plowed.
+      movePlayerTo(cell);
       return;
     }
     const tractorTap =
@@ -816,26 +831,6 @@ export default function FarmLotScene({
         }
         return;
       }
-      let result: string;
-      if (actionMode === 'water') {
-        result = waterFarmCrop(cell, clockNow);
-        playSoundEffect(result === 'watered' ? 'water' : 'error');
-      } else if (actionMode === 'fertilize') {
-        result = fertilizeFarmCrop(cell, fertilizerType, clockNow);
-        playSoundEffect(result === 'fertilized' ? 'button_tap' : 'error');
-      } else if (plot?.crop && getFarmCropGrowth(plot, clockNow)?.ripe) {
-        result = harvestFarmCrop(cell, clockNow);
-        playSoundEffect(result === 'harvested' ? 'harvest' : 'error');
-      } else if (plot?.crop && plot.wateredAt === null) {
-        result = waterFarmCrop(cell, clockNow);
-        playSoundEffect(result === 'watered' ? 'water' : 'error');
-      } else if (plot?.crop) {
-        result = 'growing';
-        playSoundEffect('error');
-      } else {
-        result = plantFarmCrop(cell, clockNow);
-        playSoundEffect(result === 'planted' ? 'plant' : 'error');
-      }
       const descriptions: Record<string, string> = {
         planted: `${CROPS[selectedSeed].label} planted.`,
         watered: 'Watered once. This crop will keep growing.',
@@ -854,6 +849,40 @@ export default function FarmLotScene({
         empty: 'There is no crop on this tile.',
         blocked: 'That tile cannot be planted.',
       };
+      if (!plot?.crop) {
+        // Empty plowed (tilled) tiles are walkable. With the hand tool the
+        // player walks onto the tile and plants on arrival; with water or
+        // fertilizer there is no crop to act on, so the tap just walks there.
+        // Previously every tap on a tractor-plowed tile was swallowed by the
+        // crop action, so the player could not walk onto those tiles at all.
+        if (actionMode === 'hand') {
+          movePlayerTo(cell, () => {
+            const result = plantFarmCrop(cell, Date.now());
+            playSoundEffect(result === 'planted' ? 'plant' : 'error');
+            showHint(descriptions[result] ?? 'That farm action is not available.');
+          });
+        } else {
+          movePlayerTo(cell);
+        }
+        return;
+      }
+      let result: string;
+      if (actionMode === 'water') {
+        result = waterFarmCrop(cell, clockNow);
+        playSoundEffect(result === 'watered' ? 'water' : 'error');
+      } else if (actionMode === 'fertilize') {
+        result = fertilizeFarmCrop(cell, fertilizerType, clockNow);
+        playSoundEffect(result === 'fertilized' ? 'button_tap' : 'error');
+      } else if (getFarmCropGrowth(plot, clockNow)?.ripe) {
+        result = harvestFarmCrop(cell, clockNow);
+        playSoundEffect(result === 'harvested' ? 'harvest' : 'error');
+      } else if (plot.wateredAt === null) {
+        result = waterFarmCrop(cell, clockNow);
+        playSoundEffect(result === 'watered' ? 'water' : 'error');
+      } else {
+        result = 'growing';
+        playSoundEffect('error');
+      }
       showHint(descriptions[result] ?? 'That farm action is not available.');
       return;
     }
