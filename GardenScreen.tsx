@@ -1862,9 +1862,9 @@ export default function GardenScreen({
   // the Settings button at the top right.
   const rightColumnRoom = height - (insets.top + topHudMargin + settingsSize + 12) - insets.bottom - margin;
   const fitRightControl = (rightColumnRoom - 11 - 3 * controlGap) / 4;
-  // Left column: shovel and bag, under the Friends button.
+  // Left column: crew, shovel and bag, under the Friends button.
   const leftColumnRoom = height - (friendsBottomY + controlGap) - insets.bottom - margin;
-  const fitLeftControl = (leftColumnRoom - controlGap) / 2;
+  const fitLeftControl = (leftColumnRoom - 2 * controlGap) / 3;
   const controlSize = Math.max(
     36,
     Math.min(Math.max(44, 40 * layout.uiScale), fitRightControl, fitLeftControl),
@@ -3045,34 +3045,6 @@ export default function GardenScreen({
           />
         </Pressable>
       )}
-      {!gardenPlacementMode && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open Capy Crew"
-          onPress={() => { playSoundEffect('button_tap'); setCrewPanelOpen(true); }}
-          style={[
-            styles.friendsHudButton,
-            {
-              left: insets.left + margin,
-              top: insets.top + margin + 46 * layout.uiScale + Math.max(36, 22 * layout.uiScale) + 6 * layout.uiScale + friendsHudSize + 8 * layout.uiScale,
-              width: friendsHudSize,
-              height: friendsHudSize,
-              borderRadius: friendsHudSize / 2,
-            },
-          ]}
-        >
-          <Image
-            source={require('./assets_new/capy_crew/button/btn_crew_hall.png')}
-            style={[
-              styles.friendsHudIcon,
-              {
-                width: Math.min(36, friendsHudSize * 0.65),
-                height: Math.min(36, friendsHudSize * 0.65),
-              },
-            ]}
-          />
-        </Pressable>
-      )}
 
       {!gardenPlacementMode && (
         <>
@@ -3131,6 +3103,9 @@ export default function GardenScreen({
             },
           ]}
         >
+          <Pressable accessibilityRole="button" accessibilityLabel="Open Capy Crew" onPress={() => { playSoundEffect('button_tap'); setCrewPanelOpen(true); }} style={{ width: controlSize, height: controlSize }}>
+            <PixelIcon source={require('./assets_new/capy_crew/button/btn_crew_hall.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Use the shovel on the facing tile to clear an obstacle" onPress={startShovelMode} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_shovel.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
