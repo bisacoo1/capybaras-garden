@@ -23,8 +23,6 @@ export const CREW_ASSETS = {
   hallButton: require('./assets_new/capy_crew/button/btn_crew_hall.png'),
   send: require('./assets_new/capy_crew/chat/btn_send.png'),
   bubble: require('./assets_new/capy_crew/chat/chat_bubble.png'),
-  tabGlobal: require('./assets_new/capy_crew/chat/chat_global.png'),
-  tabCrew: require('./assets_new/capy_crew/chat/chat_crew.png'),
   crewBadgeSmall: require('./assets_new/capy_crew/chat/crew_badge_small.png'),
   unreadDot: require('./assets_new/capy_crew/chat/unread_dot.png'),
   donate: require('./assets_new/capy_crew/donate/btn_donate.png'),
@@ -32,12 +30,9 @@ export const CREW_ASSETS = {
   donated: require('./assets_new/capy_crew/donate/btn_donated.png'),
   heartFloat: require('./assets_new/capy_crew/donate/heart_float.png'),
   panel: require('./assets_new/capy_crew/list/panel.png'),
-  header: require('./assets_new/capy_crew/list/header.png'),
   row: require('./assets_new/capy_crew/list/row.png'),
   rowYou: require('./assets_new/capy_crew/list/row_you.png'),
   avatarFrame: require('./assets_new/capy_crew/list/avatar_frame.png'),
-  btnBack: require('./assets_new/capy_crew/list/btn_back.png'),
-  btnLeave: require('./assets_new/capy_crew/list/btn_leave.png'),
   btnVisit: require('./assets_new/capy_crew/list/btn_visit.png'),
   btnGift: require('./assets_new/capy_crew/list/btn_gift.png'),
   roleLeader: require('./assets_new/capy_crew/list/role_leader.png'),
@@ -45,15 +40,9 @@ export const CREW_ASSETS = {
   roleMember: require('./assets_new/capy_crew/list/role_member.png'),
   statusOnline: require('./assets_new/capy_crew/list/status_online.png'),
   statusOffline: require('./assets_new/capy_crew/list/status_offline.png'),
-  cardSeeds: require('./assets_new/capy_crew/requests/card_seed.png'),
-  cardCrops: require('./assets_new/capy_crew/requests/card_crop.png'),
-  cardCoins: require('./assets_new/capy_crew/requests/card_coin.png'),
   iconSeeds: require('./assets_new/capy_crew/requests/icon_seed.png'),
   iconCrops: require('./assets_new/capy_crew/requests/icon_crop.png'),
   iconCoins: require('./assets_new/capy_crew/requests/icon_coin.png'),
-  progressFrame: require('./assets_new/capy_crew/requests/progress_frame.png'),
-  progressFill: require('./assets_new/capy_crew/requests/progress_fill.png'),
-  btnRequest: require('./assets_new/capy_crew/requests/btn_request.png'),
   swatchSelected: require('./assets_new/capy_crew/picker/swatch_selected.png'),
   swatches: {
     red: require('./assets_new/capy_crew/picker/swatch_red.png'),
@@ -166,7 +155,7 @@ export type ChatReport = {
   created_at: string;
 };
 
-export const SUPPORT_CONTACT = 'support@capybarasgarden.example.com';
+export const SUPPORT_CONTACT = 'ambrad_johnlloyd@fbc.ph.education';
 export const CHAT_RULES = [
   'Be kind to every capybara.',
   'No swearing, bullying, or spam.',

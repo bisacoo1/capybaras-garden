@@ -1858,16 +1858,29 @@ export default function GardenScreen({
   // buttons so the column stays on screen instead of running off the top.
   const friendsBottomY =
     insets.top + margin + 46 * layout.uiScale + Math.max(36, 22 * layout.uiScale) + 6 * layout.uiScale + friendsHudSize;
+  const drawerToggleTop = height * 0.43;
+  const drawerToggleHeight = 92;
   // Right column: feed dog (controlSize + 11), then water, fertilize, and plant. It must stay below
   // the Settings button at the top right.
   const rightColumnRoom = height - (insets.top + topHudMargin + settingsSize + 12) - insets.bottom - margin;
   const fitRightControl = (rightColumnRoom - 11 - 3 * controlGap) / 4;
   // Left column: crew, shovel and bag, under the Friends button.
   const leftColumnRoom = height - (friendsBottomY + controlGap) - insets.bottom - margin;
-  const fitLeftControl = (leftColumnRoom - 2 * controlGap) / 3;
+  const leftCrewTop = friendsBottomY + controlGap;
+  const leftToolRoomBelowDrawer =
+    height - insets.bottom - margin - drawerToggleTop - drawerToggleHeight - 2 * controlGap;
+  const fitLeftControl = Math.min(
+    (leftColumnRoom - 2 * controlGap) / 3,
+    drawerToggleTop - leftCrewTop - controlGap,
+    leftToolRoomBelowDrawer / 2,
+  );
   const controlSize = Math.max(
     36,
     Math.min(Math.max(44, 40 * layout.uiScale), fitRightControl, fitLeftControl),
+  );
+  const leftToolTop = Math.max(
+    leftCrewTop + controlSize + controlGap,
+    drawerToggleTop + drawerToggleHeight + controlGap,
   );
   const hudIconSize = 14 * topHudScale;
   const hudTextSize = 9 * topHudScale;
@@ -3106,6 +3119,17 @@ export default function GardenScreen({
           <Pressable accessibilityRole="button" accessibilityLabel="Open Capy Crew" onPress={() => { playSoundEffect('button_tap'); setCrewPanelOpen(true); }} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/capy_crew/button/btn_crew_hall.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
+        </View>
+        <View
+          style={[
+            styles.actionStack,
+            {
+              left: insets.left + margin,
+              top: leftToolTop,
+              gap: controlGap,
+            },
+          ]}
+        >
           <Pressable accessibilityRole="button" accessibilityLabel="Use the shovel on the facing tile to clear an obstacle" onPress={startShovelMode} style={{ width: controlSize, height: controlSize }}>
             <PixelIcon source={require('./assets_new/ui/action_shovel.png')} size={controlSize} style={{ width: controlSize, height: controlSize }} />
           </Pressable>
@@ -4284,6 +4308,19 @@ export default function GardenScreen({
         />
       )}
       {insideHouse && <HouseScreen onExit={() => setInsideHouse(false)} />}
+      {!crewPanelOpen && !gardenPlacementMode && !insideHouse && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open chat"
+          onPress={() => {
+            playSoundEffect('button_tap');
+            setCrewPanelOpen(true);
+          }}
+          style={[styles.chatDrawerToggle, { top: drawerToggleTop }]}
+        >
+          <Text style={styles.chatDrawerToggleText}>›</Text>
+        </Pressable>
+      )}
       {crewPanelOpen && (
         <CrewPanel
           onClose={() => setCrewPanelOpen(false)}
@@ -5059,6 +5096,22 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignItems: 'center',
   },
+  chatDrawerToggle: {
+    position: 'absolute',
+    left: 0,
+    zIndex: 50,
+    width: 36,
+    height: 92,
+    borderWidth: 2,
+    borderLeftWidth: 0,
+    borderTopRightRadius: 14,
+    borderBottomRightRadius: 14,
+    borderColor: '#70411f',
+    backgroundColor: '#f29b22',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatDrawerToggleText: { color: '#fff7e8', fontSize: 36, lineHeight: 42, fontWeight: '900' },
   cropProgressAccessibilityTarget: { position: 'absolute' },
   cropReadyLabel: {
     position: 'absolute',

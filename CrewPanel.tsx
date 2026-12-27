@@ -6,8 +6,9 @@ import {
   FlatList,
   Image,
   ImageBackground,
-  Modal,
+  KeyboardAvoidingView,
   Pressable,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -103,6 +104,11 @@ const timeLabel = (iso: string) => {
     : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 };
 
+const requestCooldownLabel = (remainingMs: number) => {
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+};
+
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 
@@ -125,7 +131,7 @@ export default function CrewPanel({
 
   // Chat state
   const [tab, setTab] = useState<ChatTab>('global');
-  const [view, setView] = useState<'chat' | 'hall'>('chat');
+  const [view, setView] = useState<'chat' | 'hall' | 'search'>('chat');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [requests, setRequests] = useState<CrewRequest[]>([]);
   const [draft, setDraft] = useState('');
@@ -140,6 +146,7 @@ export default function CrewPanel({
 
   // Hall state
   const [members, setMembers] = useState<CrewMemberSummary[]>([]);
+  const [memberLoadError, setMemberLoadError] = useState('');
   const [onlineIds, setOnlineIds] = useState<ReadonlySet<string>>(new Set());
   const [editingCrew, setEditingCrew] = useState(false);
   const [giftTarget, setGiftTarget] = useState<CrewMemberSummary | null>(null);
@@ -162,8 +169,9 @@ export default function CrewPanel({
   const seeds = useGameStore((state) => state.seeds);
   const harvests = useGameStore((state) => state.harvests);
 
-  const panelWidth = Math.min(width * 0.96, height * 0.94 * 0.75, 620);
-  const panelHeight = panelWidth / 0.75;
+  const isLandscape = width > height;
+  const panelWidth = Math.min(width * 0.92, isLandscape ? 440 : 620);
+  const panelHeight = height;
   const crew = myCrew;
 
   const loadNicknames = useCallback(async (ids: string[]) => {
@@ -200,12 +208,19 @@ export default function CrewPanel({
       blockedRef.current = new Set(blocked);
       setIsAdmin(admin);
       if (crewRow) {
-        const memberRows = await fetchCrewMembers(crewRow.crew_id).catch(() => []);
-        setMembers(memberRows);
-        setNicknames((current) => ({
-          ...current,
-          ...Object.fromEntries(memberRows.map((row) => [row.user_id, row.nickname])),
-        }));
+        try {
+          const memberRows = await fetchCrewMembers(crewRow.crew_id);
+          setMembers(memberRows);
+          setMemberLoadError('');
+          setNicknames((current) => ({
+            ...current,
+            ...Object.fromEntries(memberRows.map((row) => [row.user_id, row.nickname])),
+          }));
+        } catch (error) {
+          setMembers([]);
+          setMemberLoadError('Please try again in a moment.');
+          setErrorMessage(errorText(error));
+        }
       }
     } catch (error) {
       setErrorMessage(errorText(error));
@@ -357,12 +372,16 @@ export default function CrewPanel({
           void fetchCrewMembers(crew.crew_id)
             .then((rows) => {
               setMembers(rows);
+              setMemberLoadError('');
               setNicknames((current) => ({
                 ...current,
                 ...Object.fromEntries(rows.map((row) => [row.user_id, row.nickname])),
               }));
             })
-            .catch(() => undefined);
+              .catch((error) => {
+                setMemberLoadError('Please try again in a moment.');
+                setErrorMessage(errorText(error));
+              });
         },
       );
       crewChannel.on('presence', { event: 'sync' }, () => {
@@ -480,6 +499,7 @@ export default function CrewPanel({
               await leaveCrew();
               setMyCrew(null);
               setMembers([]);
+              setMemberLoadError('');
               setRequests([]);
               setView('chat');
               setTab('global');
@@ -551,28 +571,29 @@ export default function CrewPanel({
   const sortedMembersForHall = sortedMembers;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <ImageBackground source={CREW_ASSETS.panel} style={{ width: panelWidth, height: panelHeight }} resizeMode="contain">
+    <View pointerEvents="box-none" style={styles.drawerOverlay}>
+      <View style={[styles.backdrop, { width: panelWidth + 36, height: panelHeight }]}>
+        <ImageBackground source={CREW_ASSETS.panel} style={{ width: panelWidth, height: panelHeight }} resizeMode="stretch">
           <View style={styles.panelInner}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close Capy Crew"
-              onPress={() => {
-                playSoundEffect('button_tap');
-                onClose();
-              }}
-              style={styles.closeButton}
-            >
-              <Text style={styles.closeButtonText}>✕</Text>
-            </Pressable>
-
             {loading ? (
               <View style={styles.centerFill}>
                 <ActivityIndicator size="large" color="#7a4a21" />
               </View>
             ) : !userId ? (
               <GuestView onClose={onClose} />
+            ) : view === 'search' && crew && !editingCrew ? (
+              <CreateJoinView
+                myCrew={null}
+                searchOnly
+                excludeCrewId={crew.crew_id}
+                onCreated={async () => {
+                  await refreshMyCrew();
+                  setView('hall');
+                }}
+                onCancelledEditing={() => setView('hall')}
+                setNotice={setNotice}
+                setErrorMessage={setErrorMessage}
+              />
             ) : !crew || editingCrew ? (
               <CreateJoinView
                 myCrew={editingCrew ? crew : null}
@@ -588,10 +609,12 @@ export default function CrewPanel({
               <HallView
                 crew={crew}
                 members={sortedMembersForHall}
+                memberLoadError={memberLoadError}
                 onlineIds={onlineIds}
                 userId={userId}
                 panelWidth={panelWidth}
                 onBack={() => setView('chat')}
+                onSearch={() => setView('search')}
                 onLeave={handleLeaveCrew}
                 onVisit={(member) => onVisitGarden({ user_id: member.user_id, nickname: member.nickname })}
                 onGift={(member) => setGiftTarget(member)}
@@ -607,43 +630,49 @@ export default function CrewPanel({
                 }}
               />
             ) : (
-              <ChatView
-                userId={userId}
-                crew={crew}
-                tab={tab}
-                setTab={(next) => {
-                  setTab(next);
-                }}
-                unread={unread}
-                timeline={timeline}
-                nicknames={nicknames}
-                draft={draft}
-                setDraft={setDraft}
-                sending={sending}
-                onSend={handleSend}
-                onLoadOlder={loadOlder}
-                loadingOlder={loadingOlder}
-                onMessageAction={handleMessageAction}
-                onOpenHall={() => setView('hall')}
-                onShowRules={() => setShowRules(true)}
-                isAdmin={isAdmin}
-                onOpenReports={openReports}
-                donationsToday={donationsToday}
-                myDonatedByRequest={myDonatedByRequest}
-                lastOwnRequestAt={lastOwnRequestAt}
-                onNewRequest={() => setRequestSheetOpen(true)}
-                onDonate={(request) => setDonateTarget(request)}
-                onCancelRequest={async (request) => {
-                  try {
-                    await cancelCrewRequest(request.id);
-                    if (crew) void loadRequests(crew.crew_id);
-                  } catch (error) {
-                    setErrorMessage(errorText(error));
-                  }
-                }}
-                heartBurstFor={heartBurstFor}
-                balances={{ coins, seeds, harvests }}
-              />
+              <KeyboardAvoidingView
+                style={styles.fill}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              >
+                <ChatView
+                  compactRequestCards={panelWidth < 480}
+                  userId={userId}
+                  crew={crew}
+                  tab={tab}
+                  setTab={(next) => {
+                    setTab(next);
+                  }}
+                  unread={unread}
+                  timeline={timeline}
+                  nicknames={nicknames}
+                  draft={draft}
+                  setDraft={setDraft}
+                  sending={sending}
+                  onSend={handleSend}
+                  onLoadOlder={loadOlder}
+                  loadingOlder={loadingOlder}
+                  onMessageAction={handleMessageAction}
+                  onOpenHall={() => setView('hall')}
+                  onShowRules={() => setShowRules(true)}
+                  isAdmin={isAdmin}
+                  onOpenReports={openReports}
+                  donationsToday={donationsToday}
+                  myDonatedByRequest={myDonatedByRequest}
+                  lastOwnRequestAt={lastOwnRequestAt}
+                  onNewRequest={() => setRequestSheetOpen(true)}
+                  onDonate={(request) => setDonateTarget(request)}
+                  onCancelRequest={async (request) => {
+                    try {
+                      await cancelCrewRequest(request.id);
+                      if (crew) void loadRequests(crew.crew_id);
+                    } catch (error) {
+                      setErrorMessage(errorText(error));
+                    }
+                  }}
+                  heartBurstFor={heartBurstFor}
+                  balances={{ coins, seeds, harvests }}
+                />
+              </KeyboardAvoidingView>
             )}
 
             {(notice || errorMessage) && (
@@ -655,6 +684,17 @@ export default function CrewPanel({
             )}
           </View>
         </ImageBackground>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Collapse chat panel"
+          onPress={() => {
+            playSoundEffect('button_tap');
+            onClose();
+          }}
+          style={styles.collapseHandle}
+        >
+          <Text style={styles.collapseHandleText}>‹</Text>
+        </Pressable>
 
         {showRules && (
           <RulesOverlay onClose={() => setShowRules(false)} />
@@ -672,6 +712,7 @@ export default function CrewPanel({
 
         {requestSheetOpen && crew && (
           <RequestSheet
+            compact={panelWidth < 360}
             lastOwnRequestAt={lastOwnRequestAt}
             onClose={() => setRequestSheetOpen(false)}
             onPost={async (kind, crop, amount) => {
@@ -715,7 +756,7 @@ export default function CrewPanel({
           />
         )}
       </View>
-    </Modal>
+    </View>
   );
 }
 
@@ -829,18 +870,22 @@ function CrewAppearancePicker({
 
 function CreateJoinView({
   myCrew,
+  searchOnly = false,
+  excludeCrewId,
   onCreated,
   onCancelledEditing,
   setNotice,
   setErrorMessage,
 }: {
   myCrew: MyCrew | null;
+  searchOnly?: boolean;
+  excludeCrewId?: string;
   onCreated: () => Promise<void> | void;
   onCancelledEditing: () => void;
   setNotice: (notice: string) => void;
   setErrorMessage: (message: string) => void;
 }) {
-  const [mode, setMode] = useState<'create' | 'join'>(myCrew ? 'create' : 'create');
+  const [mode, setMode] = useState<'create' | 'join'>(searchOnly ? 'join' : 'create');
   const [name, setName] = useState(myCrew?.name ?? '');
   const [color, setColor] = useState<CrewColor>((myCrew?.color as CrewColor) || 'green');
   const [kind, setKind] = useState<'flag' | 'badge'>('flag');
@@ -851,9 +896,11 @@ function CreateJoinView({
 
   useEffect(() => {
     if (mode === 'join' && !myCrew) {
-      listCrews().then(setCrews).catch((error) => setErrorMessage(errorText(error)));
+      listCrews()
+        .then((rows) => setCrews(rows.filter((item) => item.crew_id !== excludeCrewId)))
+        .catch((error) => setErrorMessage(errorText(error)));
     }
-  }, [mode, myCrew, setErrorMessage]);
+  }, [mode, myCrew, excludeCrewId, setErrorMessage]);
 
   const appearance = {
     color,
@@ -887,8 +934,10 @@ function CreateJoinView({
   return (
     <View style={styles.fill}>
       <Image source={CREW_ASSETS.logo} style={styles.logoSmall} resizeMode="contain" />
-      <Text style={styles.bigTitle}>{myCrew ? 'Edit Crew' : 'Capy Crew'}</Text>
-      {!myCrew && (
+      <Text style={styles.bigTitle}>
+        {searchOnly ? 'Search Crews' : myCrew ? 'Edit Crew' : 'Capy Crew'}
+      </Text>
+      {!myCrew && !searchOnly && (
         <View style={styles.segmentRow}>
           <Pressable accessibilityRole="button" onPress={() => setMode('create')} style={[styles.segment, mode === 'create' && styles.segmentActive]}>
             <Text style={styles.segmentText}>Create</Text>
@@ -898,7 +947,19 @@ function CreateJoinView({
           </Pressable>
         </View>
       )}
-      {mode === 'create' || myCrew ? (
+      {searchOnly ? (
+        <View style={styles.searchCrewHeader}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to My Clan"
+            onPress={onCancelledEditing}
+            style={styles.searchBackButton}
+          >
+            <Text style={styles.searchBackText}>My Clan</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {(mode === 'create' && !searchOnly) || myCrew ? (
         <View style={styles.formBlock}>
           <TextInput
             value={name}
@@ -938,7 +999,7 @@ function CreateJoinView({
           data={crews}
           keyExtractor={(item) => item.crew_id}
           style={styles.joinList}
-          ListEmptyComponent={<Text style={styles.bodyText}>No crews yet — create the first Capy Crew!</Text>}
+          ListEmptyComponent={<Text style={styles.bodyText}>{searchOnly ? 'No crews are available to join yet.' : 'No crews yet — create the first Capy Crew!'}</Text>}
           renderItem={({ item }) => (
             <View style={styles.joinRow}>
               <Image source={CREW_ASSETS.emblems[(item.emblem.replace('emblem_', '') as CrewEmblem)] ?? CREW_ASSETS.icon} style={styles.joinEmblem} resizeMode="contain" />
@@ -980,10 +1041,12 @@ function CreateJoinView({
 function HallView({
   crew,
   members,
+  memberLoadError,
   onlineIds,
   userId,
   panelWidth,
   onBack,
+  onSearch,
   onLeave,
   onVisit,
   onGift,
@@ -992,10 +1055,12 @@ function HallView({
 }: {
   crew: MyCrew;
   members: CrewMemberSummary[];
+  memberLoadError: string;
   onlineIds: ReadonlySet<string>;
   userId: string;
   panelWidth: number;
   onBack: () => void;
+  onSearch: () => void;
   onLeave: () => void;
   onVisit: (member: CrewMemberSummary) => void;
   onGift: (member: CrewMemberSummary) => void;
@@ -1003,33 +1068,101 @@ function HallView({
   onRoleChange: (member: CrewMemberSummary, role: 'co_leader' | 'member') => void;
 }) {
   const isLeader = crew.my_role === 'leader';
+  const memberCount = memberLoadError ? crew.member_count : members.length;
+  const leader = members.find((member) => member.role === 'leader');
+  const emblem = CREW_ASSETS.emblems[crew.emblem.replace('emblem_', '') as CrewEmblem] ?? CREW_ASSETS.icon;
+  const badge = CREW_ASSETS.badges[crew.badge] ?? CREW_ASSETS.icon;
   const roleIcon = (role: CrewMemberSummary['role']) =>
     role === 'leader' ? CREW_ASSETS.roleLeader : role === 'co_leader' ? CREW_ASSETS.roleCoLeader : CREW_ASSETS.roleMember;
   return (
-    <View style={styles.fill}>
-      <Image source={CREW_ASSETS.header} style={{ width: panelWidth * 0.86, height: panelWidth * 0.86 * (228 / 1008) }} resizeMode="contain" />
-      <View style={styles.crewTitleRow}>
-        <Image source={CREW_ASSETS.icon} style={styles.headerIcon} resizeMode="contain" />
-        <Text style={styles.crewName}>{crew.name}</Text>
-        <Text style={styles.memberSub}>
-          {members.length}/{CREW_MAX_MEMBERS}
-        </Text>
-        {isLeader && (
-          <Pressable accessibilityRole="button" onPress={onEditCrew} style={styles.smallButton}>
-            <Text style={styles.smallButtonText}>Edit</Text>
+    <View style={[styles.fill, styles.hallScreen, { maxWidth: panelWidth }]}>
+      <View style={styles.hallTopBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="My Crew chat"
+          accessibilityState={{ selected: false }}
+          onPress={() => { playSoundEffect('button_tap'); onBack(); }}
+          style={styles.hallTabInactive}
+        >
+          <Text style={styles.hallTabTextInactive}>My Crew</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="My Clan members"
+          accessibilityState={{ selected: true }}
+          onPress={() => playSoundEffect('button_tap')}
+          style={styles.hallTabActive}
+        >
+          <Text style={styles.hallTabTextActive}>My Clan</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Search Crews"
+          accessibilityState={{ selected: false }}
+          onPress={() => { playSoundEffect('button_tap'); onSearch(); }}
+          style={styles.hallTabInactive}
+        >
+          <Text style={styles.hallTabTextInactive}>Search Crews</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to chat"
+          onPress={() => { playSoundEffect('button_tap'); onBack(); }}
+          style={styles.hallCloseButton}
+        >
+          <Text style={styles.hallCloseText}>×</Text>
+        </Pressable>
+      </View>
+      <View style={styles.crewSummaryCard}>
+        <View style={styles.crewBadgeWrap}>
+          <Image source={badge} style={styles.crewBadge} resizeMode="contain" />
+          <Image source={emblem} style={styles.crewEmblem} resizeMode="contain" />
+        </View>
+        <View style={styles.crewSummaryText}>
+          <Text style={styles.crewName} numberOfLines={1}>{crew.name}</Text>
+          <Text style={styles.memberSub}>{memberCount}/{CREW_MAX_MEMBERS} members</Text>
+          <Text style={styles.crewSummaryMeta} numberOfLines={1}>
+            {leader ? `Leader: ${leader.nickname}` : `Your role: ${crew.my_role.replace('_', ' ')}`}
+          </Text>
+        </View>
+        <View style={styles.summaryActions}>
+          {isLeader && (
+            <Pressable accessibilityRole="button" onPress={onEditCrew} style={styles.hallEditButton}>
+              <Text style={styles.hallActionText}>Edit</Text>
+            </Pressable>
+          )}
+          <Pressable accessibilityRole="button" onPress={onLeave} style={styles.hallLeaveButton}>
+            <Text style={styles.hallLeaveText}>Leave</Text>
           </Pressable>
-        )}
+        </View>
+      </View>
+      <View style={styles.hallRosterHeader}>
+        <Text style={styles.hallRosterTitle}>Members</Text>
+        <Text style={styles.memberSub}>{memberCount}/{CREW_MAX_MEMBERS}</Text>
       </View>
       <FlatList
         data={members}
         keyExtractor={(item) => item.user_id}
         style={styles.hallList}
         contentContainerStyle={styles.hallListContent}
-        renderItem={({ item }) => {
+        ListEmptyComponent={
+          <View style={styles.hallEmptyState}>
+            <Text style={styles.hallEmptyTitle}>
+              {memberLoadError ? 'Members could not be loaded' : 'No members to show'}
+            </Text>
+            <Text style={styles.memberSub}>
+              {memberLoadError || 'Your crew member list will appear here.'}
+            </Text>
+          </View>
+        }
+        renderItem={({ item, index }) => {
           const isYou = item.user_id === userId;
           const online = onlineIds.has(item.user_id);
           return (
             <ImageBackground source={isYou ? CREW_ASSETS.rowYou : CREW_ASSETS.row} style={styles.memberRow} resizeMode="stretch">
+              <View style={styles.memberRank}>
+                <Text style={styles.memberRankText}>{index + 1}</Text>
+              </View>
               <View style={styles.avatarWrap}>
                 <Image source={CREW_ASSETS.avatarFrame} style={styles.avatarFrame} resizeMode="contain" />
                 <Image source={AVATAR} style={styles.avatar} resizeMode="contain" />
@@ -1037,7 +1170,9 @@ function HallView({
               </View>
               <View style={styles.memberRowText}>
                 <Text style={styles.memberName} numberOfLines={1}>{item.nickname}{isYou ? ' (You)' : ''}</Text>
-                <Text style={styles.memberSub}>{online ? 'Online' : 'Offline'}</Text>
+                <Text style={styles.memberSub} numberOfLines={1}>
+                  {item.role.replace('_', ' ')} · {online ? 'Online' : 'Offline'}
+                </Text>
               </View>
               <Image source={roleIcon(item.role)} style={styles.roleIcon} resizeMode="contain" />
               {!isYou && (
@@ -1064,14 +1199,6 @@ function HallView({
           );
         }}
       />
-      <View style={styles.hallButtons}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to chat" onPress={() => { playSoundEffect('button_tap'); onBack(); }}>
-          <Image source={CREW_ASSETS.btnBack} style={styles.hallButtonImage} resizeMode="contain" />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Leave crew" onPress={onLeave}>
-          <Image source={CREW_ASSETS.btnLeave} style={styles.hallButtonImage} resizeMode="contain" />
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -1079,6 +1206,7 @@ function HallView({
 function ChatView(props: {
   userId: string;
   crew: MyCrew;
+  compactRequestCards: boolean;
   tab: ChatTab;
   setTab: (tab: ChatTab) => void;
   unread: Record<ChatTab, number>;
@@ -1104,22 +1232,32 @@ function ChatView(props: {
   heartBurstFor: string | null;
   balances: { coins: number; seeds: Record<CropType, number>; harvests: Record<CropType, number> };
 }) {
-  const [nowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const cooldownLeft = requestCooldownRemainingMs(props.lastOwnRequestAt, nowMs);
-  const cooldownMinutes = Math.ceil(cooldownLeft / 60000);
+  const isCoolingDown = cooldownLeft > 0;
+
+  useEffect(() => {
+    if (props.tab !== 'crew' || !isCoolingDown) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [props.tab, props.lastOwnRequestAt, isCoolingDown]);
+
   return (
     <View style={styles.fill}>
-      <View style={styles.chatHeader}>
-        <Image source={CREW_ASSETS.icon} style={styles.headerIcon} resizeMode="contain" />
-        <Text style={styles.crewName} numberOfLines={1}>{props.crew.name}</Text>
-        <Pressable accessibilityRole="button" onPress={props.onOpenHall} style={styles.smallButton}>
-          <Text style={styles.smallButtonText}>Members</Text>
-        </Pressable>
-      </View>
+      {props.tab === 'crew' && (
+        <View style={styles.chatHeader}>
+          <Text style={[styles.crewName, styles.chatCrewName]} numberOfLines={1}>
+            {props.crew.name}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={props.onOpenHall} style={styles.smallButton}>
+            <Text style={styles.smallButtonText}>Members</Text>
+          </Pressable>
+        </View>
+      )}
 
       <View style={styles.tabRow}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Global chat" onPress={() => { playSoundEffect('button_tap'); props.setTab('global'); }} style={styles.tabButton}>
-          <Image source={CREW_ASSETS.tabGlobal} style={[styles.tabImage, props.tab === 'global' && styles.tabActive]} resizeMode="contain" />
+        <Pressable accessibilityRole="button" accessibilityLabel="Global chat" accessibilityState={{ selected: props.tab === 'global' }} onPress={() => { playSoundEffect('button_tap'); props.setTab('global'); }} style={[styles.tabButton, props.tab === 'global' && styles.tabButtonActive]}>
+          <Text style={[styles.tabLabel, props.tab === 'global' && styles.tabLabelActive]}>Global</Text>
           {props.unread.global > 0 && props.tab !== 'global' && (
             <View style={styles.unreadBadge}>
               <Image source={CREW_ASSETS.unreadDot} style={styles.unreadDot} resizeMode="contain" />
@@ -1127,8 +1265,8 @@ function ChatView(props: {
             </View>
           )}
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Crew chat" onPress={() => { playSoundEffect('button_tap'); props.setTab('crew'); }} style={styles.tabButton}>
-          <Image source={CREW_ASSETS.tabCrew} style={[styles.tabImage, props.tab === 'crew' && styles.tabActive]} resizeMode="contain" />
+        <Pressable accessibilityRole="button" accessibilityLabel="Crew chat" accessibilityState={{ selected: props.tab === 'crew' }} onPress={() => { playSoundEffect('button_tap'); props.setTab('crew'); }} style={[styles.tabButton, props.tab === 'crew' && styles.tabButtonActive]}>
+          <Text style={[styles.tabLabel, props.tab === 'crew' && styles.tabLabelActive]}>Crew</Text>
           {props.unread.crew > 0 && props.tab !== 'crew' && (
             <View style={styles.unreadBadge}>
               <Image source={CREW_ASSETS.unreadDot} style={styles.unreadDot} resizeMode="contain" />
@@ -1145,18 +1283,6 @@ function ChatView(props: {
           </Pressable>
         )}
       </View>
-
-      {props.tab === 'crew' && (
-        <View style={styles.requestBar}>
-          <Pressable accessibilityRole="button" accessibilityLabel="New request" onPress={() => { playSoundEffect('button_tap'); props.onNewRequest(); }}>
-            <Image source={CREW_ASSETS.btnRequest} style={styles.requestButtonImage} resizeMode="contain" />
-          </Pressable>
-          <Text style={styles.requestHint}>
-            {cooldownLeft > 0 ? `Next request in ${cooldownMinutes} min · ` : ''}
-            Donations today: {props.donationsToday}/{DONATION_DAILY_LIMIT}
-          </Text>
-        </View>
-      )}
 
       <FlatList
         inverted
@@ -1181,6 +1307,7 @@ function ChatView(props: {
               request={item.request}
               requesterName={props.nicknames[item.request.requester_id] ?? 'Capybara'}
               isOwn={item.request.requester_id === props.userId}
+              compact={props.compactRequestCards}
               donorBalance={donorBalanceFor(props.balances, item.request.kind, item.request.crop)}
               alreadyDonated={(props.myDonatedByRequest[item.request.id] ?? 0) > 0}
               showHeart={props.heartBurstFor === item.request.id}
@@ -1202,6 +1329,28 @@ function ChatView(props: {
           returnKeyType="send"
           onSubmitEditing={props.onSend}
         />
+        {props.tab === 'crew' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isCoolingDown ? `Request available in ${requestCooldownLabel(cooldownLeft)}` : 'Request from your crew'}
+            accessibilityState={{ disabled: isCoolingDown }}
+            disabled={isCoolingDown}
+            onPress={() => {
+              playSoundEffect('button_tap');
+              props.onNewRequest();
+            }}
+            style={[styles.requestActionButton, isCoolingDown && styles.requestActionButtonDisabled]}
+          >
+            <Text style={[styles.requestActionText, isCoolingDown && styles.requestActionTextDisabled]}>
+              Request
+            </Text>
+            {isCoolingDown && (
+              <Text style={[styles.requestActionTimer, styles.requestActionTextDisabled]}>
+                {requestCooldownLabel(cooldownLeft)}
+              </Text>
+            )}
+          </Pressable>
+        )}
         <Text style={styles.charCount}>{props.draft.length}/{CHAT_MAX_LENGTH}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={props.sending || props.draft.trim().length === 0} onPress={props.onSend}>
           <Image source={CREW_ASSETS.send} style={[styles.sendImage, (props.sending || props.draft.trim().length === 0) && styles.faded]} resizeMode="contain" />
@@ -1239,6 +1388,7 @@ function RequestCard({
   request,
   requesterName,
   isOwn,
+  compact,
   donorBalance,
   alreadyDonated,
   showHeart,
@@ -1248,14 +1398,13 @@ function RequestCard({
   request: CrewRequest;
   requesterName: string;
   isOwn: boolean;
+  compact: boolean;
   donorBalance: number;
   alreadyDonated: boolean;
   showHeart: boolean;
   onDonate: () => void;
   onCancel: () => void;
 }) {
-  const card =
-    request.kind === 'seeds' ? CREW_ASSETS.cardSeeds : request.kind === 'crops' ? CREW_ASSETS.cardCrops : CREW_ASSETS.cardCoins;
   const kindIcon =
     request.kind === 'seeds' ? CREW_ASSETS.iconSeeds : request.kind === 'crops' ? CREW_ASSETS.iconCrops : CREW_ASSETS.iconCoins;
   const itemIcon =
@@ -1272,7 +1421,6 @@ function RequestCard({
       : request.crop
         ? `${CROPS[request.crop].label} ${request.kind === 'seeds' ? 'seeds' : 'crops'}`
         : '';
-  const remaining = requestRemaining(request.amount, request.fulfilled);
   const [nowMs] = useState(() => Date.now());
   const donatable = isRequestDonatable(request, nowMs);
   const progress = requestProgressRatio(request.amount, request.fulfilled);
@@ -1287,84 +1435,101 @@ function RequestCard({
   }, [showHeart, heartScale]);
 
   return (
-    <ImageBackground source={card} style={styles.requestCard} resizeMode="stretch">
-      <View style={styles.requestCardContent}>
-        <View style={styles.requestCardTop}>
-          <Image source={kindIcon} style={styles.requestKindIcon} resizeMode="contain" />
-          <View style={styles.requestCardText}>
-            <Text style={styles.requestTitle} numberOfLines={1}>
-              {requesterName} needs {itemLabel}
-            </Text>
-            <View style={styles.requestItemRow}>
-              <Image source={itemIcon} style={styles.requestItemIcon} resizeMode="contain" />
-              <Text style={styles.requestAmount}>
-                ×{request.amount} · got {request.fulfilled}
-                {request.status === 'fulfilled' ? ' · Fulfilled!' : request.status === 'cancelled' ? ' · Cancelled' : remaining > 0 ? ` · ${remaining} to go` : ''}
-              </Text>
-            </View>
+    <View style={[styles.requestCard, compact && styles.requestCardCompact]}>
+      <View style={styles.requestCardTop}>
+        <Image source={kindIcon} style={[styles.requestKindIcon, compact && styles.requestKindIconCompact]} resizeMode="contain" />
+        <View style={styles.requestCardText}>
+          <Text style={styles.requestSenderName} numberOfLines={1}>{requesterName}</Text>
+          <Text style={[styles.requestTitle, compact && styles.requestTitleCompact]} numberOfLines={2}>
+            Needs {itemLabel} ×{request.amount}
+          </Text>
+        </View>
+      </View>
+      <View style={[styles.requestCardFooter, compact && styles.requestCardFooterCompact]}>
+        <View style={styles.requestProgressInfo}>
+          <Image source={itemIcon} style={[styles.requestItemIcon, compact && styles.requestItemIconCompact]} resizeMode="contain" />
+          <Text style={[styles.requestAmount, compact && styles.requestAmountCompact]} numberOfLines={1}>
+            {request.fulfilled}/{request.amount}
+          </Text>
+          <View style={styles.requestProgressTrack}>
+            <View style={[styles.requestProgressFill, { width: `${Math.round(progress * 100)}%` }]} />
           </View>
         </View>
-        <View style={styles.progressWrap}>
-          <Image source={CREW_ASSETS.progressFrame} style={styles.progressFrame} resizeMode="stretch" />
-          <View style={[styles.progressFillClip, { width: `${Math.round(progress * 100)}%` }]}>
-            <Image source={CREW_ASSETS.progressFill} style={styles.progressFill} resizeMode="stretch" />
-          </View>
-        </View>
-        <View style={styles.requestCardActions}>
+        <View style={[styles.requestCardActions, compact && styles.requestCardActionsCompact]}>
           {isOwn ? (
             donatable ? (
-              <Pressable accessibilityRole="button" onPress={onCancel} style={styles.smallButton}>
-                <Text style={styles.smallButtonText}>Cancel request</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onCancel}
+                style={[styles.smallButton, compact && styles.requestCancelButtonCompact]}
+              >
+                <Text style={[styles.smallButtonText, compact && styles.requestCancelButtonTextCompact]}>
+                  Cancel request
+                </Text>
               </Pressable>
             ) : (
-              <Text style={styles.requestDoneText}>{request.status === 'fulfilled' ? 'Fulfilled — thank you, crew!' : 'Closed'}</Text>
+              <Text style={[styles.requestDoneText, compact && styles.requestDoneTextCompact]}>{request.status === 'fulfilled' ? 'Fulfilled' : 'Closed'}</Text>
             )
           ) : request.status === 'fulfilled' ? (
             <View style={styles.donatedRow}>
-              <Image source={CREW_ASSETS.donated} style={styles.donateButtonImage} resizeMode="contain" />
-              {alreadyDonated && <Image source={CREW_ASSETS.heartFloat} style={styles.heartIcon} resizeMode="contain" />}
+              <Image source={CREW_ASSETS.donated} style={[styles.donateButtonImage, compact && styles.donateButtonImageCompact]} resizeMode="contain" />
+              {alreadyDonated && <Image source={CREW_ASSETS.heartFloat} style={[styles.heartIcon, compact && styles.heartIconCompact]} resizeMode="contain" />}
             </View>
           ) : request.status !== 'open' || !donatable ? (
-            <Text style={styles.requestDoneText}>Closed</Text>
+            <Text style={[styles.requestDoneText, compact && styles.requestDoneTextCompact]}>Closed</Text>
           ) : alreadyDonated ? (
             <View style={styles.donatedRow}>
               <Pressable accessibilityRole="button" accessibilityLabel="Donate more" onPress={() => { playSoundEffect('button_tap'); onDonate(); }}>
-                <Image source={CREW_ASSETS.donated} style={styles.donateButtonImage} resizeMode="contain" />
+                <Image source={CREW_ASSETS.donated} style={[styles.donateButtonImage, compact && styles.donateButtonImageCompact]} resizeMode="contain" />
               </Pressable>
-              <Animated.Image source={CREW_ASSETS.heartFloat} style={[styles.heartIcon, { transform: [{ scale: heartScale }] }]} resizeMode="contain" />
+              <Animated.Image source={CREW_ASSETS.heartFloat} style={[styles.heartIcon, compact && styles.heartIconCompact, { transform: [{ scale: heartScale }] }]} resizeMode="contain" />
             </View>
           ) : donorBalance <= 0 ? (
-            <Image source={CREW_ASSETS.donateOff} style={styles.donateButtonImage} resizeMode="contain" />
+            <Image source={CREW_ASSETS.donateOff} style={[styles.donateButtonImage, compact && styles.donateButtonImageCompact]} resizeMode="contain" />
           ) : (
             <Pressable accessibilityRole="button" accessibilityLabel="Donate" onPress={() => { playSoundEffect('button_tap'); onDonate(); }}>
-              <Image source={CREW_ASSETS.donate} style={styles.donateButtonImage} resizeMode="contain" />
+              <Image source={CREW_ASSETS.donate} style={[styles.donateButtonImage, compact && styles.donateButtonImageCompact]} resizeMode="contain" />
             </Pressable>
           )}
         </View>
       </View>
-    </ImageBackground>
+    </View>
   );
 }
 
-function SheetShell({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+function SheetShell({
+  children,
+  onClose,
+  compact = false,
+  showClose = true,
+}: {
+  children: React.ReactNode;
+  onClose: () => void;
+  compact?: boolean;
+  showClose?: boolean;
+}) {
   return (
-    <View style={styles.sheetBackdrop}>
-      <View style={styles.sheet}>
+    <View style={[styles.sheetBackdrop, compact && styles.sheetBackdropCompact]}>
+      <View style={[styles.sheet, compact && styles.sheetCompact]}>
         {children}
-        <Pressable accessibilityRole="button" onPress={onClose} style={styles.ghostButton}>
-          <Text style={styles.ghostButtonText}>Close</Text>
-        </Pressable>
+        {showClose && (
+          <Pressable accessibilityRole="button" onPress={onClose} style={styles.ghostButton}>
+            <Text style={styles.ghostButtonText}>Close</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
 }
 
 function RequestSheet({
+  compact,
   lastOwnRequestAt,
   onClose,
   onPost,
   setErrorMessage,
 }: {
+  compact: boolean;
   lastOwnRequestAt: number | null;
   onClose: () => void;
   onPost: (kind: CrewRequestKind, crop: CropType | null, amount: number) => Promise<void>;
@@ -1383,18 +1548,18 @@ function RequestSheet({
     { value: 'coins', label: 'Coins', icon: CREW_ASSETS.iconCoins },
   ];
   return (
-    <SheetShell onClose={onClose}>
-      <Text style={styles.sheetTitle}>New crew request</Text>
+    <SheetShell onClose={onClose} compact={compact} showClose={false}>
+      <Text style={[styles.sheetTitle, compact && styles.sheetTitleCompact]}>New crew request</Text>
       <View style={styles.kindRow}>
         {kinds.map((option) => (
           <Pressable
             key={option.value}
             accessibilityRole="button"
             onPress={() => { playSoundEffect('button_tap'); setKind(option.value); setAmount(1); }}
-            style={[styles.kindButton, kind === option.value && styles.kindButtonActive]}
+            style={[styles.kindButton, compact && styles.kindButtonCompact, kind === option.value && styles.kindButtonActive]}
           >
-            <Image source={option.icon} style={styles.kindIcon} resizeMode="contain" />
-            <Text style={styles.kindLabel}>{option.label}</Text>
+            <Image source={option.icon} style={[styles.kindIcon, compact && styles.kindIconCompact]} resizeMode="contain" />
+            <Text style={[styles.kindLabel, compact && styles.kindLabelCompact]}>{option.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -1406,7 +1571,7 @@ function RequestSheet({
               accessibilityRole="button"
               accessibilityLabel={`Crop ${option}`}
               onPress={() => { playSoundEffect('button_tap'); setCrop(option); }}
-              style={[styles.cropButton, crop === option && styles.kindButtonActive]}
+              style={[styles.cropButton, compact && styles.cropButtonCompact, crop === option && styles.kindButtonActive]}
             >
               <Image source={kind === 'seeds' ? SEED_ICONS[option] : CROP_ICONS[option]} style={styles.requestItemIcon} resizeMode="contain" />
             </Pressable>
@@ -1425,24 +1590,29 @@ function RequestSheet({
       {cooldownLeft > 0 && (
         <Text style={styles.bodyText}>You can post again in {Math.ceil(cooldownLeft / 60000)} minutes.</Text>
       )}
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy || cooldownLeft > 0}
-        onPress={async () => {
-          setBusy(true);
-          setErrorMessage('');
-          try {
-            await onPost(kind, kind === 'coins' ? null : crop, amount);
-          } catch (error) {
-            setErrorMessage(errorText(error));
-          } finally {
-            setBusy(false);
-          }
-        }}
-        style={[styles.primaryButton, (busy || cooldownLeft > 0) && styles.disabledButton]}
-      >
-        <Text style={styles.primaryButtonText}>Post request</Text>
-      </Pressable>
+      <View style={styles.requestActions}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy || cooldownLeft > 0}
+          onPress={async () => {
+            setBusy(true);
+            setErrorMessage('');
+            try {
+              await onPost(kind, kind === 'coins' ? null : crop, amount);
+            } catch (error) {
+              setErrorMessage(errorText(error));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          style={[styles.primaryButton, styles.requestSubmitButton, (busy || cooldownLeft > 0) && styles.disabledButton]}
+        >
+          <Text style={styles.primaryButtonText}>Post request</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onClose} style={styles.requestCloseButton}>
+          <Text style={styles.ghostButtonText}>Close</Text>
+        </Pressable>
+      </View>
     </SheetShell>
   );
 }
@@ -1719,11 +1889,19 @@ function ReportsOverlay({
 }
 
 const styles = StyleSheet.create({
+  drawerOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 50,
+  },
   backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(43,26,12,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    overflow: 'visible',
   },
   panelInner: {
     flex: 1,
@@ -1731,19 +1909,23 @@ const styles = StyleSheet.create({
     paddingTop: 34,
     paddingBottom: 16,
   },
-  closeButton: {
+  collapseHandle: {
     position: 'absolute',
-    top: 8,
-    right: 14,
+    right: 0,
+    top: '43%',
     zIndex: 5,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#a8582c',
+    width: 36,
+    height: 92,
+    borderWidth: 2,
+    borderLeftWidth: 0,
+    borderTopRightRadius: 14,
+    borderBottomRightRadius: 14,
+    borderColor: '#70411f',
+    backgroundColor: '#f29b22',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  closeButtonText: { color: '#fff7e8', fontSize: 16, fontWeight: '900' },
+  collapseHandleText: { color: '#fff7e8', fontSize: 36, lineHeight: 42, fontWeight: '900' },
   centerFill: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 12 },
   fill: { flex: 1, gap: 8 },
   logoImage: { width: 150, height: 150 },
@@ -1816,19 +1998,145 @@ const styles = StyleSheet.create({
   },
   joinEmblem: { width: 40, height: 40 },
   joinRowText: { flex: 1 },
-  crewTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center' },
+  hallScreen: { paddingTop: 4 },
+  hallTopBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 4,
+    marginBottom: 8,
+  },
+  hallTabActive: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#c9a86a',
+    borderBottomColor: '#fffaf0',
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    backgroundColor: '#fffaf0',
+    paddingHorizontal: 6,
+  },
+  hallTabTextActive: { color: '#5d3a17', fontSize: 14, fontWeight: '900' },
+  hallTabInactive: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#80613d',
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    backgroundColor: '#7c5a37',
+    paddingHorizontal: 4,
+  },
+  hallTabTextInactive: { color: '#fff6df', fontSize: 12, fontWeight: '900', textAlign: 'center' },
+  hallCloseButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#6a2d20',
+    backgroundColor: '#b84a3b',
+  },
+  hallCloseText: { color: '#ffffff', fontSize: 28, fontWeight: '900', lineHeight: 30 },
+  searchCrewHeader: { alignItems: 'flex-end', marginBottom: 8 },
+  searchBackButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderWidth: 1.5,
+    borderColor: '#c9a86a',
+    borderRadius: 10,
+    backgroundColor: '#fffaf0',
+  },
+  searchBackText: { color: '#5d3a17', fontSize: 13, fontWeight: '900' },
+  crewSummaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 98,
+    padding: 10,
+    borderWidth: 2,
+    borderColor: '#80613d',
+    borderRadius: 12,
+    backgroundColor: '#f7eccd',
+  },
+  crewBadgeWrap: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
+  crewBadge: { width: 72, height: 72, position: 'absolute' },
+  crewEmblem: { width: 40, height: 40 },
+  crewSummaryText: { flex: 1, gap: 3 },
   crewName: { fontSize: 19, fontWeight: '900', color: '#5d3a17' },
-  headerIcon: { width: 34, height: 34 },
-  hallList: { flex: 1 },
-  hallListContent: { paddingVertical: 6, gap: 10 },
+  crewSummaryMeta: { fontSize: 11, fontWeight: '800', color: '#8a6a42' },
+  summaryActions: { alignItems: 'flex-end', justifyContent: 'center', gap: 6 },
+  hallEditButton: {
+    minWidth: 58,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#4c7a33',
+    borderRadius: 10,
+    backgroundColor: '#6db04c',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  hallLeaveButton: {
+    minWidth: 58,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#9b4b31',
+    borderRadius: 10,
+    backgroundColor: '#d95c48',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  hallActionText: { color: '#ffffff', fontSize: 12, fontWeight: '900' },
+  hallLeaveText: { color: '#ffffff', fontSize: 12, fontWeight: '900' },
+  hallRosterHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+    paddingBottom: 4,
+    borderBottomWidth: 2,
+    borderBottomColor: '#80613d',
+  },
+  hallRosterTitle: { color: '#5d3a17', fontSize: 16, fontWeight: '900', textTransform: 'uppercase' },
+  hallList: { flex: 1, minHeight: 0 },
+  hallListContent: { paddingVertical: 2, gap: 5 },
+  hallEmptyState: {
+    flex: 1,
+    minHeight: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  hallEmptyTitle: { color: '#5d3a17', fontSize: 15, fontWeight: '900' },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    minHeight: 64,
-    gap: 8,
+    paddingHorizontal: 8,
+    height: 66,
+    minHeight: 66,
+    flexGrow: 0,
+    flexShrink: 0,
+    gap: 6,
   },
+  memberRank: {
+    width: 24,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: '#c9a86a',
+    backgroundColor: '#f3e3c3',
+  },
+  memberRankText: { color: '#7a4a21', fontSize: 12, fontWeight: '900' },
   avatarWrap: { width: 52, height: 52 },
   avatarFrame: { width: 52, height: 52, position: 'absolute' },
   avatar: { width: 38, height: 38, marginLeft: 7, marginTop: 6 },
@@ -1849,13 +2157,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   roleButtonText: { color: '#7a4a21', fontWeight: '900', fontSize: 12 },
-  hallButtons: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 6, paddingTop: 2 },
-  hallButtonImage: { width: 120, height: 120 },
-  chatHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  chatHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
+  chatCrewName: { flex: 1, fontSize: 16 },
   tabRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tabButton: { width: 74, height: 54 },
-  tabImage: { width: 74, height: 54, opacity: 0.55 },
-  tabActive: { opacity: 1 },
+  tabButton: {
+    width: 68,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    borderWidth: 1.5,
+    borderColor: '#c9a86a',
+    borderRadius: 12,
+    backgroundColor: '#f3e3c3',
+  },
+  tabButtonActive: { backgroundColor: '#6db04c', borderColor: '#4c7a33' },
+  tabLabel: { color: '#7a4a21', fontSize: 13, fontWeight: '900' },
+  tabLabelActive: { color: '#ffffff' },
   unreadBadge: { position: 'absolute', top: -2, right: -2 },
   unreadDot: { width: 26, height: 26 },
   unreadCount: {
@@ -1867,19 +2185,21 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     lineHeight: 26,
   },
-  requestBar: {
-    flexDirection: 'row',
+  requestActionButton: {
+    minWidth: 72,
+    height: 46,
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(255,250,240,0.85)',
-    borderWidth: 1.5,
-    borderColor: '#d9bd8a',
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    borderWidth: 2,
+    borderColor: '#4c7a33',
+    borderRadius: 12,
+    backgroundColor: '#6db04c',
   },
-  requestButtonImage: { width: 52, height: 52 },
-  requestHint: { flex: 1, fontSize: 13, fontWeight: '800', color: '#7a4a21' },
+  requestActionButtonDisabled: { borderColor: '#c9a86a', backgroundColor: '#f3e3c3' },
+  requestActionText: { color: '#ffffff', fontSize: 11, fontWeight: '900', textAlign: 'center' },
+  requestActionTextDisabled: { color: '#7a5a33' },
+  requestActionTimer: { fontSize: 10, fontWeight: '900', lineHeight: 12 },
   chatList: { flex: 1 },
   chatListContent: { paddingVertical: 8, gap: 8 },
   messageRow: { alignItems: 'flex-start', maxWidth: '88%' },
@@ -1908,30 +2228,52 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    fontSize: 15,
+    fontSize: 16,
     color: '#5d3a17',
   },
   charCount: { fontSize: 11, color: '#a68b67', fontWeight: '700', width: 52, textAlign: 'center' },
   sendImage: { width: 46, height: 46 },
   faded: { opacity: 0.4 },
-  requestCard: { width: '100%', aspectRatio: 768 / 498, marginBottom: 4 },
-  requestCardContent: { flex: 1, paddingLeft: '36%', paddingRight: 12, paddingVertical: 10, justifyContent: 'space-between' },
+  requestCard: {
+    alignSelf: 'stretch',
+    marginHorizontal: 28,
+    marginBottom: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 8,
+    backgroundColor: '#f3e3c3',
+    borderWidth: 1.5,
+    borderColor: '#c9a86a',
+    borderRadius: 12,
+  },
+  requestCardCompact: { paddingHorizontal: 8, paddingVertical: 6, gap: 6 },
   requestCardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   requestKindIcon: { width: 34, height: 34 },
+  requestKindIconCompact: { width: 28, height: 28 },
   requestCardText: { flex: 1 },
-  requestTitle: { fontSize: 15, fontWeight: '900', color: '#5d3a17' },
-  requestItemRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  requestSenderName: { fontSize: 13, fontWeight: '900', color: '#a8582c' },
+  requestTitle: { fontSize: 13, fontWeight: '800', color: '#5d3a17' },
+  requestTitleCompact: { fontSize: 12 },
+  requestCardFooter: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
+  requestCardFooterCompact: { gap: 4 },
+  requestProgressInfo: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 6 },
+  requestProgressTrack: { flex: 1, minWidth: 24, height: 10, overflow: 'hidden', borderRadius: 5, backgroundColor: '#dbc79b' },
+  requestProgressFill: { height: '100%', borderRadius: 5, backgroundColor: '#77b84a' },
   requestItemIcon: { width: 24, height: 24 },
-  requestAmount: { fontSize: 13, fontWeight: '800', color: '#7a5a33' },
-  progressWrap: { height: 22, justifyContent: 'center' },
-  progressFrame: { width: '100%', height: 22, position: 'absolute' },
-  progressFillClip: { height: 12, marginHorizontal: 4, overflow: 'hidden', borderRadius: 6 },
-  progressFill: { width: 220, height: 12 },
-  requestCardActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 44 },
+  requestItemIconCompact: { width: 18, height: 18 },
+  requestAmount: { fontSize: 13, fontWeight: '900', color: '#5d3a17' },
+  requestAmountCompact: { fontSize: 11 },
+  requestCardActions: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
+  requestCardActionsCompact: { minHeight: 30 },
+  requestCancelButtonCompact: { paddingHorizontal: 7, paddingVertical: 4 },
+  requestCancelButtonTextCompact: { fontSize: 11 },
   donateButtonImage: { width: 118, height: 40 },
+  donateButtonImageCompact: { width: 88, height: 30 },
   donatedRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   heartIcon: { width: 36, height: 36 },
+  heartIconCompact: { width: 28, height: 28 },
   requestDoneText: { fontSize: 13, fontWeight: '900', color: '#8a6a42' },
+  requestDoneTextCompact: { fontSize: 11 },
   sheetBackdrop: {
     position: 'absolute',
     inset: 0,
@@ -1941,6 +2283,7 @@ const styles = StyleSheet.create({
     padding: 18,
     zIndex: 20,
   },
+  sheetBackdropCompact: { padding: 8 },
   sheet: {
     width: '100%',
     maxWidth: 440,
@@ -1952,7 +2295,9 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 10,
   },
+  sheetCompact: { maxHeight: '94%', padding: 10, gap: 8 },
   sheetTitle: { fontSize: 20, fontWeight: '900', color: '#5d3a17', textAlign: 'center' },
+  sheetTitleCompact: { fontSize: 18 },
   kindRow: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
   kindButton: {
     alignItems: 'center',
@@ -1964,9 +2309,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#fffaf0',
     minWidth: 84,
   },
+  kindButtonCompact: { flex: 1, minWidth: 0, padding: 4 },
   kindButtonActive: { borderColor: '#6db04c', backgroundColor: '#e9f4dd' },
   kindIcon: { width: 40, height: 40 },
+  kindIconCompact: { width: 28, height: 28 },
   kindLabel: { fontSize: 13, fontWeight: '900', color: '#5d3a17' },
+  kindLabelCompact: { fontSize: 11 },
   cropButton: {
     padding: 6,
     borderRadius: 12,
@@ -1974,7 +2322,11 @@ const styles = StyleSheet.create({
     borderColor: '#d9bd8a',
     backgroundColor: '#fffaf0',
   },
+  cropButtonCompact: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   amountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14 },
+  requestActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  requestSubmitButton: { flex: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  requestCloseButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
   stepperButton: {
     width: 44,
     height: 44,
