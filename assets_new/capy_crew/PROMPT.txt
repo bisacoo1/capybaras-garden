@@ -1,0 +1,21 @@
+Add Capy Crew to Capybara's Garden using the files in assets/capy_crew/. Use Supabase. Don't break existing save data.
+
+CREW
+1. Players create or join one crew (up to 20 members). Use logo/crew_logo on the create/join screen and logo/crew_icon in the crew panel and chat header.
+2. The leader picks a crew name, a color (picker/swatch_*, with swatch_selected on the chosen one), a flag or badge (flags/, badges/) and an emblem (emblems/).
+
+CREW HALL (a button, not a building)
+3. Put button/btn_crew_hall on the main screen. Tapping it opens the member list using list/panel and list/header.
+4. Each row (list/row, or list/row_you for the player) shows avatar, nickname, online or offline dot, role, and Visit and Gift buttons (hidden on your own row). Sort by role, then online first.
+5. Include Back and Leave Crew, and confirm before leaving. If the leader leaves, pass leadership to a co-leader, or else the longest-serving member. Players with no crew see Create and Join.
+
+CHAT
+6. Global and Crew tabs (chat/) with unread dots, using Supabase Realtime. Only members can read crew chat (Row Level Security).
+
+REQUESTS AND DONATIONS (in the Crew tab)
+7. Members can post one request every 8 hours for seeds, crops or coins, using requests/card_*. Draw the item, amount, progress bar and Donate button on the card.
+8. Show donate/btn_donate, btn_donate_off when the player has nothing to give, and btn_donated with heart_float after donating.
+9. Handle each donation in one server transaction: check the donor's balance, move the items and never exceed the requested amount. Limit 10 donations per day.
+
+SAFETY
+10. Add a word filter, 200-character limit, send cooldown, Report and Block on every message, chat rules, a support contact, and a way for the developer to review reports and ban users.

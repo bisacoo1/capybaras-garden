@@ -32,6 +32,7 @@ import {
 } from '@shopify/react-native-skia';
 import AccountPanel from './AccountPanel';
 import FriendsPanel from './FriendsPanel';
+import CrewPanel from './CrewPanel';
 import GiftMailboxPanel from './GiftMailboxPanel';
 import {
   DAILY_GIFT_REWARD,
@@ -1119,6 +1120,7 @@ export default function GardenScreen({
   const [dogHappy, setDogHappy] = useState(false);
   const [dogNotices, setDogNotices] = useState<GuardDogCollectionNotice[]>([]);
   const [dogNoticesBusy, setDogNoticesBusy] = useState(false);
+  const [crewPanelOpen, setCrewPanelOpen] = useState(false);
   const [visitedFriend, setVisitedFriend] = useState<{ user_id: string; nickname: string } | null>(
     null,
   );
@@ -3043,6 +3045,34 @@ export default function GardenScreen({
           />
         </Pressable>
       )}
+      {!gardenPlacementMode && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open Capy Crew"
+          onPress={() => { playSoundEffect('button_tap'); setCrewPanelOpen(true); }}
+          style={[
+            styles.friendsHudButton,
+            {
+              left: insets.left + margin,
+              top: insets.top + margin + 46 * layout.uiScale + Math.max(36, 22 * layout.uiScale) + 6 * layout.uiScale + friendsHudSize + 8 * layout.uiScale,
+              width: friendsHudSize,
+              height: friendsHudSize,
+              borderRadius: friendsHudSize / 2,
+            },
+          ]}
+        >
+          <Image
+            source={require('./assets_new/capy_crew/button/btn_crew_hall.png')}
+            style={[
+              styles.friendsHudIcon,
+              {
+                width: Math.min(36, friendsHudSize * 0.65),
+                height: Math.min(36, friendsHudSize * 0.65),
+              },
+            ]}
+          />
+        </Pressable>
+      )}
 
       {!gardenPlacementMode && (
         <>
@@ -4279,6 +4309,15 @@ export default function GardenScreen({
         />
       )}
       {insideHouse && <HouseScreen onExit={() => setInsideHouse(false)} />}
+      {crewPanelOpen && (
+        <CrewPanel
+          onClose={() => setCrewPanelOpen(false)}
+          onVisitGarden={(friend) => {
+            setCrewPanelOpen(false);
+            visitFriendGarden(friend);
+          }}
+        />
+      )}
       {visitedFriend && signedInUserId && (
         <FriendGardenVisitModal
           friend={visitedFriend}
