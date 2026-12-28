@@ -107,6 +107,8 @@ import {
 } from './guardDog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import RaidPanel from './RaidPanel';
+import { useRaidStore } from './raidStore';
+import { canPlaceDefenseAt, type PlacedDefense, type PlaceableDefenseKind } from './raidRules';
 import {
   playActionSoundEffect,
   playFootstep,
@@ -140,7 +142,7 @@ import {
 
 type Panel = 'inventory' | 'shop' | 'market' | 'requests' | 'daily' | 'settings' | 'friends' | 'mail' | null;
 type ShopTab = 'seeds' | 'garden' | 'wardrobe';
-type GardenPlacementMode = 'soil' | 'fence' | 'shovel' | 'stall' | null;
+type GardenPlacementMode = 'soil' | 'fence' | 'shovel' | 'stall' | 'defense' | null;
 type Cell = GardenCell;
 type CropGrowthIndicator = {
   key: string;
@@ -401,6 +403,7 @@ function GardenCanvas({
   plots,
   gardenSoilTiles,
   placedGardenFences,
+  placedDefenses,
   removedObstacles,
   rabbitCell = { col: 3, row: 1 },
   stallPositions = DEFAULT_STALL_POSITIONS,
@@ -435,6 +438,7 @@ function GardenCanvas({
   plots: Record<string, GardenPlot>;
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
+  placedDefenses: PlacedDefense[];
   removedObstacles: string[];
   rabbitCell?: GardenCell;
   stallPositions?: StallPositions;
@@ -569,6 +573,8 @@ function GardenCanvas({
   const growSparkle1 = useImage(require('./assets_new/fertilizer/effects/grow_sparkle_1.png'));
   const growSparkle2 = useImage(require('./assets_new/fertilizer/effects/grow_sparkle_2.png'));
   const dogHouse = useImage(DOG_ART.house);
+  const archerTowerImage = useImage(require('./assets_new/defenses/tower/archer_tower.png'));
+  const crewGuardImage = useImage(require('./assets_new/defenses/guards/guard_alert.png'));
   const dogAwakeStatus = useImage(DOG_ART.awakeStatus);
   const dogAsleepStatus = useImage(DOG_ART.asleepStatus);
   const dogZzz = useImage(DOG_ART.zzz);
@@ -754,6 +760,16 @@ function GardenCanvas({
           1,
           `placed-garden-fence-${index}`,
           orientation === 'vertical' ? Math.PI / 2 : 0,
+        ),
+      )}
+      {placedDefenses.map((defense, index) =>
+        drawImage(
+          defense.kind === 'archerTower' ? archerTowerImage : crewGuardImage,
+          defense.col * TILE_SIZE,
+          defense.row * TILE_SIZE,
+          2,
+          2,
+          `placed-defense-${index}`,
         ),
       )}
       {!removedObstacles.includes('sunflower-left') && drawImage(sunflower, 96, 72, 1, 1, 'garden-sunflower-left')}
@@ -1055,6 +1071,7 @@ export default function GardenScreen({
   const insets = useSafeAreaInsets();
   const settings = useGameStore((state) => state.settings);
   const farmLot = useGameStore((state) => state.farmLot);
+  const placedDefenses = useRaidStore((state) => state.placedDefenses);
   const farmOwned = farmLot.owned;
   const buyFarmLot = useGameStore((state) => state.buyFarmLot);
   const toggleChristmasTheme = useGameStore((state) => state.toggleChristmasTheme);
@@ -1126,6 +1143,7 @@ export default function GardenScreen({
   // list (centered), the chat drawer toggle opens global/crew chat.
   const [crewPanelInitialView, setCrewPanelInitialView] = useState<'chat' | 'hall'>('chat');
   const [raidPanelOpen, setRaidPanelOpen] = useState(false);
+  const [pendingDefenseKind, setPendingDefenseKind] = useState<PlaceableDefenseKind | null>(null);
   const [visitedFriend, setVisitedFriend] = useState<{ user_id: string; nickname: string } | null>(
     null,
   );
@@ -2270,7 +2288,21 @@ export default function GardenScreen({
             unlockedCells,
             player: playerPosition,
           })
-        : gardenPlacementMode !== null &&
+        : gardenPlacementMode === 'defense'
+          ? placementCell !== null &&
+            (useRaidStore.getState().placedDefenses.some(
+              (defense) => defense.col === placementCell?.col && defense.row === placementCell?.row,
+            ) ||
+              (placementCell !== null &&
+                canPlaceDefenseAt(placementCell, {
+                  plots,
+                  placedFences: placedGardenFences,
+                  gardenSoilTiles,
+                  otherDefenses: useRaidStore.getState().placedDefenses,
+                  unlockedCells,
+                  blockedCells: getBuildBlockedCells(playerPosition),
+                })))
+          : gardenPlacementMode !== null &&
     placementCell !== null &&
     canPlaceGardenCell(placementCell, plots, placedGardenFences, [
       ...gardenSoilTiles,
@@ -2340,6 +2372,15 @@ export default function GardenScreen({
     setPlacementCell(null);
   };
 
+  const handlePlaceDefense = (kind: PlaceableDefenseKind) => {
+    setRaidPanelOpen(false);
+    setPendingDefenseKind(kind);
+    setGardenPlacementMode('defense');
+    setPlacementCell(null);
+    finishPath();
+    showHint(`Tap a spot to place your ${kind === 'archerTower' ? 'Archer Tower' : 'Crew Guard'}.`);
+  };
+
   const placeGardenItemAt = (cell: GardenCell) => {
     if (!gardenPlacementMode) return;
     if (gardenPlacementMode === 'shovel') {
@@ -2348,6 +2389,46 @@ export default function GardenScreen({
     }
     if (gardenPlacementMode === 'stall') {
       confirmStallMove(cell);
+      return;
+    }
+    if (gardenPlacementMode === 'defense') {
+      const raidState = useRaidStore.getState();
+      const existing = raidState.placedDefenses.find(
+        (defense) => defense.col === cell.col && defense.row === cell.row,
+      );
+      if (existing) {
+        const removed = raidState.removeDefenseAt(cell);
+        if (removed === 'removed') {
+          playSoundEffect('place_decoration');
+          showHint(`${existing.kind === 'archerTower' ? 'Archer Tower' : 'Crew Guard'} removed.`);
+        }
+        return;
+      }
+      const result = raidState.placeDefense(pendingDefenseKind ?? 'archerTower', cell, {
+        plots,
+        placedFences: placedGardenFences,
+        gardenSoilTiles,
+        unlockedCells,
+        blockedCells: getBuildBlockedCells(playerPosition),
+      });
+      if (result === 'placed') {
+        playSoundEffect('place_decoration');
+        showHint(
+          `${pendingDefenseKind === 'archerTower' ? 'Archer Tower' : 'Crew Guard'} placed!`,
+        );
+        const remaining = useRaidStore.getState()[pendingDefenseKind === 'archerTower' ? 'archerTowers' : 'crewGuards'];
+        if (remaining <= 0) {
+          setGardenPlacementMode(null);
+          setPendingDefenseKind(null);
+          setPlacementCell(null);
+        }
+      } else if (result === 'not-owned') {
+        playSoundEffect('error');
+        showHint('Buy one in the raid shop first.');
+      } else {
+        playSoundEffect('error');
+        showHint('Choose empty grass away from plots, paths, and other defenses.');
+      }
       return;
     }
     const result =
@@ -2603,6 +2684,7 @@ export default function GardenScreen({
         plots={plots}
         gardenSoilTiles={gardenSoilTiles}
         placedGardenFences={placedGardenFences}
+        placedDefenses={placedDefenses}
         removedObstacles={removedObstacles}
         rabbitCell={rabbitCell}
         stallPositions={stallPositions}
@@ -2750,11 +2832,15 @@ export default function GardenScreen({
             ]}
           >
             <Text style={styles.placementPreviewLabel}>
-              {gardenPlacementMode === 'soil'
-                ? 'SOIL'
-                : fenceOrientation === 'horizontal'
-                  ? '—'
-                  : '|'}
+              {gardenPlacementMode === 'defense'
+                ? pendingDefenseKind === 'archerTower'
+                  ? 'TOWER'
+                  : 'GUARD'
+                : gardenPlacementMode === 'soil'
+                  ? 'SOIL'
+                  : fenceOrientation === 'horizontal'
+                    ? '—'
+                    : '|'}
             </Text>
           </View>
           )}
@@ -2812,7 +2898,9 @@ export default function GardenScreen({
                   ? 'Remove the selected item'
                   : gardenPlacementMode === 'stall'
                     ? 'Move the stall here'
-                    : `Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`
+                    : gardenPlacementMode === 'defense'
+                      ? 'Place the defense here'
+                      : `Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`
               }
               accessibilityState={{ disabled: !placementIsValid }}
               disabled={!placementIsValid}
@@ -2832,6 +2920,7 @@ export default function GardenScreen({
                 setGardenPlacementMode(null);
                 setMovingStall(null);
                 setShovelTarget(null);
+                setPendingDefenseKind(null);
                 setPlacementCell(null);
               }}
               style={[styles.placementConfirmButton, styles.placementConfirmCancel]}
@@ -4351,6 +4440,7 @@ export default function GardenScreen({
           visible={raidPanelOpen}
           onClose={() => setRaidPanelOpen(false)}
           guardDogAwake={dogStatus.isAwake}
+          onPlaceDefense={handlePlaceDefense}
         />
       )}
       {visitedFriend && signedInUserId && (
@@ -4708,6 +4798,7 @@ function FriendGardenVisitModal({
             plots={garden.plots}
             gardenSoilTiles={garden.gardenSoilTiles}
             placedGardenFences={garden.placedGardenFences}
+            placedDefenses={[]}
             // Friend gardens do not carry cleared obstacles yet, so they show the default layout.
             removedObstacles={[]}
             dogAwake={garden.dog.isAwake}

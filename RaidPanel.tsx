@@ -13,20 +13,22 @@ import {
 import { useGameStore } from './gameStore';
 import { useRaidStore } from './raidStore';
 import {
-  countDeployedTroops,
-  createEmptyRaidForce,
   DEFENSES,
   DEFENSE_KINDS,
   type DefenseKind,
-  type RaidForce,
+  type PlaceableDefenseKind,
   type RaidTarget,
   raidCooldownRemainingMs,
   searchRaidTargets,
   TROOPS,
   TROOP_TYPES,
   troopTrainRemainingMs,
+  type TroopDeployment,
   type TroopType,
 } from './raidRules';
+
+const GRID_COLS = 16;
+const GRID_ROWS = 9;
 
 type Tab = 'defense' | 'barracks' | 'raid' | 'repair';
 
@@ -56,10 +58,12 @@ export default function RaidPanel({
   visible,
   onClose,
   guardDogAwake,
+  onPlaceDefense,
 }: {
   visible: boolean;
   onClose: () => void;
   guardDogAwake: boolean;
+  onPlaceDefense: (kind: PlaceableDefenseKind) => void;
 }) {
   const { width, height } = useWindowDimensions();
   const panelWidth = Math.min(width - 24, 640);
@@ -74,6 +78,7 @@ export default function RaidPanel({
   const crewGuards = useRaidStore((state) => state.crewGuards);
   const guardDogs = useRaidStore((state) => state.guardDogs);
   const fences = useRaidStore((state) => state.fences);
+  const placedDefenses = useRaidStore((state) => state.placedDefenses);
   const training = useRaidStore((state) => state.training);
   const lastRaidAt = useRaidStore((state) => state.lastRaidAt);
   const targetCooldowns = useRaidStore((state) => state.targetCooldowns);
@@ -100,37 +105,46 @@ export default function RaidPanel({
 
   const [targets, setTargets] = useState<RaidTarget[]>([]);
   const [selectedTarget, setSelectedTarget] = useState<RaidTarget | null>(null);
-  const [force, setForce] = useState<RaidForce>(() => createEmptyRaidForce());
+  const [selectedTroop, setSelectedTroop] = useState<TroopType>('barbarian');
+  const [deployments, setDeployments] = useState<TroopDeployment[]>([]);
 
   const handleSearch = useCallback(() => {
     setTargets(searchRaidTargets(Date.now()));
     setSelectedTarget(null);
-    setForce(createEmptyRaidForce());
+    setDeployments([]);
   }, []);
 
   const handleSelectTarget = useCallback((target: RaidTarget) => {
     setSelectedTarget(target);
-    setForce(createEmptyRaidForce());
+    setSelectedTroop('barbarian');
+    setDeployments([]);
   }, []);
 
-  const setTroopCount = useCallback((troop: TroopType, delta: number) => {
-    setForce((current) => {
-      const owned = useRaidStore.getState().troops[troop];
-      const next = Math.min(owned, Math.max(0, current[troop] + delta));
-      return { ...current, [troop]: next };
+  const handleGridTap = useCallback((col: number, row: number) => {
+    setDeployments((current) => {
+      const existingIndex = current.findIndex(
+        (group) => group.col === col && group.row === row,
+      );
+      if (existingIndex >= 0) {
+        return current.filter((_, index) => index !== existingIndex);
+      }
+      const placedForType = current.filter((group) => group.troop === selectedTroop).length;
+      const owned = useRaidStore.getState().troops[selectedTroop];
+      if (placedForType >= owned) return current;
+      return [...current, { troop: selectedTroop, count: 1, col, row }];
     });
-  }, []);
+  }, [selectedTroop]);
 
   const handleDeploy = useCallback(() => {
     if (!selectedTarget) return;
-    const outcome = deployRaid(selectedTarget, force, Date.now());
+    const outcome = deployRaid(selectedTarget, deployments, Date.now());
     if (!outcome.result) {
       Alert.alert('Raid failed', outcome.reason);
     } else {
       setSelectedTarget(null);
-      setForce(createEmptyRaidForce());
+      setDeployments([]);
     }
-  }, [selectedTarget, force, deployRaid]);
+  }, [selectedTarget, deployments, deployRaid]);
 
   const ownCooldownRemaining = raidCooldownRemainingMs(lastRaidAt, now);
   const canRaidNow = ownCooldownRemaining === 0;
@@ -177,6 +191,8 @@ export default function RaidPanel({
                 {DEFENSE_KINDS.map((kind) => {
                   const stats = DEFENSES[kind];
                   const owned = defenseOwned[kind];
+                  const placed = placedDefenses.filter((defense) => defense.kind === kind).length;
+                  const placeable = kind === 'archerTower' || kind === 'crewGuard';
                   const max =
                     kind === 'archerTower' ? 2 : kind === 'crewGuard' ? 4 : kind === 'guardDog' ? 1 : 8;
                   const soldOut = owned >= max;
@@ -194,6 +210,7 @@ export default function RaidPanel({
                           <Text style={styles.cardDesc}>{stats.description}</Text>
                           <Text style={styles.cardMeta}>
                             Strength {stats.strength} · Owned {owned}/{max}
+                            {placeable ? ` · Placed ${placed}` : ''}
                           </Text>
                         </View>
                       </View>
@@ -209,6 +226,18 @@ export default function RaidPanel({
                           {soldOut ? 'MAXED' : `${stats.cost} coins`}
                         </Text>
                       </Pressable>
+                      {placeable && owned > placed && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Place ${stats.label} on the garden`}
+                          onPress={() => onPlaceDefense(kind)}
+                          style={styles.placeButton}
+                        >
+                          <Text style={styles.placeButtonText}>
+                            Place on garden ({owned - placed} left)
+                          </Text>
+                        </Pressable>
+                      )}
                     </View>
                   );
                 })}
@@ -316,53 +345,90 @@ export default function RaidPanel({
                   <View style={styles.deployCard}>
                     <Text style={styles.cardTitle}>Attack {selectedTarget.nickname}</Text>
                     <Text style={styles.cardMeta}>
-                      Lv. {selectedTarget.level} · Defense strength {Math.round(
-                        selectedTarget.defenses.archerTowers * DEFENSES.archerTower.strength +
-                        selectedTarget.defenses.crewGuards * DEFENSES.crewGuard.strength +
-                        (selectedTarget.defenses.guardDogAwake ? DEFENSES.guardDog.strength : 0) +
-                        selectedTarget.defenses.fences * DEFENSES.fence.strength,
-                      )}
+                      Tap grid cells to place troops · tap a placed troop to pick it up
                     </Text>
-                    {TROOP_TYPES.map((troop) => {
-                      const owned = troops[troop];
-                      return (
-                        <View key={troop} style={styles.troopRow}>
-                          <Image source={TROOP_ART[troop]} style={styles.troopIcon} />
-                          <Text style={styles.troopName}>{TROOPS[troop].label} (x{owned})</Text>
-                          <View style={styles.stepper}>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Deploy fewer ${TROOPS[troop].label}`}
-                              onPress={() => setTroopCount(troop, -1)}
-                              style={styles.stepButton}
-                            >
-                              <Text style={styles.stepText}>−</Text>
-                            </Pressable>
-                            <Text style={styles.stepCount}>{force[troop]}</Text>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Deploy more ${TROOPS[troop].label}`}
-                              disabled={force[troop] >= owned}
-                              onPress={() => setTroopCount(troop, 1)}
-                              style={[styles.stepButton, force[troop] >= owned && styles.actionButtonDisabled]}
-                            >
-                              <Text style={styles.stepText}>+</Text>
-                            </Pressable>
-                          </View>
+
+                    <View style={styles.troopPicker}>
+                      {TROOP_TYPES.map((troop) => {
+                        const placed = deployments.filter((group) => group.troop === troop).length;
+                        const available = Math.max(0, troops[troop] - placed);
+                        return (
+                          <Pressable
+                            key={troop}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Select ${TROOPS[troop].label} to place`}
+                            disabled={available <= 0}
+                            onPress={() => setSelectedTroop(troop)}
+                            style={[
+                              styles.troopPick,
+                              selectedTroop === troop && styles.troopPickActive,
+                              available <= 0 && styles.actionButtonDisabled,
+                            ]}
+                          >
+                            <Image source={TROOP_ART[troop]} style={styles.troopPickIcon} />
+                            <Text style={styles.troopPickLabel}>{TROOPS[troop].label}</Text>
+                            <Text style={styles.troopPickCount}>x{available}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    <View style={styles.attackGrid}>
+                      {Array.from({ length: GRID_ROWS }, (_, row) => (
+                        <View key={row} style={styles.attackGridRow}>
+                          {Array.from({ length: GRID_COLS }, (_, col) => {
+                            const placement = deployments.find(
+                              (group) => group.col === col && group.row === row,
+                            );
+                            const defense = selectedTarget.defensePositions.find(
+                              (unit) => unit.col === col && unit.row === row,
+                            );
+                            const occupied = Boolean(placement) || Boolean(defense);
+                            return (
+                              <Pressable
+                                key={`${col},${row}`}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Grid cell ${col},${row}`}
+                                disabled={Boolean(defense)}
+                                onPress={() => handleGridTap(col, row)}
+                                style={[
+                                  styles.gridCell,
+                                  occupied && !placement && styles.gridCellDefense,
+                                  placement && styles.gridCellTroop,
+                                ]}
+                              >
+                                {defense && !placement && (
+                                  <Image
+                                    source={DEFENSE_ART[defense.kind] ?? require('./assets_new/guard_dog/dog/awake_1.png')}
+                                    style={styles.gridSprite}
+                                    resizeMode="contain"
+                                  />
+                                )}
+                                {placement && (
+                                  <Image
+                                    source={TROOP_ART[placement.troop]}
+                                    style={styles.gridSprite}
+                                    resizeMode="contain"
+                                  />
+                                )}
+                              </Pressable>
+                            );
+                          })}
                         </View>
-                      );
-                    })}
+                      ))}
+                    </View>
+
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Launch raid"
-                      disabled={countDeployedTroops(force) === 0 || !canRaidNow}
+                      disabled={deployments.length === 0 || !canRaidNow}
                       onPress={handleDeploy}
-                      style={[styles.bigAction, (countDeployedTroops(force) === 0 || !canRaidNow) && styles.actionButtonDisabled]}
+                      style={[styles.bigAction, (deployments.length === 0 || !canRaidNow) && styles.actionButtonDisabled]}
                     >
                       <Image source={require('./assets_new/defenses/shop/btn_raid.png')} style={styles.bigActionArt} resizeMode="contain" />
                     </Pressable>
                     <Text style={styles.hint}>
-                      Deployed: {countDeployedTroops(force)} troops
+                      Deployed: {deployments.length} troops
                     </Text>
                   </View>
                 )}
@@ -547,6 +613,20 @@ const styles = StyleSheet.create({
   stepCount: { minWidth: 24, textAlign: 'center', fontSize: 15, fontWeight: '700', color: '#3d2a10' },
   bigAction: { alignItems: 'center', marginTop: 8 },
   bigActionArt: { width: 260, height: 85 },
+  placeButton: { backgroundColor: '#d8e8c0', borderRadius: 10, paddingVertical: 8, alignItems: 'center' },
+  placeButtonText: { fontSize: 13, fontWeight: '700', color: '#3d5a10' },
+  troopPicker: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 8 },
+  troopPick: { flexDirection: 'column', alignItems: 'center', gap: 2, width: 76, padding: 6, borderRadius: 10, backgroundColor: '#f0e2c0' },
+  troopPickActive: { backgroundColor: '#e8d5a8', shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, elevation: 4 },
+  troopPickIcon: { width: 44, height: 44, borderRadius: 6, backgroundColor: '#f5ecd7' },
+  troopPickLabel: { fontSize: 11, fontWeight: '700', color: '#3d2a10' },
+  troopPickCount: { fontSize: 10, color: '#8a6d3b' },
+  attackGrid: { alignSelf: 'center', borderRadius: 10, overflow: 'hidden', backgroundColor: '#eef3e2', padding: 2 },
+  attackGridRow: { flexDirection: 'row' },
+  gridCell: { width: 30, height: 30, backgroundColor: '#f7f9ef', alignItems: 'center', justifyContent: 'center' },
+  gridCellDefense: { backgroundColor: '#f2d9d0' },
+  gridCellTroop: { backgroundColor: '#d8e8c0' },
+  gridSprite: { width: 26, height: 26 },
   resultBackdrop: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)' },
   resultCard: { borderRadius: 16, overflow: 'hidden', padding: 16, gap: 8 },
   resultContent: { flexDirection: 'row', alignItems: 'center', gap: 16 },

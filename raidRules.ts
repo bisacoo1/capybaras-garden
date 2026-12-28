@@ -1,4 +1,5 @@
-import type { CropType } from './gameRules';
+import type { CropType, GardenCell, GardenFencePlacement, GardenPlot } from './gameRules';
+import { PLOT_CELLS } from './gameRules.ts';
 
 // --- Troops (trained at the barracks, deployed on raids) -----------------------
 
@@ -370,6 +371,7 @@ export type RaidTarget = {
   level: number;
   harvests: Record<CropType, number>;
   defenses: RaidDefenseState;
+  defensePositions: DefenseDeployment[];
   plotCount: number;
   lastRaidedAt: number | null;
 };
@@ -385,6 +387,14 @@ export const searchRaidTargets = (
       level: 7,
       harvests: { carrot: 12, daisy: 6, strawberry: 8, sunflower: 4 },
       defenses: { archerTowers: 1, crewGuards: 1, guardDogAwake: true, fences: 3 },
+      defensePositions: [
+        { kind: 'archerTower', col: 4, row: 3 },
+        { kind: 'crewGuard', col: 9, row: 3 },
+        { kind: 'guardDog', col: 2, row: 6 },
+        { kind: 'fence', col: 5, row: 3 },
+        { kind: 'fence', col: 6, row: 3 },
+        { kind: 'fence', col: 7, row: 3 },
+      ],
       plotCount: 6,
       lastRaidedAt: null,
     },
@@ -394,6 +404,18 @@ export const searchRaidTargets = (
       level: 9,
       harvests: { carrot: 20, daisy: 10, strawberry: 12, sunflower: 9 },
       defenses: { archerTowers: 2, crewGuards: 2, guardDogAwake: true, fences: 5 },
+      defensePositions: [
+        { kind: 'archerTower', col: 4, row: 3 },
+        { kind: 'archerTower', col: 9, row: 3 },
+        { kind: 'crewGuard', col: 5, row: 2 },
+        { kind: 'crewGuard', col: 8, row: 2 },
+        { kind: 'guardDog', col: 2, row: 6 },
+        { kind: 'fence', col: 6, row: 3 },
+        { kind: 'fence', col: 7, row: 3 },
+        { kind: 'fence', col: 4, row: 4 },
+        { kind: 'fence', col: 9, row: 4 },
+        { kind: 'fence', col: 10, row: 3 },
+      ],
       plotCount: 8,
       lastRaidedAt: null,
     },
@@ -403,6 +425,11 @@ export const searchRaidTargets = (
       level: 6,
       harvests: { carrot: 8, daisy: 4, strawberry: 3, sunflower: 2 },
       defenses: { archerTowers: 0, crewGuards: 1, guardDogAwake: false, fences: 2 },
+      defensePositions: [
+        { kind: 'crewGuard', col: 4, row: 3 },
+        { kind: 'fence', col: 5, row: 3 },
+        { kind: 'fence', col: 6, row: 3 },
+      ],
       plotCount: 5,
       lastRaidedAt: null,
     },
@@ -412,6 +439,16 @@ export const searchRaidTargets = (
       level: 8,
       harvests: { carrot: 16, daisy: 8, strawberry: 10, sunflower: 6 },
       defenses: { archerTowers: 1, crewGuards: 2, guardDogAwake: true, fences: 4 },
+      defensePositions: [
+        { kind: 'archerTower', col: 4, row: 3 },
+        { kind: 'crewGuard', col: 9, row: 3 },
+        { kind: 'crewGuard', col: 10, row: 3 },
+        { kind: 'guardDog', col: 2, row: 6 },
+        { kind: 'fence', col: 5, row: 3 },
+        { kind: 'fence', col: 6, row: 3 },
+        { kind: 'fence', col: 7, row: 3 },
+        { kind: 'fence', col: 8, row: 3 },
+      ],
       plotCount: 7,
       lastRaidedAt: null,
     },
@@ -421,9 +458,312 @@ export const searchRaidTargets = (
       level: 2,
       harvests: { carrot: 3, daisy: 1, strawberry: 1, sunflower: 0 },
       defenses: { archerTowers: 0, crewGuards: 0, guardDogAwake: false, fences: 1 },
+      defensePositions: [{ kind: 'fence', col: 5, row: 3 }],
       plotCount: 3,
       lastRaidedAt: null,
     },
   ];
   return candidates.filter((target) => !excludeIds.includes(target.id));
+};
+
+// --- Placed defenses (Clash-style: defenses live on the garden grid) ----------
+
+export type PlacedDefense = {
+  id: string;
+  kind: 'archerTower' | 'crewGuard';
+  col: number;
+  row: number;
+};
+
+export type PlaceableDefenseKind = PlacedDefense['kind'];
+
+export const PLACEABLE_DEFENSE_KINDS: PlaceableDefenseKind[] = ['archerTower', 'crewGuard'];
+
+let defenseIdCounter = 0;
+export const createDefenseId = (): string => {
+  defenseIdCounter += 1;
+  return `defense-${Date.now()}-${defenseIdCounter}`;
+};
+
+export const createEmptyPlacedDefenses = (): PlacedDefense[] => [];
+
+export const countPlacedDefenses = (defenses: readonly PlacedDefense[]): Record<'archerTower' | 'crewGuard', number> => {
+  const counts = { archerTower: 0, crewGuard: 0 };
+  for (const defense of defenses) {
+    if (counts[defense.kind] !== undefined) counts[defense.kind] += 1;
+  }
+  return counts;
+};
+
+// A defense can be placed on any free grass cell: not on plots, paths,
+// scenery, soil tiles, fences, the player, or another defense.
+export const canPlaceDefenseAt = (
+  cell: GardenCell,
+  context: {
+    plots: Record<string, GardenPlot>;
+    placedFences: readonly GardenFencePlacement[];
+    gardenSoilTiles: readonly GardenCell[];
+    otherDefenses: readonly PlacedDefense[];
+    unlockedCells: readonly GardenCell[];
+    blockedCells?: readonly GardenCell[];
+  },
+): boolean => {
+  const { col, row } = cell;
+  if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
+    return false;
+  }
+  const blockedCells: GardenCell[] = [
+    ...context.gardenSoilTiles,
+    ...context.otherDefenses.map((defense) => ({ col: defense.col, row: defense.row })),
+    ...(context.blockedCells ?? []),
+  ];
+  const key = `${col},${row}`;
+  return (
+    !Object.prototype.hasOwnProperty.call(context.plots, key) &&
+    !context.gardenSoilTiles.some((soil) => soil.col === col && soil.row === row) &&
+    !context.otherDefenses.some((defense) => defense.col === col && defense.row === row) &&
+    !context.placedFences.some((fence) => fence.col === col && fence.row === row) &&
+    !blockedCells.some((blockedCell) => blockedCell.col === col && blockedCell.row === row)
+  );
+};
+
+// --- Clash-style positional combat --------------------------------------------
+
+export const DEFENSE_UNIT_HP: Record<DefenseKind, number> = {
+  archerTower: 120,
+  crewGuard: 60,
+  guardDog: 50,
+  fence: 30,
+};
+
+export const DEFENSE_UNIT_RANGE: Record<DefenseKind, number> = {
+  archerTower: 3,
+  crewGuard: 1,
+  guardDog: 1,
+  fence: 0,
+};
+
+export const TROOP_UNIT_HP = 40;
+export const MAX_COMBAT_ROUNDS = 50;
+
+export type TroopDeployment = {
+  troop: TroopType;
+  count: number;
+  col: number;
+  row: number;
+};
+
+export type DefenseDeployment = {
+  kind: DefenseKind;
+  col: number;
+  row: number;
+};
+
+const chebyshevDistance = (
+  a: { col: number; row: number },
+  b: { col: number; row: number },
+): number => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row));
+
+export const gardenCenter = (): { col: number; row: number } => {
+  const sum = PLOT_CELLS.reduce(
+    (acc, cell) => ({ col: acc.col + cell.col, row: acc.row + cell.row }),
+    { col: 0, row: 0 },
+  );
+  return { col: sum.col / PLOT_CELLS.length, row: sum.row / PLOT_CELLS.length };
+};
+
+type CombatDefense = DefenseDeployment & { hp: number };
+type CombatTroopGroup = TroopDeployment & { reached: boolean };
+
+// Positional raid resolution: defenses fire at troops in range, troops march
+// toward the nearest defense (or the garden center once defenses fall) and
+// attack it, and troops that reach the garden deal the raid's damage.
+export const resolvePositionalRaid = (
+  troops: readonly TroopDeployment[],
+  defenses: readonly DefenseDeployment[],
+  targetHarvests: Record<CropType, number>,
+): RaidResolution => {
+  const emptyLosses = emptyTroopCounts();
+  const deployed = troops.reduce(
+    (sum, group) => sum + (Number.isFinite(group.count) ? Math.max(0, Math.floor(group.count)) : 0),
+    0,
+  );
+
+  if (deployed === 0) {
+    return {
+      outcome: 'defeat',
+      damagePercent: 0,
+      cropsLooted: emptyCropLoot(),
+      totalCropsLooted: 0,
+      wreckedPlots: 0,
+      wreckedFences: 0,
+      troopsLost: emptyLosses,
+      troopsDeployed: 0,
+      damageCapped: false,
+    };
+  }
+
+  const initialCounts = emptyTroopCounts();
+  for (const group of troops) {
+    if (TROOP_TYPES.includes(group.troop)) {
+      initialCounts[group.troop] += Math.max(0, Math.floor(group.count || 0));
+    }
+  }
+
+  const defenseEntries: CombatDefense[] = defenses
+    .filter((defense) => DEFENSE_KINDS.includes(defense.kind))
+    .map((defense) => ({ ...defense, hp: DEFENSE_UNIT_HP[defense.kind] }));
+
+  const troopGroups: CombatTroopGroup[] = troops
+    .filter((group) => TROOP_TYPES.includes(group.troop) && Math.floor(group.count || 0) > 0)
+    .map((group) => ({
+      troop: group.troop,
+      count: Math.floor(group.count),
+      col: Math.floor(group.col),
+      row: Math.floor(group.row),
+      reached: false,
+    }));
+
+  const totalPower = troopGroups.reduce(
+    (sum, group) => sum + TROOPS[group.troop].attack * group.count,
+    0,
+  );
+  const center = gardenCenter();
+
+  for (let round = 0; round < MAX_COMBAT_ROUNDS; round += 1) {
+    // 1. Defenses fire at troops in range.
+    for (const defense of defenseEntries) {
+      if (defense.hp <= 0) continue;
+      const range = DEFENSE_UNIT_RANGE[defense.kind];
+      if (range <= 0) continue;
+      const kills = Math.max(1, Math.floor(DEFENSES[defense.kind].strength / TROOP_UNIT_HP));
+      const targets = troopGroups
+        .filter((group) => !group.reached && chebyshevDistance(group, defense) <= range)
+        .sort((left, right) => chebyshevDistance(left, defense) - chebyshevDistance(right, defense));
+      let remaining = kills;
+      for (const target of targets) {
+        if (remaining <= 0) break;
+        const take = Math.min(target.count, remaining);
+        target.count -= take;
+        remaining -= take;
+      }
+    }
+
+    // Drop wiped-out groups.
+    for (let index = troopGroups.length - 1; index >= 0; index -= 1) {
+      if (troopGroups[index].count <= 0) troopGroups.splice(index, 1);
+    }
+
+    // 2. Troops act: attack the nearest defense in range, or march toward it.
+    for (const group of troopGroups) {
+      if (group.reached) continue;
+      const nearest = defenseEntries
+        .filter((defense) => defense.hp > 0)
+        .sort((left, right) => chebyshevDistance(group, left) - chebyshevDistance(group, right))[0];
+      const attackRange = TROOPS[group.troop].ranged ? 3 : 1;
+      if (nearest && chebyshevDistance(group, nearest) <= attackRange) {
+        nearest.hp -= TROOPS[group.troop].attack * group.count;
+      } else {
+        const target = nearest ?? center;
+        if (group.col < target.col) group.col += 1;
+        else if (group.col > target.col) group.col -= 1;
+        if (group.row < target.row) group.row += 1;
+        else if (group.row > target.row) group.row -= 1;
+      }
+    }
+
+    // Drop destroyed defenses.
+    for (let index = defenseEntries.length - 1; index >= 0; index -= 1) {
+      if (defenseEntries[index].hp <= 0) defenseEntries.splice(index, 1);
+    }
+
+    // Troops at the garden center have reached the plots.
+    for (const group of troopGroups) {
+      if (!group.reached && chebyshevDistance(group, center) <= 1.5) {
+        group.reached = true;
+      }
+    }
+
+    const aliveTroops = troopGroups.some((group) => !group.reached);
+    if (!aliveTroops && troopGroups.every((group) => group.reached)) break;
+    if (troopGroups.length === 0) break;
+    if (defenseEntries.length === 0 && troopGroups.every((group) => group.reached)) break;
+  }
+
+  const reachedPower = troopGroups
+    .filter((group) => group.reached)
+    .reduce((sum, group) => sum + TROOPS[group.troop].attack * group.count, 0);
+  const reachedRatio = totalPower > 0 ? reachedPower / totalPower : 0;
+  const won = reachedPower > 0;
+  const damagePercent = won
+    ? Math.min(RAID_DAMAGE_CAP_PERCENT, Math.round(RAID_DAMAGE_CAP_PERCENT * (0.4 + 0.6 * reachedRatio)))
+    : 0;
+
+  const remainingCounts = emptyTroopCounts();
+  for (const group of troopGroups) {
+    remainingCounts[group.troop] += group.count;
+  }
+  const troopsLost = { ...emptyTroopCounts() };
+  for (const troop of TROOP_TYPES) {
+    troopsLost[troop] = Math.max(0, initialCounts[troop] - remainingCounts[troop]);
+  }
+
+  const harvestTotal = Object.values(targetHarvests).reduce(
+    (total, amount) => total + (Number.isFinite(amount) ? Math.max(0, amount) : 0),
+    0,
+  );
+  const lootTotal = Math.floor(harvestTotal * RAID_LOOT_FRACTION * (damagePercent / RAID_DAMAGE_CAP_PERCENT));
+  const cropsLooted = emptyCropLoot();
+  let assigned = 0;
+  const lootCrops = (Object.keys(targetHarvests) as CropType[]).filter(
+    (crop) => targetHarvests[crop] > 0,
+  );
+  for (const crop of lootCrops) {
+    const share = Math.floor((targetHarvests[crop] / harvestTotal) * lootTotal);
+    cropsLooted[crop] = share;
+    assigned += share;
+  }
+  let remainder = lootTotal - assigned;
+  while (remainder > 0 && lootCrops.length > 0) {
+    const crop = lootCrops.shift() as CropType;
+    cropsLooted[crop] += 1;
+    remainder -= 1;
+  }
+
+  const wreckRatio = damagePercent / RAID_DAMAGE_CAP_PERCENT;
+  const wreckedPlots = Math.min(MAX_WRECCKED_PLOTS, Math.ceil(wreckRatio * MAX_WRECCKED_PLOTS));
+  const wreckedFences = Math.min(MAX_WRECCKED_FENCES, Math.floor(wreckRatio * MAX_WRECCKED_FENCES));
+
+  return {
+    outcome: won ? 'win' : 'defeat',
+    damagePercent,
+    cropsLooted,
+    totalCropsLooted: lootTotal,
+    wreckedPlots,
+    wreckedFences,
+    troopsLost,
+    troopsDeployed: deployed,
+    damageCapped: damagePercent >= RAID_DAMAGE_CAP_PERCENT,
+  };
+};
+
+// Build a defense deployment list from placed defenses plus the guard dog.
+export const defenseDeploymentsFromPlaced = (
+  placedDefenses: readonly PlacedDefense[],
+  guardDogAwake: boolean,
+  fences: number,
+): DefenseDeployment[] => {
+  const deployments: DefenseDeployment[] = placedDefenses.map((defense) => ({
+    kind: defense.kind,
+    col: defense.col,
+    row: defense.row,
+  }));
+  if (guardDogAwake) {
+    // The guard dog sits at its fixed lot position (see GUARD_DOG_POSITION).
+    deployments.push({ kind: 'guardDog', col: 2, row: 6 });
+  }
+  for (let index = 0; index < Math.max(0, Math.floor(fences)); index += 1) {
+    deployments.push({ kind: 'fence', col: 0, row: index });
+  }
+  return deployments;
 };

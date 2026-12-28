@@ -2,13 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canLaunchRaid,
+  canPlaceDefenseAt,
   canTrainTroop,
   countDeployedTroops,
+  countPlacedDefenses,
   createEmptyRaidForce,
+  createEmptyPlacedDefenses,
+  defenseDeploymentsFromPlaced,
   DEFENSES,
   MAX_WRECCKED_PLOTS,
   raidCooldownRemainingMs,
   repairCostFor,
+  resolvePositionalRaid,
   resolveRaid,
   RAID_DAMAGE_CAP_PERCENT,
   searchRaidTargets,
@@ -226,4 +231,105 @@ test('shielded candidate is not raidable while a strong one is', () => {
     true,
     'strong garden can be raided',
   );
+});
+
+test('canPlaceDefenseAt rejects plots, soil, fences, and occupied cells', () => {
+  const plots = { '5,4': { crop: 'carrot', stage: 0, wateredUntil: null } };
+  const baseContext = {
+    plots,
+    placedFences: [{ col: 6, row: 3, orientation: 'horizontal' }],
+    gardenSoilTiles: [{ col: 7, row: 5 }],
+    otherDefenses: [{ id: 'd1', kind: 'archerTower', col: 8, row: 3 }],
+    unlockedCells: [],
+  };
+
+  assert.equal(canPlaceDefenseAt({ col: 5, row: 4 }, baseContext), false, 'on a plot');
+  assert.equal(canPlaceDefenseAt({ col: 7, row: 5 }, baseContext), false, 'on soil');
+  assert.equal(canPlaceDefenseAt({ col: 6, row: 3 }, baseContext), false, 'on a fence');
+  assert.equal(canPlaceDefenseAt({ col: 8, row: 3 }, baseContext), false, 'on a defense');
+  assert.equal(canPlaceDefenseAt({ col: 16, row: 3 }, baseContext), false, 'out of bounds');
+  assert.equal(canPlaceDefenseAt({ col: -1, row: 3 }, baseContext), false, 'out of bounds');
+  assert.equal(canPlaceDefenseAt({ col: 3, row: 6 }, baseContext), true, 'free grass');
+});
+
+test('countPlacedDefenses tallies towers and guards', () => {
+  const defenses = [
+    { id: 'a', kind: 'archerTower', col: 1, row: 1 },
+    { id: 'b', kind: 'archerTower', col: 2, row: 1 },
+    { id: 'c', kind: 'crewGuard', col: 3, row: 1 },
+  ];
+  assert.deepEqual(countPlacedDefenses(defenses), { archerTower: 2, crewGuard: 1 });
+  assert.deepEqual(countPlacedDefenses(createEmptyPlacedDefenses()), { archerTower: 0, crewGuard: 0 });
+});
+
+test('defenseDeploymentsFromPlaced maps placed defenses plus dog and fences', () => {
+  const placed = [
+    { id: 'a', kind: 'archerTower', col: 4, row: 3 },
+    { id: 'b', kind: 'crewGuard', col: 9, row: 3 },
+  ];
+  const deployments = defenseDeploymentsFromPlaced(placed, true, 2);
+  assert.equal(deployments.length, 5);
+  assert.deepEqual(
+    deployments.filter((d) => d.kind === 'archerTower'),
+    [{ kind: 'archerTower', col: 4, row: 3 }],
+  );
+  assert.deepEqual(
+    deployments.filter((d) => d.kind === 'crewGuard'),
+    [{ kind: 'crewGuard', col: 9, row: 3 }],
+  );
+  assert.equal(deployments.filter((d) => d.kind === 'guardDog').length, 1);
+  assert.equal(deployments.filter((d) => d.kind === 'fence').length, 2);
+});
+
+test('positional raid: no defenses lets troops reach and win at the cap', () => {
+  const troops = [{ troop: 'barbarian', count: 6, col: 0, row: 0 }];
+  const result = resolvePositionalRaid(troops, [], harvests);
+
+  assert.equal(result.outcome, 'win');
+  assert.equal(result.damagePercent, RAID_DAMAGE_CAP_PERCENT);
+  assert.equal(result.damageCapped, true);
+  assert.equal(result.troopsLost.barbarian, 0);
+});
+
+test('positional raid: a tower kills troops before they reach the garden', () => {
+  // Tower at (4,3) with range 3 kills 2 troops per round; a small group
+  // marching from (0,0) gets shot down before reaching the plots.
+  const troops = [{ troop: 'barbarian', count: 3, col: 0, row: 0 }];
+  const defenses = [{ kind: 'archerTower', col: 4, row: 3 }];
+  const result = resolvePositionalRaid(troops, defenses, harvests);
+
+  assert.equal(result.outcome, 'defeat');
+  assert.equal(result.damagePercent, 0);
+  assert.equal(result.totalCropsLooted, 0);
+  assert.equal(result.troopsLost.barbarian, 3);
+});
+
+test('positional raid: a big force breaks through and loots', () => {
+  const troops = [
+    { troop: 'giant', count: 3, col: 0, row: 0 },
+    { troop: 'archer', count: 3, col: 0, row: 1 },
+  ];
+  const defenses = [{ kind: 'archerTower', col: 4, row: 3 }];
+  const result = resolvePositionalRaid(troops, defenses, harvests);
+
+  assert.equal(result.outcome, 'win');
+  assert.ok(result.damagePercent > 0);
+  assert.ok(result.totalCropsLooted > 0);
+  assert.ok(result.troopsLost.giant + result.troopsLost.archer < 6, 'some troops survive');
+});
+
+test('positional raid: empty deployment is a defeat', () => {
+  const result = resolvePositionalRaid([], [], harvests);
+  assert.equal(result.outcome, 'defeat');
+  assert.equal(result.troopsDeployed, 0);
+});
+
+test('positional raid: placing troops behind the defense still lets them engage', () => {
+  // A troop already adjacent to the tower attacks it instead of marching.
+  const troops = [{ troop: 'giant', count: 4, col: 5, row: 3 }];
+  const defenses = [{ kind: 'archerTower', col: 4, row: 3 }];
+  const result = resolvePositionalRaid(troops, defenses, harvests);
+
+  assert.equal(result.outcome, 'win');
+  assert.ok(result.damagePercent > 0);
 });

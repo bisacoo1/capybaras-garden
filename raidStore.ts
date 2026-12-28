@@ -1,11 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { CROPS, type CropType } from './gameRules';
+import { CROPS, type CropType, type GardenCell, type GardenFencePlacement, type GardenPlot } from './gameRules.ts';
 import { useGameStore } from './gameStore';
 import {
   canLaunchRaid,
+  canPlaceDefenseAt,
   countDeployedTroops,
+  createDefenseId,
+  createEmptyPlacedDefenses,
+  countPlacedDefenses,
+  defenseDeploymentsFromPlaced,
   DEFENSES,
   DEFENSE_KINDS,
   MAX_ARCHER_TOWERS,
@@ -13,16 +18,18 @@ import {
   MAX_FENCE_DEFENSES,
   MAX_GUARD_DOGS,
   type DefenseKind,
-  type RaidForce,
+  type PlaceableDefenseKind,
+  type PlacedDefense,
+  type RaidDefenseState,
   type RaidResolution,
   type RaidTarget,
+  type TroopDeployment,
   repairCostFor,
-  resolveRaid,
+  resolvePositionalRaid,
   TROOP_TYPES,
   TROOPS,
   type TroopType,
   troopTrainRemainingMs,
-  type RaidDefenseState,
 } from './raidRules';
 
 export type RaidTraining = {
@@ -39,10 +46,13 @@ export type RaidResultRecord = RaidResolution & {
 
 export type RaidState = {
   troops: Record<TroopType, number>;
+  // Owned-but-unplaced inventory for each defense kind.
   archerTowers: number;
   crewGuards: number;
   guardDogs: number;
   fences: number;
+  // Defenses placed on the garden grid (Clash-style).
+  placedDefenses: PlacedDefense[];
   training: RaidTraining | null;
   lastRaidAt: number | null;
   targetCooldowns: Record<string, number>;
@@ -50,11 +60,23 @@ export type RaidState = {
   wreckedFences: number;
   lastResult: RaidResultRecord | null;
   buyDefense: (kind: DefenseKind) => 'bought' | 'maxed' | 'poor' | 'invalid';
+  placeDefense: (
+    kind: PlaceableDefenseKind,
+    cell: GardenCell,
+    context: {
+      plots: Record<string, GardenPlot>;
+      placedFences: readonly GardenFencePlacement[];
+      gardenSoilTiles: readonly GardenCell[];
+      unlockedCells: readonly GardenCell[];
+      blockedCells?: readonly GardenCell[];
+    },
+  ) => 'placed' | 'not-owned' | 'blocked' | 'invalid';
+  removeDefenseAt: (cell: GardenCell) => 'removed' | 'none';
   trainTroop: (troop: TroopType, now?: number) => 'training' | 'busy' | 'poor' | 'invalid';
   completeTraining: (now?: number) => 'completed' | 'training';
   deployRaid: (
     target: RaidTarget,
-    force: RaidForce,
+    deployments: readonly TroopDeployment[],
     now?: number,
   ) => { result: RaidResultRecord } | { result: null; reason: string };
   repairRaidDamage: (kind: 'plot' | 'fence' | 'all', now?: number) => 'repaired' | 'nothing' | 'poor';
@@ -75,6 +97,7 @@ const initialRaidState = () => ({
   crewGuards: 0,
   guardDogs: 0,
   fences: 0,
+  placedDefenses: createEmptyPlacedDefenses(),
   training: null as RaidTraining | null,
   lastRaidAt: null as number | null,
   targetCooldowns: {} as Record<string, number>,
@@ -98,6 +121,33 @@ const sanitizeTroops = (value: unknown): Record<TroopType, number> => {
 const sanitizeCount = (value: unknown, fallback = 0): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
 
+const sanitizePlacedDefenses = (value: unknown): PlacedDefense[] => {
+  if (!Array.isArray(value)) return createEmptyPlacedDefenses();
+  const seen = new Set<string>();
+  const defenses: PlacedDefense[] = [];
+  for (const entry of value) {
+    const candidate = entry as Partial<PlacedDefense>;
+    const col = candidate?.col;
+    const row = candidate?.row;
+    if (
+      candidate &&
+      (candidate.kind === 'archerTower' || candidate.kind === 'crewGuard') &&
+      typeof col === 'number' &&
+      typeof row === 'number' &&
+      col >= 0 &&
+      col < 16 &&
+      row >= 0 &&
+      row < 9 &&
+      typeof candidate.id === 'string' &&
+      !seen.has(candidate.id)
+    ) {
+      seen.add(candidate.id);
+      defenses.push({ id: candidate.id, kind: candidate.kind, col, row });
+    }
+  }
+  return defenses;
+};
+
 const sanitizeRaidState = (value: unknown): Partial<RaidState> => {
   const source = (value ?? {}) as Partial<RaidState>;
   return {
@@ -106,6 +156,7 @@ const sanitizeRaidState = (value: unknown): Partial<RaidState> => {
     crewGuards: sanitizeCount(source.crewGuards),
     guardDogs: sanitizeCount(source.guardDogs),
     fences: sanitizeCount(source.fences),
+    placedDefenses: sanitizePlacedDefenses(source.placedDefenses),
     training:
       source.training &&
       typeof (source.training as RaidTraining).troop === 'string' &&
@@ -123,7 +174,9 @@ const sanitizeRaidState = (value: unknown): Partial<RaidState> => {
         : {},
     wreckedPlots: sanitizeCount(source.wreckedPlots),
     wreckedFences: sanitizeCount(source.wreckedFences),
-    lastResult: source.lastResult && typeof source.lastResult === 'object' ? (source.lastResult as RaidResultRecord) : null,
+    lastResult: source.lastResult && typeof source.lastResult === 'object'
+      ? (source.lastResult as RaidResultRecord)
+      : null,
   };
 };
 
@@ -159,6 +212,37 @@ export const useRaidStore = create<RaidState>()(
         });
         return 'bought';
       },
+      placeDefense: (kind, cell, context) => {
+        if (kind !== 'archerTower' && kind !== 'crewGuard') return 'invalid';
+        const state = get();
+        const inventoryKey = kind === 'archerTower' ? 'archerTowers' : 'crewGuards';
+        if (state[inventoryKey] <= 0) return 'not-owned';
+        if (!canPlaceDefenseAt(cell, { ...context, otherDefenses: state.placedDefenses })) {
+          return 'blocked';
+        }
+        set({
+          placedDefenses: [
+            ...state.placedDefenses,
+            { id: createDefenseId(), kind, col: cell.col, row: cell.row },
+          ],
+          [inventoryKey]: state[inventoryKey] - 1,
+        });
+        return 'placed';
+      },
+      removeDefenseAt: (cell) => {
+        const state = get();
+        const index = state.placedDefenses.findIndex(
+          (defense) => defense.col === cell.col && defense.row === cell.row,
+        );
+        if (index < 0) return 'none';
+        const removed = state.placedDefenses[index];
+        const inventoryKey = removed.kind === 'archerTower' ? 'archerTowers' : 'crewGuards';
+        set({
+          placedDefenses: state.placedDefenses.filter((_, entryIndex) => entryIndex !== index),
+          [inventoryKey]: state[inventoryKey] + 1,
+        });
+        return 'removed';
+      },
       trainTroop: (troop, now = Date.now()) => {
         if (!TROOP_TYPES.includes(troop)) return 'invalid';
         const state = get();
@@ -178,10 +262,15 @@ export const useRaidStore = create<RaidState>()(
         });
         return 'completed';
       },
-      deployRaid: (target, force, now = Date.now()) => {
+      deployRaid: (target, deployments, now = Date.now()) => {
         const gameState = useGameStore.getState();
         const raidState = get();
-        const deployed = countDeployedTroops(force);
+        const deployed = countDeployedTroops(
+          deployments.reduce(
+            (acc, group) => ({ ...acc, [group.troop]: (acc[group.troop] || 0) + Math.floor(group.count || 0) }),
+            emptyTroops(),
+          ),
+        );
         if (deployed === 0) return { result: null, reason: 'Deploy at least one troop.' };
 
         const check = canLaunchRaid(
@@ -191,16 +280,16 @@ export const useRaidStore = create<RaidState>()(
         );
         if (!check.allowed) return { result: null, reason: check.reason ?? 'Raid not allowed.' };
 
-        const resolution = resolveRaid(
-          force,
-          {
-            archerTowers: target.defenses.archerTowers,
-            crewGuards: target.defenses.crewGuards,
-            guardDogAwake: target.defenses.guardDogAwake,
-            fences: target.defenses.fences,
-          },
-          target.harvests,
-        );
+        // The target's defenses are its positioned defenses; fall back to the
+        // attacker's own placed layout for self-contained targets.
+        const targetDeployments =
+          target.defensePositions ??
+          defenseDeploymentsFromPlaced(
+            raidState.placedDefenses,
+            raidState.guardDogs > 0,
+            raidState.fences,
+          );
+        const resolution = resolvePositionalRaid(deployments, targetDeployments, target.harvests);
 
         let coinsEarned = 0;
         if (resolution.outcome === 'win') {
@@ -241,7 +330,7 @@ export const useRaidStore = create<RaidState>()(
         const plotCount = kind === 'all' || kind === 'plot' ? state.wreckedPlots : 0;
         const fenceCount = kind === 'all' || kind === 'fence' ? state.wreckedFences : 0;
         if (plotCount === 0 && fenceCount === 0) return 'nothing';
-        const cost = (plotCount * repairCostFor('plot')) + (fenceCount * repairCostFor('fence'));
+        const cost = plotCount * repairCostFor('plot') + fenceCount * repairCostFor('fence');
         if (!useGameStore.getState().spendCoins(cost)) return 'poor';
         set({
           wreckedPlots: state.wreckedPlots - plotCount,
@@ -260,6 +349,7 @@ export const useRaidStore = create<RaidState>()(
         crewGuards: state.crewGuards,
         guardDogs: state.guardDogs,
         fences: state.fences,
+        placedDefenses: state.placedDefenses,
         training: state.training,
         lastRaidAt: state.lastRaidAt,
         targetCooldowns: state.targetCooldowns,
@@ -275,9 +365,16 @@ export const useRaidStore = create<RaidState>()(
   ),
 );
 
-export const currentDefenseState = (state: RaidState, guardDogAwake: boolean): RaidDefenseState => ({
-  archerTowers: state.archerTowers,
-  crewGuards: state.crewGuards,
-  guardDogAwake,
-  fences: state.fences,
-});
+// Defense strength is computed from defenses actually placed on the garden.
+export const currentDefenseState = (
+  state: RaidState,
+  guardDogAwake: boolean,
+): RaidDefenseState => {
+  const placed = countPlacedDefenses(state.placedDefenses);
+  return {
+    archerTowers: placed.archerTower,
+    crewGuards: placed.crewGuard,
+    guardDogAwake: guardDogAwake && state.guardDogs > 0,
+    fences: state.fences,
+  };
+};
