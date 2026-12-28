@@ -106,6 +106,7 @@ import {
   type GuardDogStatus,
 } from './guardDog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import RaidPanel from './RaidPanel';
 import {
   playActionSoundEffect,
   playFootstep,
@@ -1124,6 +1125,7 @@ export default function GardenScreen({
   // Which screen CrewPanel shows first: the hall button opens the crew member
   // list (centered), the chat drawer toggle opens global/crew chat.
   const [crewPanelInitialView, setCrewPanelInitialView] = useState<'chat' | 'hall'>('chat');
+  const [raidPanelOpen, setRaidPanelOpen] = useState(false);
   const [visitedFriend, setVisitedFriend] = useState<{ user_id: string; nickname: string } | null>(
     null,
   );
@@ -3018,6 +3020,14 @@ export default function GardenScreen({
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Open raid and defenses"
+          onPress={() => { playSoundEffect('button_tap'); setRaidPanelOpen(true); }}
+          style={{ width: settingsSize, height: settingsSize }}
+        >
+          <PixelIcon source={require('./assets_new/defenses/shop/btn_raid.png')} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Open Fireworks Night"
           onPress={onOpenEvents}
           style={{ width: settingsSize, height: settingsSize }}
@@ -4334,6 +4344,13 @@ export default function GardenScreen({
             setCrewPanelOpen(false);
             visitFriendGarden(friend);
           }}
+        />
+      )}
+      {raidPanelOpen && (
+        <RaidPanel
+          visible={raidPanelOpen}
+          onClose={() => setRaidPanelOpen(false)}
+          guardDogAwake={dogStatus.isAwake}
         />
       )}
       {visitedFriend && signedInUserId && (

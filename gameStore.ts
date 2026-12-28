@@ -315,6 +315,8 @@ type GameState = {
   harvestFarmTree: (spot: string, now?: number) => 'harvested' | 'empty' | 'not-ready';
   toggleChristmasTheme: (enabled: boolean) => void;
   grantTestingCurrency: (coins: number, gems: number) => void;
+  spendCoins: (amount: number) => boolean;
+  addCoins: (amount: number) => void;
 };
 
 const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
@@ -1231,6 +1233,17 @@ export const useGameStore = create<GameState>()(
           return;
         }
         set((state) => ({ coins: state.coins + coins, gems: state.gems + gems }));
+      },
+      spendCoins: (amount) => {
+        if (!Number.isSafeInteger(amount) || amount <= 0) return false;
+        const state = get();
+        if (state.coins < amount) return false;
+        set({ coins: state.coins - amount });
+        return true;
+      },
+      addCoins: (amount) => {
+        if (!Number.isSafeInteger(amount) || amount <= 0) return;
+        set((state) => ({ coins: state.coins + amount }));
       },
       sellHarvest: (crop) => get().sellHarvestBatch({ [crop]: get().harvests[crop] }).sold[crop],
       sellHarvestBatch: (requested, goldenCarrotsRequested = 0) => {
