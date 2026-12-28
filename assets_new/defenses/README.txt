@@ -12,6 +12,7 @@ wrecked/wrecked_plot.png — trampled/damaged garden plot state after a raid; pl
 wrecked/wrecked_fence.png — broken fence state after a raid; place over a fence until repaired.
 shop/btn_defense_shop.png — shop button to open the defenses shop (buy tower, guards, repairs).
 shop/btn_raid.png — button to launch/execute a raid attack on another player's garden.
+shop/action_raid.png — square raid icon used in the garden HUD (opens the raid panel).
 shop/btn_search_garden.png — button to search/find a garden to raid (opens the raid target search).
 shop/attack_result_card_win.png — attack completion card (victory): 1536x1152 wide landscape panel for phone screens, golden celebration theme with trophy on the left, stats area on the right; overlay shows % damage dealt, crops looted, win outcome.
 shop/attack_result_card_defeat.png — attack completion card (defeat): 1536x1152 wide landscape panel for phone screens, somber theme with sad capybara on the left, stats area on the right; overlay shows % damage dealt, crops looted, defeat outcome.

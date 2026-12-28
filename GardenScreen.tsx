@@ -3024,7 +3024,7 @@ export default function GardenScreen({
           onPress={() => { playSoundEffect('button_tap'); setRaidPanelOpen(true); }}
           style={{ width: settingsSize, height: settingsSize }}
         >
-          <PixelIcon source={require('./assets_new/defenses/shop/btn_raid.png')} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
+          <PixelIcon source={require('./assets_new/defenses/shop/action_raid.png')} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
