@@ -4,7 +4,36 @@
 -- 202612240010: plot/soil/fence bounds widen from the legacy 16x9 (cols
 -- 0-15, rows 0-8) to cols/rows 0-43, the player may stand anywhere in the
 -- 44x44 area (0-44 on either axis), and the soil/fence caps rise to 512.
--- Everything else is unchanged.
+-- Everything else is unchanged. The two bounded-value helpers from
+-- 202612250001 are repeated here so this migration also works standalone on
+-- a project where that migration was never applied.
+
+create or replace function public.is_bounded_integer(value jsonb, min_value bigint, max_value bigint)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(
+    jsonb_typeof(value) = 'number'
+      and (value #>> '{}')::numeric = trunc((value #>> '{}')::numeric)
+      and (value #>> '{}')::numeric between min_value and max_value,
+    false
+  );
+$$;
+
+create or replace function public.is_bounded_number(value jsonb, min_value numeric, max_value numeric)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(
+    jsonb_typeof(value) = 'number'
+      and (value #>> '{}')::numeric between min_value and max_value,
+    false
+  );
+$$;
 
 create or replace function public.validate_player_save(p_save jsonb)
 returns void
