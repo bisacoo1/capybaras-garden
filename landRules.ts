@@ -20,7 +20,11 @@ export type ObstacleId =
   | 'sunflower-left'
   | 'sunflower-right'
   | 'daisy-left'
-  | 'daisy-right';
+  | 'daisy-right'
+  | 'east-tree'
+  | 'south-tree'
+  | 'southeast-tree'
+  | 'east-fence';
 
 export const OBSTACLES: readonly { id: ObstacleId; label: string; cells: readonly GardenCell[] }[] = [
   { id: 'left-tree', label: 'Apple tree', cells: cellsInRect(0, 2, 0, 3) },
@@ -35,15 +39,30 @@ export const OBSTACLES: readonly { id: ObstacleId; label: string; cells: readonl
   { id: 'daisy-left', label: 'Daisy', cells: [{ col: 4, row: 6 }] },
   { id: 'sunflower-right', label: 'Sunflower', cells: [{ col: 9, row: 7 }] },
   { id: 'daisy-right', label: 'Daisy', cells: [{ col: 9, row: 8 }] },
+  // Wilds of the expansion land. Clearing one frees just its own cells (like
+  // CoC obstacle clearing); the surrounding parcel still needs buying before
+  // the capybara can roam or build there.
+  { id: 'east-tree', label: 'Apple tree', cells: cellsInRect(20, 21, 10, 11) },
+  { id: 'south-tree', label: 'Apple tree', cells: cellsInRect(5, 6, 28, 29) },
+  { id: 'southeast-tree', label: 'Apple tree', cells: cellsInRect(30, 31, 31, 32) },
+  { id: 'east-fence', label: 'Old fence', cells: cellsInRect(28, 30, 18, 18) },
 ];
 
-export type LandParcelId = 'pond-side' | 'west-lawn' | 'south-meadow' | 'east-meadow';
+export type LandParcelId =
+  | 'pond-side'
+  | 'west-lawn'
+  | 'south-meadow'
+  | 'east-meadow'
+  | 'east-expansion'
+  | 'south-expansion'
+  | 'southeast-expansion';
 
 export const LAND_PARCELS: readonly {
   id: LandParcelId;
   label: string;
   cells: readonly GardenCell[];
   price: number;
+  description?: string;
 }[] = [
   { id: 'pond-side', label: 'Pond side', cells: [{ col: 4, row: 3 }], price: 100 },
   { id: 'west-lawn', label: 'West lawn', cells: [{ col: 4, row: 6 }], price: 100 },
@@ -65,6 +84,36 @@ export const LAND_PARCELS: readonly {
     ],
     price: 150,
   },
+  // The big 44x44 village expansions (Clash of Clans style). Together with the
+  // original 16x9 core these three rects cover every remaining playable tile:
+  // 144 (core) + 252 + 560 + 980 = 1,936.
+  {
+    id: 'east-expansion',
+    label: 'East Fields',
+    cells: cellsInRect(16, 43, 0, 8),
+    price: 2000,
+    description: 'The meadow east of your village, up to the border fence.',
+  },
+  {
+    id: 'south-expansion',
+    label: 'South Meadowland',
+    cells: cellsInRect(0, 15, 9, 43),
+    price: 4000,
+    description: 'Open grass south of your village, all the way to the south fence.',
+  },
+  {
+    id: 'southeast-expansion',
+    label: 'Southeast Village',
+    cells: cellsInRect(16, 43, 9, 43),
+    price: 8000,
+    description: 'The great south-east wilds — room for a whole second village.',
+  },
+];
+
+export const EXPANSION_PARCEL_IDS: readonly LandParcelId[] = [
+  'east-expansion',
+  'south-expansion',
+  'southeast-expansion',
 ];
 
 const sameCell = (a: GardenCell, b: GardenCell) => a.col === b.col && a.row === b.row;

@@ -55,6 +55,8 @@ import {
   ANIMAL_REQUEST_DELAY_MS,
   CROP_TYPES_LIST,
   DAILY_TASKS,
+  GARDEN_COLS,
+  GARDEN_ROWS,
   type StallId,
   type StallPositions,
 } from './gameRules';
@@ -452,7 +454,7 @@ const sanitizeCellArray = (value: unknown, fallback: GardenCell[]): GardenCell[]
       continue;
     }
     const { col, row } = cell as GardenCell;
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) continue;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -480,7 +482,7 @@ const sanitizeFenceArray = (
       continue;
     }
     const { col, row, orientation } = fence as GardenFencePlacement;
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) continue;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -535,9 +537,9 @@ const sanitizePlayerPosition = (value: unknown, fallback: PlayerPosition): Playe
   const { col, row } = value as Record<string, unknown>;
   return {
     col:
-      typeof col === 'number' && Number.isFinite(col) ? Math.max(0, Math.min(16, col)) : fallback.col,
+      typeof col === 'number' && Number.isFinite(col) ? Math.max(0, Math.min(GARDEN_COLS, col)) : fallback.col,
     row:
-      typeof row === 'number' && Number.isFinite(row) ? Math.max(0, Math.min(9, row)) : fallback.row,
+      typeof row === 'number' && Number.isFinite(row) ? Math.max(0, Math.min(GARDEN_ROWS, row)) : fallback.row,
   };
 };
 

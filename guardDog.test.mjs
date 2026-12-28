@@ -157,6 +157,7 @@ test('friend garden response validates plot data before exposing it to visitors'
     },
     gardenSoilTiles: [{ col: 6, row: 4 }],
     placedGardenFences: [{ col: 4, row: 4, orientation: 'horizontal' }],
+    expandedParcels: [],
     player: { col: 7, row: 6 },
     facing: 'up',
     capybaraType: 'boy',
@@ -200,6 +201,25 @@ test('friend garden response validates plot data before exposing it to visitors'
     accessory: null,
     head: 'tiara',
   });
+
+  // Expansion land: soil in the east fields means that parcel is owned even
+  // when an older server does not report expanded_parcels, and its plot keys
+  // (now valid across the whole 44x44 village) survive validation.
+  const expandedGarden = parseFriendGarden({
+    ...garden,
+    plots: { '20,4': { crop: 'daisy', stage: 2, wateredUntil: null } },
+    garden_soil_tiles: [{ col: 20, row: 4 }],
+    placed_garden_fences: [],
+  });
+  assert.deepEqual(expandedGarden?.expandedParcels, ['east-expansion']);
+  assert.equal(expandedGarden?.plots['20,4']?.crop, 'daisy');
+  const reportedGarden = parseFriendGarden({
+    ...garden,
+    garden_soil_tiles: [],
+    placed_garden_fences: [],
+    expanded_parcels: ['south-expansion'],
+  });
+  assert.deepEqual(reportedGarden?.expandedParcels, ['south-expansion']);
 });
 
 test('owner collection notices validate IDs, crops, plot keys, and timestamps', () => {

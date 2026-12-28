@@ -1,5 +1,5 @@
 import type { CropType, GardenCell, GardenFencePlacement, GardenPlot } from './gameRules';
-import { PLOT_CELLS } from './gameRules.ts';
+import { isPlayableGardenCell, isUnlockedGardenCell, PLOT_CELLS } from './gameRules.ts';
 
 // --- Troops (trained at the barracks, deployed on raids) -----------------------
 
@@ -509,7 +509,12 @@ export const canPlaceDefenseAt = (
   },
 ): boolean => {
   const { col, row } = cell;
-  if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
+  if (!isPlayableGardenCell(col, row)) {
+    return false;
+  }
+  // Defenses defend owned land only: expansion cells stay off-limits until
+  // their parcel is bought (same gate as soil/fence placement).
+  if (!isUnlockedGardenCell(cell, context.unlockedCells)) {
     return false;
   }
   const blockedCells: GardenCell[] = [

@@ -27,8 +27,13 @@ import {
   type TroopType,
 } from './raidRules';
 
-const GRID_COLS = 16;
-const GRID_ROWS = 9;
+import { GARDEN_COLS, GARDEN_ROWS } from './gameRules';
+
+// The attack map spans the whole 44x44 village. At panel width each tile is
+// only ~10px, so the grid is one tap surface with absolutely-positioned
+// sprites rather than 1,936 tiny pressable cells.
+const GRID_COLS = GARDEN_COLS;
+const GRID_ROWS = GARDEN_ROWS;
 
 type Tab = 'defense' | 'barracks' | 'raid' | 'repair';
 
@@ -373,50 +378,69 @@ export default function RaidPanel({
                       })}
                     </View>
 
-                    <View style={styles.attackGrid}>
-                      {Array.from({ length: GRID_ROWS }, (_, row) => (
-                        <View key={row} style={styles.attackGridRow}>
-                          {Array.from({ length: GRID_COLS }, (_, col) => {
-                            const placement = deployments.find(
-                              (group) => group.col === col && group.row === row,
-                            );
-                            const defense = selectedTarget.defensePositions.find(
-                              (unit) => unit.col === col && unit.row === row,
-                            );
-                            const occupied = Boolean(placement) || Boolean(defense);
-                            return (
-                              <Pressable
-                                key={`${col},${row}`}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Grid cell ${col},${row}`}
-                                disabled={Boolean(defense)}
-                                onPress={() => handleGridTap(col, row)}
-                                style={[
-                                  styles.gridCell,
-                                  occupied && !placement && styles.gridCellDefense,
-                                  placement && styles.gridCellTroop,
-                                ]}
-                              >
-                                {defense && !placement && (
-                                  <Image
-                                    source={DEFENSE_ART[defense.kind] ?? require('./assets_new/guard_dog/dog/awake_1.png')}
-                                    style={styles.gridSprite}
-                                    resizeMode="contain"
-                                  />
-                                )}
-                                {placement && (
-                                  <Image
-                                    source={TROOP_ART[placement.troop]}
-                                    style={styles.gridSprite}
-                                    resizeMode="contain"
-                                  />
-                                )}
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ))}
-                    </View>
+                    {(() => {
+                      const attackGridSize = Math.floor(Math.min(panelWidth - 48, 480));
+                      const cellSize = attackGridSize / GRID_COLS;
+                      const spriteSize = Math.max(14, cellSize * 1.8);
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Village attack map, 44 by 44 tiles. Tap a tile to deploy the selected troop there."
+                          onPress={(event) => {
+                            const { locationX, locationY } = event.nativeEvent;
+                            const col = Math.floor((locationX / attackGridSize) * GRID_COLS);
+                            const row = Math.floor((locationY / attackGridSize) * GRID_ROWS);
+                            if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return;
+                            if (selectedTarget.defensePositions.some((unit) => unit.col === col && unit.row === row)) return;
+                            handleGridTap(col, row);
+                          }}
+                          style={[styles.attackGrid, { width: attackGridSize, height: attackGridSize }]}
+                        >
+                          {Array.from({ length: GRID_COLS - 1 }, (_, index) => (
+                            <View
+                              key={`v${index}`}
+                              pointerEvents="none"
+                              style={[styles.gridLineV, { left: (index + 1) * cellSize }]}
+                            />
+                          ))}
+                          {Array.from({ length: GRID_ROWS - 1 }, (_, index) => (
+                            <View
+                              key={`h${index}`}
+                              pointerEvents="none"
+                              style={[styles.gridLineH, { top: (index + 1) * cellSize }]}
+                            />
+                          ))}
+                          {selectedTarget.defensePositions.map((defense, index) => (
+                            <Image
+                              key={`defense-${index}-${defense.col}-${defense.row}`}
+                              source={DEFENSE_ART[defense.kind] ?? require('./assets_new/guard_dog/dog/awake_1.png')}
+                              resizeMode="contain"
+                              style={{
+                                position: 'absolute',
+                                left: defense.col * cellSize - (spriteSize - cellSize) / 2,
+                                top: defense.row * cellSize - (spriteSize - cellSize) / 2,
+                                width: spriteSize,
+                                height: spriteSize,
+                              }}
+                            />
+                          ))}
+                          {deployments.map((placement, index) => (
+                            <Image
+                              key={`troop-${index}-${placement.col}-${placement.row}`}
+                              source={TROOP_ART[placement.troop]}
+                              resizeMode="contain"
+                              style={{
+                                position: 'absolute',
+                                left: placement.col * cellSize - (spriteSize - cellSize) / 2,
+                                top: placement.row * cellSize - (spriteSize - cellSize) / 2,
+                                width: spriteSize,
+                                height: spriteSize,
+                              }}
+                            />
+                          ))}
+                        </Pressable>
+                      );
+                    })()}
 
                     <Pressable
                       accessibilityRole="button"
@@ -621,12 +645,9 @@ const styles = StyleSheet.create({
   troopPickIcon: { width: 44, height: 44, borderRadius: 6, backgroundColor: '#f5ecd7' },
   troopPickLabel: { fontSize: 11, fontWeight: '700', color: '#3d2a10' },
   troopPickCount: { fontSize: 10, color: '#8a6d3b' },
-  attackGrid: { alignSelf: 'center', borderRadius: 10, overflow: 'hidden', backgroundColor: '#eef3e2', padding: 2 },
-  attackGridRow: { flexDirection: 'row' },
-  gridCell: { width: 30, height: 30, backgroundColor: '#f7f9ef', alignItems: 'center', justifyContent: 'center' },
-  gridCellDefense: { backgroundColor: '#f2d9d0' },
-  gridCellTroop: { backgroundColor: '#d8e8c0' },
-  gridSprite: { width: 26, height: 26 },
+  attackGrid: { alignSelf: 'center', borderRadius: 10, overflow: 'hidden', backgroundColor: '#e7f0d2', position: 'relative' },
+  gridLineV: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(90, 120, 60, 0.25)' },
+  gridLineH: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: 'rgba(90, 120, 60, 0.25)' },
   resultBackdrop: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)' },
   resultCard: { borderRadius: 16, overflow: 'hidden', padding: 16, gap: 8 },
   resultContent: { flexDirection: 'row', alignItems: 'center', gap: 16 },

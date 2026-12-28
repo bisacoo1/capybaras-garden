@@ -27,6 +27,7 @@ import {
   Image as SkiaImage,
   MipmapMode,
   Path,
+  Rect,
   Skia,
   useImage,
 } from '@shopify/react-native-skia';
@@ -42,9 +43,14 @@ import {
   FIREWORKS_TICKET_PRICE,
   ANIMAL_REQUESTS,
   ANIMAL_REQUEST_DELAY_MS,
+  GARDEN_COLS,
+  GARDEN_BORDER_TILES,
   GARDEN_FENCE_PRICE,
   GARDEN_PATH_CELLS,
+  GARDEN_ROWS,
   GARDEN_SOIL_PRICE,
+  GARDEN_TOTAL_COLS,
+  GARDEN_TOTAL_ROWS,
   GUARD_DOG_POSITION,
   canPlaceGardenCell,
   canPlayerOccupy,
@@ -81,7 +87,7 @@ import {
 import { useGameStore } from './gameStore';
 import SeatPickerModal from './SeatPickerModal';
 import { fetchMySeats } from './eventTickets';
-import { LAND_PARCELS, OBSTACLES } from './landRules';
+import { EXPANSION_PARCEL_IDS, LAND_PARCELS, OBSTACLES } from './landRules';
 import Snowfall from './Snowfall';
 import MusicVolumeControl from './MusicVolumeControl';
 import { isChristmasSeason } from './seasonalTheme';
@@ -229,8 +235,8 @@ const pickRabbitCell = (winter: boolean): GardenCell => {
     Math.abs(cell.col - dogCol) <= 2 && Math.abs(cell.row - dogRow) <= 2;
   const options: GardenCell[] = [];
   const farOptions: GardenCell[] = [];
-  for (let row = 0; row < 9; row += 1) {
-    for (let col = 0; col < 16; col += 1) {
+  for (let row = 0; row < GARDEN_ROWS; row += 1) {
+    for (let col = 0; col < GARDEN_COLS; col += 1) {
       const cell = { col, row };
       if (
         canPlaceGardenCell(
@@ -271,9 +277,24 @@ const DOG_ART = {
   feed: require('./assets_new/guard_dog/ui/btn_feed_dog.png'),
   collect: require('./assets_new/guard_dog/ui/btn_collect.png'),
 };
-const MAP_WIDTH = 384;
-const MAP_HEIGHT = 216;
+// Playable village: 44x44 tiles (1,936). The drawn world adds a 3-tile
+// decorative border ring around it (50x50 total, 2,500 tiles) whose tiles sit
+// at negative / overflow coordinates (-3..-1 and 44..46) in the same space.
+const MAP_WIDTH = GARDEN_COLS * TILE_SIZE;
+const MAP_HEIGHT = GARDEN_ROWS * TILE_SIZE;
+const WORLD_WIDTH = GARDEN_TOTAL_COLS * TILE_SIZE;
+const WORLD_HEIGHT = GARDEN_TOTAL_ROWS * TILE_SIZE;
+const WORLD_MIN = -GARDEN_BORDER_TILES * TILE_SIZE;
+// Follow-camera scale fits the original 16x9 village to the screen, so tiles
+// keep their familiar size and only a neighbourhood is visible at a time.
+const VIEWPORT_WORLD_WIDTH = 384;
+const VIEWPORT_WORLD_HEIGHT = 216;
 const MAX_GARDEN_SCALE = 192 / 40;
+// Expansion parcels (see landRules) drawn as dark wilds until bought.
+const EXPANSION_RECTS = EXPANSION_PARCEL_IDS.flatMap((id) => {
+  const parcel = LAND_PARCELS.find((item) => item.id === id);
+  return parcel ? [{ id: parcel.id, ...boundsOf(parcel.cells) }] : [];
+});
 const TOP_HUD_DESIGN_WIDTH = 426;
 const UI_REFERENCE_HEIGHT = 360;
 const MAX_UI_SCALE = 1.5;
@@ -345,6 +366,28 @@ const GOLDEN_CARROT_ART = {
 };
 
 const alignToPixel = (value: number) => PixelRatio.roundToNearestPixel(value);
+
+// Keeps the camera centre far enough from the world edges that the viewport
+// never shows past the border ring (unless the viewport is larger than the
+// whole world, in which case the world is simply centred).
+const clampCameraCenter = (
+  center: { col: number; row: number },
+  viewportCols: number,
+  viewportRows: number,
+) => {
+  const clampAxis = (value: number, viewportTiles: number, playableTiles: number) => {
+    if (viewportTiles >= playableTiles + GARDEN_BORDER_TILES * 2) {
+      return playableTiles / 2;
+    }
+    const min = -GARDEN_BORDER_TILES + viewportTiles / 2;
+    const max = playableTiles + GARDEN_BORDER_TILES - viewportTiles / 2;
+    return Math.max(min, Math.min(max, value));
+  };
+  return {
+    col: clampAxis(center.col, viewportCols, GARDEN_COLS),
+    row: clampAxis(center.row, viewportRows, GARDEN_ROWS),
+  };
+};
 const outfitLabel = (id: string) =>
   id.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
 const cropLabel = (crop: CropType, quantity: number) =>
@@ -405,6 +448,7 @@ function GardenCanvas({
   placedGardenFences,
   placedDefenses,
   removedObstacles,
+  expandedParcels = [],
   rabbitCell = { col: 3, row: 1 },
   stallPositions = DEFAULT_STALL_POSITIONS,
   movingStall = null,
@@ -440,6 +484,7 @@ function GardenCanvas({
   placedGardenFences: GardenFencePlacement[];
   placedDefenses: PlacedDefense[];
   removedObstacles: string[];
+  expandedParcels?: string[];
   rabbitCell?: GardenCell;
   stallPositions?: StallPositions;
   movingStall?: StallId | null;
@@ -594,20 +639,39 @@ function GardenCanvas({
   const grassCells: Cell[] = [];
   const flowerCells: Cell[] = [];
   const tileSize = TILE_SIZE * scale;
-  const firstVisibleCol = Math.floor(-offsetX / tileSize) - 1;
-  const lastVisibleCol = Math.ceil((viewportWidth - offsetX) / tileSize) + 1;
-  const firstVisibleRow = Math.floor(-offsetY / tileSize) - 1;
-  const lastVisibleRow = Math.ceil((viewportHeight - offsetY) / tileSize) + 1;
+  const rawFirstVisibleCol = Math.floor(-offsetX / tileSize) - 1;
+  const rawLastVisibleCol = Math.ceil((viewportWidth - offsetX) / tileSize) + 1;
+  const rawFirstVisibleRow = Math.floor(-offsetY / tileSize) - 1;
+  const rawLastVisibleRow = Math.ceil((viewportHeight - offsetY) / tileSize) + 1;
+  // Grass/flowers only exist on playable tiles; the border ring around the
+  // village is drawn as darker wilds behind them.
+  const firstVisibleCol = Math.max(0, rawFirstVisibleCol);
+  const lastVisibleCol = Math.min(GARDEN_COLS - 1, rawLastVisibleCol);
+  const firstVisibleRow = Math.max(0, rawFirstVisibleRow);
+  const lastVisibleRow = Math.min(GARDEN_ROWS - 1, rawLastVisibleRow);
   for (let row = firstVisibleRow; row <= lastVisibleRow; row += 1) {
     for (let col = firstVisibleCol; col <= lastVisibleCol; col += 1) {
       grassCells.push({ col, row });
-    }
-  }
-  for (let row = 0; row < 9; row += 1) {
-    for (let col = 0; col < 16; col += 1) {
       if ((col * 5 + row * 7) % 19 === 2) flowerCells.push({ col, row });
     }
   }
+  // Fence posts on the border ring (one tile outside the playable village),
+  // culled to what is on screen.
+  const borderFenceCells: { col: number; row: number; vertical: boolean }[] = [];
+  for (let row = Math.max(-GARDEN_BORDER_TILES, rawFirstVisibleRow); row <= Math.min(GARDEN_ROWS - 1 + GARDEN_BORDER_TILES, rawLastVisibleRow); row += 1) {
+    for (let col = Math.max(-GARDEN_BORDER_TILES, rawFirstVisibleCol); col <= Math.min(GARDEN_COLS - 1 + GARDEN_BORDER_TILES, rawLastVisibleCol); col += 1) {
+      const onRing =
+        col === -GARDEN_BORDER_TILES || col === GARDEN_COLS - 1 + GARDEN_BORDER_TILES ||
+        row === -GARDEN_BORDER_TILES || row === GARDEN_ROWS - 1 + GARDEN_BORDER_TILES;
+      const onInnerEdge =
+        (col === -1 || col === GARDEN_COLS || row === -1 || row === GARDEN_ROWS) &&
+        col >= -1 && col <= GARDEN_COLS && row >= -1 && row <= GARDEN_ROWS;
+      if (onRing || onInnerEdge) {
+        borderFenceCells.push({ col, row, vertical: col === -1 || col === GARDEN_COLS });
+      }
+    }
+  }
+  const lockedExpansionRects = EXPANSION_RECTS.filter((rect) => !expandedParcels.includes(rect.id));
 
   const pathCells: Cell[] = GARDEN_PATH_CELLS.map(({ col, row }) => ({ col, row }));
   const plotCells = renderedSoilTiles.map(({ col, row }) => ({ col, row }));
@@ -652,6 +716,17 @@ function GardenCanvas({
     const imageY = alignToPixel(offsetY + y * scale);
     const imageWidth = TILE_SIZE * widthTiles * scale;
     const imageHeight = TILE_SIZE * heightTiles * scale;
+    // The 44x44 village is far larger than the screen: skip anything well
+    // off-screen (2 tiles of grace for sprites that hang over their tile).
+    const cullMargin = TILE_SIZE * scale * 2;
+    if (
+      imageX + imageWidth < -cullMargin ||
+      imageY + imageHeight < -cullMargin ||
+      imageX > viewportWidth + cullMargin ||
+      imageY > viewportHeight + cullMargin
+    ) {
+      return null;
+    }
     const imageProps = {
       image,
       x: imageX,
@@ -677,6 +752,14 @@ function GardenCanvas({
 
   return (
     <Canvas style={StyleSheet.absoluteFill}>
+      {/* Border wilds around the 44x44 village (the outer ring of the 50x50 world). */}
+      <Rect
+        x={offsetX + WORLD_MIN * scale}
+        y={offsetY + WORLD_MIN * scale}
+        width={WORLD_WIDTH * scale}
+        height={WORLD_HEIGHT * scale}
+        color={winterTheme ? '#8fa5ad' : '#527a3e'}
+      />
       {grass && (
         <Atlas
           image={grass}
@@ -685,6 +768,19 @@ function GardenCanvas({
           sampling={SAMPLING}
         />
       )}
+      {/* Unbought expansion land stays dark wilds until its parcel is bought. */}
+      {lockedExpansionRects.map((rect) => {
+        return (
+          <Rect
+          key={`locked-${rect.id}`}
+          x={offsetX + rect.minCol * TILE_SIZE * scale}
+          y={offsetY + rect.minRow * TILE_SIZE * scale}
+          width={(rect.maxCol - rect.minCol + 1) * TILE_SIZE * scale}
+          height={(rect.maxRow - rect.minRow + 1) * TILE_SIZE * scale}
+            color="rgba(34, 56, 28, 0.5)"
+          />
+        );
+      })}
       {flowers && (
         <Atlas
           image={flowers}
@@ -701,6 +797,9 @@ function GardenCanvas({
           sampling={SAMPLING}
         />
       )}
+      {borderFenceCells.map(({ col, row, vertical }) =>
+        drawImage(fence, col * TILE_SIZE, row * TILE_SIZE, 1, 1, `border-fence-${col}-${row}`, vertical ? Math.PI / 2 : 0),
+      )}
       {drawImage(pondTopLeft, TILE_SIZE, 3 * TILE_SIZE, 1, 1, 'pond-top-left')}
       {drawImage(pondTop, 2 * TILE_SIZE, 3 * TILE_SIZE, 1, 1, 'pond-top')}
       {drawImage(pondTopRight, 3 * TILE_SIZE, 3 * TILE_SIZE, 1, 1, 'pond-top-right')}
@@ -710,6 +809,16 @@ function GardenCanvas({
       {drawImage(pondBottomLeft, TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom-left')}
       {drawImage(pondBottom, 2 * TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom')}
       {drawImage(pondBottomRight, 3 * TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom-right')}
+      {/* Second pond in the south-east wilds (cols 36-38, rows 36-38). */}
+      {drawImage(pondTopLeft, 36 * TILE_SIZE, 36 * TILE_SIZE, 1, 1, 'pond2-top-left')}
+      {drawImage(pondTop, 37 * TILE_SIZE, 36 * TILE_SIZE, 1, 1, 'pond2-top')}
+      {drawImage(pondTopRight, 38 * TILE_SIZE, 36 * TILE_SIZE, 1, 1, 'pond2-top-right')}
+      {drawImage(pondLeft, 36 * TILE_SIZE, 37 * TILE_SIZE, 1, 1, 'pond2-left')}
+      {drawImage(waterFrame === 0 ? water1 : water2, 37 * TILE_SIZE, 37 * TILE_SIZE, 1, 1, 'pond2-water')}
+      {drawImage(pondRight, 38 * TILE_SIZE, 37 * TILE_SIZE, 1, 1, 'pond2-right')}
+      {drawImage(pondBottomLeft, 36 * TILE_SIZE, 38 * TILE_SIZE, 1, 1, 'pond2-bottom-left')}
+      {drawImage(pondBottom, 37 * TILE_SIZE, 38 * TILE_SIZE, 1, 1, 'pond2-bottom')}
+      {drawImage(pondBottomRight, 38 * TILE_SIZE, 38 * TILE_SIZE, 1, 1, 'pond2-bottom-right')}
       {soilDry && (
         <Atlas
           image={soilDry}
@@ -776,7 +885,14 @@ function GardenCanvas({
       {!removedObstacles.includes('sunflower-right') && drawImage(sunflower, 216, 168, 1, 1, 'garden-sunflower-right')}
       {!removedObstacles.includes('daisy-left') && drawImage(daisy, 96, 144, 1, 1, 'garden-flower-left')}
       {!removedObstacles.includes('daisy-right') && drawImage(daisy, 216, 192, 1, 1, 'garden-flower-right')}
+      {!removedObstacles.includes('east-tree') && drawImage(appleTree, 20 * TILE_SIZE - 6, 9 * TILE_SIZE, 2.5, 2.5, 'tree-east')}
+      {!removedObstacles.includes('south-tree') && drawImage(appleTree, 5 * TILE_SIZE - 6, 27 * TILE_SIZE, 2.5, 2.5, 'tree-south')}
+      {!removedObstacles.includes('southeast-tree') && drawImage(appleTree, 30 * TILE_SIZE - 6, 30 * TILE_SIZE, 2.5, 2.5, 'tree-southeast')}
+      {!removedObstacles.includes('east-fence') && drawImage(fence, 28 * TILE_SIZE, 18 * TILE_SIZE, 1, 1, 'east-fence-1')}
+      {!removedObstacles.includes('east-fence') && drawImage(fence, 29 * TILE_SIZE, 18 * TILE_SIZE, 1, 1, 'east-fence-2')}
+      {!removedObstacles.includes('east-fence') && drawImage(fence, 30 * TILE_SIZE, 18 * TILE_SIZE, 1, 1, 'east-fence-3')}
       {drawImage(duck, 45, 95, 1.25, 1.25, 'pond-duck')}
+      {drawImage(duck, 37 * TILE_SIZE - 3, 37 * TILE_SIZE - 1, 1.25, 1.25, 'pond2-duck')}
       {drawImage(bunny, rabbitCell.col * TILE_SIZE, rabbitCell.row * TILE_SIZE, 1.5, 1.5, 'request-bunny')}
       {drawImage(dogHouse, 10, 148, 2, 2, 'guard-dog-house')}
       {drawImage(
@@ -1149,6 +1265,29 @@ export default function GardenScreen({
   );
   const playerPositionRef = useRef(savedPlayer);
   const facingRef = useRef(savedFacing);
+  // Village camera: follow mode keeps the capybara in view at the familiar
+  // tile size; overview mode fits the whole 50x50 world on screen. Camera
+  // state is the centre point in tile coordinates (tile col c spans c..c+1).
+  const [overview, setOverview] = useState(false);
+  const [camera, setCamera] = useState(() => ({
+    col: savedPlayer.col + PLAYER_CENTER_OFFSET_TILES,
+    row: savedPlayer.row + PLAYER_CENTER_OFFSET_TILES,
+  }));
+  const cameraRef = useRef(camera);
+  const overviewRef = useRef(overview);
+  const farmBusyRef = useRef(false);
+  const placementModeRef = useRef<GardenPlacementMode>(null);
+  const layoutRef = useRef({ scale: 1, offsetX: 0, offsetY: 0, width: 0, height: 0 });
+  const moveToRef = useRef<(screenX: number, screenY: number) => void>(() => {});
+  const updateCameraRef = useRef<(next: { col: number; row: number }) => void>(() => {});
+  const lastPlacementTouchRef = useRef<{ pageX: number; pageY: number } | null>(null);
+  const cameraPanStartRef = useRef<{
+    pageX: number;
+    pageY: number;
+    camera: { col: number; row: number };
+    moved: boolean;
+    startedAt: number;
+  } | null>(null);
   const pathRef = useRef<PlayerPosition[]>([]);
   const destinationRef = useRef(savedPlayer);
   const targetFacingRef = useRef<{ facing: Direction; destination: PlayerPosition } | null>(null);
@@ -1318,12 +1457,34 @@ export default function GardenScreen({
       cancelled = true;
     };
   }, [signedInUserId, seatCountRefresh]);
-  const rawScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT, MAX_GARDEN_SCALE);
-  const tilePixels = Math.max(1, Math.floor(TILE_SIZE * rawScale * PixelRatio.get()));
-  const scale = tilePixels / (TILE_SIZE * PixelRatio.get());
-  const uiScale = Math.min(scale, MAX_UI_SCALE, Math.max(1, height / UI_REFERENCE_HEIGHT));
-  const offsetX = alignToPixel((width - MAP_WIDTH * scale) / 2);
-  const offsetY = alignToPixel((height - MAP_HEIGHT * scale) / 2);
+  const roundToTilePixels = (rawScale: number) => {
+    const tilePixels = Math.max(1, Math.floor(TILE_SIZE * rawScale * PixelRatio.get()));
+    return tilePixels / (TILE_SIZE * PixelRatio.get());
+  };
+  const followScale = roundToTilePixels(
+    Math.min(width / VIEWPORT_WORLD_WIDTH, height / VIEWPORT_WORLD_HEIGHT, MAX_GARDEN_SCALE),
+  );
+  const overviewScale = roundToTilePixels(Math.min(width / WORLD_WIDTH, height / WORLD_HEIGHT));
+  const scale = overview ? overviewScale : followScale;
+  const uiScale = Math.min(followScale, MAX_UI_SCALE, Math.max(1, height / UI_REFERENCE_HEIGHT));
+  const effectiveCamera = overview ? { col: GARDEN_COLS / 2, row: GARDEN_ROWS / 2 } : camera;
+  const offsetX = alignToPixel(width / 2 - effectiveCamera.col * TILE_SIZE * scale);
+  const offsetY = alignToPixel(height / 2 - effectiveCamera.row * TILE_SIZE * scale);
+  const updateCamera = useCallback(
+    (next: { col: number; row: number }) => {
+      setCamera(clampCameraCenter(next, width / (TILE_SIZE * scale), height / (TILE_SIZE * scale)));
+    },
+    [scale, width, height],
+  );
+  // Ref mirrors for the gesture handlers below (same pattern as FarmLotScene).
+  useEffect(() => {
+    cameraRef.current = camera;
+    overviewRef.current = overview;
+    farmBusyRef.current = farmEntryRequested || farmTransitioning;
+    placementModeRef.current = gardenPlacementMode;
+    layoutRef.current = { scale, offsetX, offsetY, width, height };
+    updateCameraRef.current = updateCamera;
+  });
   const coins = useGameStore((state) => state.coins);
   const gems = useGameStore((state) => state.gems);
   const level = useGameStore((state) => state.level);
@@ -1512,6 +1673,31 @@ export default function GardenScreen({
     savedFacing,
     savedPlayer,
   ]);
+
+  // Follow mode: keep the capybara inside a central deadzone; when it walks
+  // past the edge, ease the camera so it stays at the deadzone edge. Dragging
+  // to pan moves the camera without touching the player, and this effect
+  // only reacts to player movement, so panning is never fought.
+  useEffect(() => {
+    if (overview) return;
+    const { scale: currentScale, width: viewportWidth, height: viewportHeight } = layoutRef.current;
+    if (!currentScale) return;
+    const playerCenter = {
+      col: playerPosition.col + PLAYER_CENTER_OFFSET_TILES,
+      row: playerPosition.row + PLAYER_CENTER_OFFSET_TILES,
+    };
+    const deadHalfCol = (viewportWidth / (TILE_SIZE * currentScale) / 2) * 0.55;
+    const deadHalfRow = (viewportHeight / (TILE_SIZE * currentScale) / 2) * 0.55;
+    const current = cameraRef.current;
+    const next = { ...current };
+    if (playerCenter.col < current.col - deadHalfCol) next.col = playerCenter.col + deadHalfCol;
+    else if (playerCenter.col > current.col + deadHalfCol) next.col = playerCenter.col - deadHalfCol;
+    if (playerCenter.row < current.row - deadHalfRow) next.row = playerCenter.row + deadHalfRow;
+    else if (playerCenter.row > current.row + deadHalfRow) next.row = playerCenter.row - deadHalfRow;
+    if (next.col !== current.col || next.row !== current.row) {
+      updateCameraRef.current(next);
+    }
+  }, [overview, playerPosition]);
 
   useEffect(() => {
     if (!isPathActive) {
@@ -1911,7 +2097,14 @@ export default function GardenScreen({
   const moveTo = (screenX: number, screenY: number) => {
     const worldX = (screenX - layout.offsetX) / layout.scale;
     const worldY = (screenY - layout.offsetY) / layout.scale;
-    if (worldX < 0 || worldX > MAP_WIDTH || worldY < 0 || worldY > MAP_HEIGHT) return;
+    // Taps anywhere in the drawn world count; taps on the border ring path
+    // to the nearest playable edge (the pathfinder clamps its target).
+    if (
+      worldX < WORLD_MIN ||
+      worldX > WORLD_MIN + WORLD_WIDTH ||
+      worldY < WORLD_MIN ||
+      worldY > WORLD_MIN + WORLD_HEIGHT
+    ) return;
     const snowman = WINTER_SCENERY_PLACEMENTS.find(({ id }) => id === 'snowman');
     if (
       winterTheme &&
@@ -1967,6 +2160,10 @@ export default function GardenScreen({
     if (pathRef.current.length === 0) finishPath();
     else setIsPathActive(true);
   };
+
+  useEffect(() => {
+    moveToRef.current = moveTo;
+  });
 
   const enterFarm = () => {
     if (!farmOwned || farmEntryRequestedRef.current || farmTransitioning) return;
@@ -2560,15 +2757,84 @@ export default function GardenScreen({
     showHint(result === 'equipped' ? `${outfitLabel(id)} equipped.` : 'Unable to equip outfit.');
   };
 
-  const placementPanResponder = useMemo(
-    () =>
+  // Normal-mode touch layer: a quick tap walks the capybara there, a drag
+  // pans the camera around the 44x44 village. All state is read through refs
+  // so the responder never needs recreating mid-gesture.
+  const [cameraPanResponder, setCameraPanResponder] = useState<
+    ReturnType<typeof PanResponder.create> | null
+  >(null);
+
+  useEffect(() => {
+    setCameraPanResponder(
       PanResponder.create({
-        onStartShouldSetPanResponder: () => gardenPlacementMode !== null && gardenPlacementMode !== 'shovel',
-        onMoveShouldSetPanResponder: () => gardenPlacementMode !== null && gardenPlacementMode !== 'shovel',
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
-          const worldX = (event.nativeEvent.pageX - layout.offsetX) / layout.scale;
-          const worldY = (event.nativeEvent.pageY - layout.offsetY) / layout.scale;
+          cameraPanStartRef.current = {
+            pageX: event.nativeEvent.pageX,
+            pageY: event.nativeEvent.pageY,
+            camera: { ...cameraRef.current },
+            moved: false,
+            startedAt: Date.now(),
+          };
+        },
+        onPanResponderMove: (event) => {
+          const start = cameraPanStartRef.current;
+          if (!start) return;
+          const dx = event.nativeEvent.pageX - start.pageX;
+          const dy = event.nativeEvent.pageY - start.pageY;
+          if (!start.moved && Math.hypot(dx, dy) <= 10) return;
+          start.moved = true;
+          if (overviewRef.current) return;
+          const currentScale = layoutRef.current.scale;
+          if (!currentScale) return;
+          updateCameraRef.current({
+            col: start.camera.col - dx / (TILE_SIZE * currentScale),
+            row: start.camera.row - dy / (TILE_SIZE * currentScale),
+          });
+        },
+        onPanResponderRelease: (event) => {
+          const start = cameraPanStartRef.current;
+          cameraPanStartRef.current = null;
+          if (!start || start.moved || Date.now() - start.startedAt > 600) return;
+          if (farmBusyRef.current) return;
+          if (placementModeRef.current === null) {
+            moveToRef.current(event.nativeEvent.pageX, event.nativeEvent.pageY);
+          }
+        },
+        onPanResponderTerminate: () => {
+          cameraPanStartRef.current = null;
+        },
+      }),
+    );
+  }, []);
+
+  const [placementPanResponder, setPlacementPanResponder] = useState<
+    ReturnType<typeof PanResponder.create> | null
+  >(null);
+
+  useEffect(() => {
+    setPlacementPanResponder(
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => {
+          const mode = placementModeRef.current;
+          return mode !== null && mode !== 'shovel';
+        },
+        onMoveShouldSetPanResponder: () => {
+          const mode = placementModeRef.current;
+          return mode !== null && mode !== 'shovel';
+        },
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (event) => {
+          lastPlacementTouchRef.current = {
+            pageX: event.nativeEvent.pageX,
+            pageY: event.nativeEvent.pageY,
+          };
+          const { scale: currentScale, offsetX: currentOffsetX, offsetY: currentOffsetY } = layoutRef.current;
+          if (!currentScale) return;
+          const worldX = (event.nativeEvent.pageX - currentOffsetX) / currentScale;
+          const worldY = (event.nativeEvent.pageY - currentOffsetY) / currentScale;
           if (worldX < 0 || worldX >= MAP_WIDTH || worldY < 0 || worldY >= MAP_HEIGHT) return;
           const cell = {
             col: Math.floor(worldX / TILE_SIZE),
@@ -2577,8 +2843,14 @@ export default function GardenScreen({
           setPlacementCell(cell);
         },
         onPanResponderMove: (event) => {
-          const worldX = (event.nativeEvent.pageX - layout.offsetX) / layout.scale;
-          const worldY = (event.nativeEvent.pageY - layout.offsetY) / layout.scale;
+          lastPlacementTouchRef.current = {
+            pageX: event.nativeEvent.pageX,
+            pageY: event.nativeEvent.pageY,
+          };
+          const { scale: currentScale, offsetX: currentOffsetX, offsetY: currentOffsetY } = layoutRef.current;
+          if (!currentScale) return;
+          const worldX = (event.nativeEvent.pageX - currentOffsetX) / currentScale;
+          const worldY = (event.nativeEvent.pageY - currentOffsetY) / currentScale;
           if (worldX < 0 || worldX >= MAP_WIDTH || worldY < 0 || worldY >= MAP_HEIGHT) return;
           const cell = {
             col: Math.floor(worldX / TILE_SIZE),
@@ -2588,9 +2860,60 @@ export default function GardenScreen({
             current?.col === cell.col && current.row === cell.row ? current : cell,
           );
         },
+        onPanResponderRelease: () => {
+          lastPlacementTouchRef.current = null;
+        },
+        onPanResponderTerminate: () => {
+          lastPlacementTouchRef.current = null;
+        },
       }),
-    [gardenPlacementMode, layout],
-  );
+    );
+  }, []);
+
+  // While placing, holding a finger near a screen edge pans the camera that
+  // way so distant expansion land can be reached without lifting the drag.
+  useEffect(() => {
+    if (!gardenPlacementMode || gardenPlacementMode === 'shovel' || overview) return;
+    const timer = setInterval(() => {
+      const touch = lastPlacementTouchRef.current;
+      if (!touch) return;
+      const { scale: currentScale, width: viewportWidth, height: viewportHeight } = layoutRef.current;
+      if (!currentScale || !viewportWidth || !viewportHeight) return;
+      const EDGE_PX = 64;
+      const PAN_PX = 12;
+      let panX = 0;
+      let panY = 0;
+      if (touch.pageX <= EDGE_PX) panX = -PAN_PX;
+      else if (touch.pageX >= viewportWidth - EDGE_PX) panX = PAN_PX;
+      if (touch.pageY <= EDGE_PX) panY = -PAN_PX;
+      else if (touch.pageY >= viewportHeight - EDGE_PX) panY = PAN_PX;
+      if (!panX && !panY) return;
+      const viewportCols = viewportWidth / (TILE_SIZE * currentScale);
+      const viewportRows = viewportHeight / (TILE_SIZE * currentScale);
+      const next = clampCameraCenter(
+        {
+          col: cameraRef.current.col + panX / (TILE_SIZE * currentScale),
+          row: cameraRef.current.row + panY / (TILE_SIZE * currentScale),
+        },
+        viewportCols,
+        viewportRows,
+      );
+      updateCameraRef.current(next);
+      const nextOffsetX = viewportWidth / 2 - next.col * TILE_SIZE * currentScale;
+      const nextOffsetY = viewportHeight / 2 - next.row * TILE_SIZE * currentScale;
+      const worldX = (touch.pageX - nextOffsetX) / currentScale;
+      const worldY = (touch.pageY - nextOffsetY) / currentScale;
+      if (worldX < 0 || worldX >= MAP_WIDTH || worldY < 0 || worldY >= MAP_HEIGHT) return;
+      const cell = {
+        col: Math.floor(worldX / TILE_SIZE),
+        row: Math.floor(worldY / TILE_SIZE),
+      };
+      setPlacementCell((current) =>
+        current?.col === cell.col && current.row === cell.row ? current : cell,
+      );
+    }, 50);
+    return () => clearInterval(timer);
+  }, [gardenPlacementMode, overview]);
   const placementTilePixels = TILE_SIZE * layout.scale;
   const placementPreviewLeft = placementCell
     ? layout.offsetX + placementCell.col * placementTilePixels
@@ -2622,9 +2945,9 @@ export default function GardenScreen({
           !Number.isInteger(col) ||
           !Number.isInteger(row) ||
           col < 0 ||
-          col >= 16 ||
+          col >= GARDEN_COLS ||
           row < 0 ||
-          row >= 9
+          row >= GARDEN_ROWS
         ) {
           return [];
         }
@@ -2686,6 +3009,7 @@ export default function GardenScreen({
         placedGardenFences={placedGardenFences}
         placedDefenses={placedDefenses}
         removedObstacles={removedObstacles}
+        expandedParcels={expandedParcels}
         rabbitCell={rabbitCell}
         stallPositions={stallPositions}
         movingStall={movingStall}
@@ -2735,20 +3059,19 @@ export default function GardenScreen({
         </View>
       ))}
       {snowEnabled && <Snowfall width={width} height={height} />}
-      {gardenPlacementMode === 'shovel' ? null : gardenPlacementMode ? (
+      {gardenPlacementMode && gardenPlacementMode !== 'shovel' ? (
         <View
           style={StyleSheet.absoluteFill}
           accessibilityLabel="Drag the garden item to choose a spot"
-          {...placementPanResponder.panHandlers}
+          {...(placementPanResponder?.panHandlers ?? {})}
         />
       ) : (
-        <Pressable
+        <View
           style={StyleSheet.absoluteFill}
-          disabled={farmEntryRequested || farmTransitioning}
           accessibilityRole="button"
           accessibilityLabel="Move capybara or select a plot"
-          accessibilityHint="Tap a walkable spot to move, or tap a plot to walk beside and face it."
-          onPress={(event) => moveTo(event.nativeEvent.pageX, event.nativeEvent.pageY)}
+          accessibilityHint="Tap a walkable spot to move, tap a plot to walk beside and face it, or drag to look around the village."
+          {...(cameraPanResponder?.panHandlers ?? {})}
         />
       )}
       {!farmActive && !farmOwned && (
@@ -2980,6 +3303,48 @@ export default function GardenScreen({
         onPress={() => openAnimalRequests('bunny', 'wave_hello')}
         style={worldPosition(rabbitCell.col * TILE_SIZE - 4, rabbitCell.row * TILE_SIZE - 4, 44, 44)}
       />
+      {!gardenPlacementMode && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={overview ? 'Follow the capybara' : 'View the whole 44 by 44 village'}
+          accessibilityHint={overview ? 'Return the camera to your capybara.' : 'Zoom out to see all 1,936 village tiles.'}
+          onPress={() => {
+            playSoundEffect('button_tap');
+            const nextOverview = !overview;
+            setOverview(nextOverview);
+            if (!nextOverview) {
+              setCamera(
+                clampCameraCenter(
+                  {
+                    col: playerPositionRef.current.col + PLAYER_CENTER_OFFSET_TILES,
+                    row: playerPositionRef.current.row + PLAYER_CENTER_OFFSET_TILES,
+                  },
+                  width / (TILE_SIZE * followScale),
+                  height / (TILE_SIZE * followScale),
+                ),
+              );
+            }
+          }}
+          style={{
+            position: 'absolute',
+            right: insets.right + 10 * layout.uiScale,
+            bottom: insets.bottom + 10 * layout.uiScale,
+            minWidth: 44,
+            minHeight: 44,
+            paddingHorizontal: 10 * layout.uiScale,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: 12,
+            backgroundColor: 'rgba(255, 248, 233, 0.94)',
+            borderWidth: 1,
+            borderColor: '#7a5a34',
+          }}
+        >
+          <Text style={{ fontSize: 11 * topHudScale, fontWeight: '700', color: '#573722' }}>
+            {overview ? 'Follow Capy' : '44×44 Village'}
+          </Text>
+        </Pressable>
+      )}
 
       <View
         pointerEvents="none"
@@ -3992,7 +4357,8 @@ export default function GardenScreen({
                 ))}
                 <Text style={styles.sectionLabel}>Expand land</Text>
                 <Text style={styles.panelIntro}>
-                  Buy grass beside your farm. Bought land takes soil and fences.
+                  Your village grows to a 44×44 grid — 1,936 playable tiles. Buy grass beside your
+                  farm; bought land takes soil, fences, and defenses.
                 </Text>
                 {LAND_PARCELS.map((parcel) => {
                   const owned = expandedParcels.includes(parcel.id);
@@ -4002,6 +4368,9 @@ export default function GardenScreen({
                       <View style={styles.gardenShopItem}>
                         <View style={styles.shopCopy}>
                           <Text style={styles.shopName}>{parcel.label}</Text>
+                          {parcel.description && (
+                            <Text style={styles.shopDetail}>{parcel.description}</Text>
+                          )}
                           <Text style={styles.shopDetail}>
                             {parcel.cells.length} tile{parcel.cells.length === 1 ? '' : 's'} ·{' '}
                             {owned ? 'Owned' : `${parcel.price} coins`}
@@ -4608,7 +4977,9 @@ function FriendGardenVisitModal({
   const claimBusyRef = useRef(false);
   const barkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const winterTheme = isChristmasSeason(new Date());
-  const rawScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT, MAX_GARDEN_SCALE);
+  // Visiting shows the whole 50x50 world at once (the playable 44x44 is
+  // centred inside it), so crops anywhere in the friend's village can be tapped.
+  const rawScale = Math.min(width / WORLD_WIDTH, height / WORLD_HEIGHT, MAX_GARDEN_SCALE);
   const tilePixels = Math.max(1, Math.floor(TILE_SIZE * rawScale * PixelRatio.get()));
   const scale = tilePixels / (TILE_SIZE * PixelRatio.get());
   const offsetX = alignToPixel((width - MAP_WIDTH * scale) / 2);
@@ -4801,6 +5172,7 @@ function FriendGardenVisitModal({
             placedDefenses={[]}
             // Friend gardens do not carry cleared obstacles yet, so they show the default layout.
             removedObstacles={[]}
+            expandedParcels={garden.expandedParcels}
             dogAwake={garden.dog.isAwake}
             dogBarking={dogBarking}
             dogHappy={false}
