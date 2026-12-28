@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { CROPS, type CropType, type GardenCell, type GardenFencePlacement, type GardenPlot } from './gameRules.ts';
+import { CROPS, GARDEN_COLS, GARDEN_ROWS, type CropType, type GardenCell, type GardenFencePlacement, type GardenPlot } from './gameRules.ts';
 import { useGameStore } from './gameStore';
 import {
   canLaunchRaid,
@@ -135,9 +135,9 @@ const sanitizePlacedDefenses = (value: unknown): PlacedDefense[] => {
       typeof col === 'number' &&
       typeof row === 'number' &&
       col >= 0 &&
-      col < 16 &&
+      col < GARDEN_COLS &&
       row >= 0 &&
-      row < 9 &&
+      row < GARDEN_ROWS &&
       typeof candidate.id === 'string' &&
       !seen.has(candidate.id)
     ) {

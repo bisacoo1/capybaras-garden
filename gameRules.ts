@@ -48,6 +48,49 @@ export type GardenBuildPlacementResult = 'placed' | 'not-owned' | 'blocked';
 
 export const TILE_SIZE = 24;
 export const PLAYER_SPEED_TILES_PER_SECOND = 4;
+
+// --- Village size (Clash of Clans Home Village proportions) -------------------
+// The playable village is a 44x44 grid (1,936 tiles), surrounded by a 3-tile
+// decorative border ring, for a 50x50 total map (2,500 tiles). Playable cell
+// coordinates run 0..43 on both axes; the border ring occupies the tiles just
+// outside them (-3..-1 and 44..46) and can be seen/fenced but never built on
+// or walked on.
+//
+// The original 16x9 village (cols 0..15, rows 0..8) is the always-unlocked
+// home core at the north-west, so every existing save keeps its exact cell
+// coordinates. The rest of the 44x44 is expansion land (east fields, south
+// meadowland, and the south-east village) bought parcel by parcel in
+// landRules.ts; until a parcel is bought its cells are locked wilds.
+export const GARDEN_COLS = 44;
+export const GARDEN_ROWS = 44;
+export const GARDEN_BORDER_TILES = 3;
+export const GARDEN_TOTAL_COLS = GARDEN_COLS + GARDEN_BORDER_TILES * 2;
+export const GARDEN_TOTAL_ROWS = GARDEN_ROWS + GARDEN_BORDER_TILES * 2;
+export const GARDEN_PLAYABLE_TILES = GARDEN_COLS * GARDEN_ROWS;
+export const GARDEN_TOTAL_TILES = GARDEN_TOTAL_COLS * GARDEN_TOTAL_ROWS;
+export const GARDEN_LEGACY_COLS = 16;
+export const GARDEN_LEGACY_ROWS = 9;
+export const GARDEN_PLOT_KEY_PATTERN = /^(0|[1-9]|[1-3]\d|4[0-3]),(0|[1-9]|[1-3]\d|4[0-3])$/;
+
+export const isPlayableGardenCell = (col: number, row: number): boolean =>
+  Number.isInteger(col) &&
+  Number.isInteger(row) &&
+  col >= 0 &&
+  col < GARDEN_COLS &&
+  row >= 0 &&
+  row < GARDEN_ROWS;
+
+// The original village core is always open; expansion cells need a parcel
+// purchase (or a cleared obstacle) recorded in `unlockedCells` first.
+export const isLegacyGardenCell = (col: number, row: number): boolean =>
+  col >= 0 && col < GARDEN_LEGACY_COLS && row >= 0 && row < GARDEN_LEGACY_ROWS;
+
+export const isUnlockedGardenCell = (
+  cell: GardenCell,
+  unlockedCells: readonly GardenCell[] = [],
+): boolean =>
+  isLegacyGardenCell(cell.col, cell.row) ||
+  unlockedCells.some((item) => item.col === cell.col && item.row === cell.row);
 export const GUARD_DOG_FEED_PRICE = 100;
 export const GUARD_DOG_POSITION = { x: 54, y: 154, width: 42, height: 42 } as const;
 const PLAYER_RADIUS = 0.62;
@@ -66,6 +109,17 @@ export const GARDEN_PATH_CELLS = [
   ...Array.from({ length: 6 }, (_, index) => ({ col: 7 + index, row: 3 })),
   ...Array.from({ length: 5 }, (_, index) => ({ col: 10, row: 3 + index })),
   ...Array.from({ length: 6 }, (_, index) => ({ col: 5 + index, row: 6 })),
+  // Village roads for the expansion land: east road (starts past the market
+  // stall), the south road, a mid-village cross road, a central connector,
+  // and a south avenue, joined by an east-side loop.
+  ...Array.from({ length: 27 }, (_, index) => ({ col: 15 + index, row: 6 })),
+  ...Array.from({ length: 34 }, (_, index) => ({ col: 10, row: 8 + index })),
+  ...Array.from({ length: 31 }, (_, index) => ({ col: 11 + index, row: 22 })),
+  ...Array.from({ length: 15 }, (_, index) => ({ col: 25, row: 7 + index })),
+  ...Array.from({ length: 19 }, (_, index) => ({ col: 25, row: 23 + index })),
+  ...Array.from({ length: 15 }, (_, index) => ({ col: 41, row: 7 + index })),
+  ...Array.from({ length: 19 }, (_, index) => ({ col: 41, row: 23 + index })),
+  ...Array.from({ length: 31 }, (_, index) => ({ col: 11 + index, row: 41 })),
 ];
 export const GARDEN_SCENERY_CELLS: readonly GardenCell[] = [
   ...Array.from({ length: 4 }, (_, row) =>
@@ -143,9 +197,9 @@ const isStallAnchor = (value: unknown): value is GardenCell =>
   Number.isInteger((value as GardenCell).col) &&
   Number.isInteger((value as GardenCell).row) &&
   (value as GardenCell).col >= 0 &&
-  (value as GardenCell).col <= 16 - STALL_FOOTPRINT.cols &&
+  (value as GardenCell).col <= GARDEN_COLS - STALL_FOOTPRINT.cols &&
   (value as GardenCell).row >= 0 &&
-  (value as GardenCell).row <= 9 - STALL_FOOTPRINT.rows;
+  (value as GardenCell).row <= GARDEN_ROWS - STALL_FOOTPRINT.rows;
 const stallFootprintsOverlap = (market: GardenCell, seed: GardenCell) => {
   const seedKeys = new Set(getStallFootprint(seed).map(({ col, row }) => `${col},${row}`));
   return getStallFootprint(market).some(({ col, row }) => seedKeys.has(`${col},${row}`));
@@ -650,7 +704,7 @@ export const mergeSavedPlots = (
   const merged = createEmptyPlots();
   if (typeof savedPlots === 'object' && savedPlots !== null && !Array.isArray(savedPlots)) {
     for (const [key, plot] of Object.entries(savedPlots)) {
-      const match = /^(0|[1-9]|1[0-5]),[0-8]$/.exec(key);
+      const match = GARDEN_PLOT_KEY_PATTERN.exec(key);
       if (!match) continue;
       merged[key] = sanitizeGardenPlot(plot);
     }
@@ -686,27 +740,46 @@ export const facingPlotKey = (
   return `${cell.col + step.col},${cell.row + step.row}`;
 };
 
-export const isBlocked = (
+type OccupancySets = { fences: Set<string>; unlocked: Set<string> };
+
+const toOccupancySets = (
+  placedFences: readonly GardenFencePlacement[],
+  unlockedCells: readonly GardenCell[],
+): OccupancySets => ({
+  fences: new Set(placedFences.map((fence) => `${fence.col},${fence.row}`)),
+  unlocked: new Set(unlockedCells.map((cell) => `${cell.col},${cell.row}`)),
+});
+
+const isBlockedWithOccupancy = (
   col: number,
   row: number,
-  placedFences: readonly GardenFencePlacement[] = [],
-  unlockedCells: readonly GardenCell[] = [],
+  occupancy: OccupancySets,
   ignoreStalls = false,
 ): boolean => {
-  if (col < 0 || col >= 16 || row < 0 || row >= 9) return true;
-  if (placedFences.some((fence) => fence.col === col && fence.row === row)) return true;
+  if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) return true;
+  const key = `${col},${row}`;
+  if (occupancy.fences.has(key)) return true;
 
   // Cells the player cleared with the shovel or bought as land no longer hold the obstacle.
-  const cleared = unlockedCells.some((cell) => cell.col === col && cell.row === row);
+  const cleared = occupancy.unlocked.has(key);
+  // Expansion land outside the original village stays locked wilds until its
+  // parcel is bought (the parcel's cells land in unlockedCells) or an obstacle
+  // there is shovel-cleared.
+  if (!isLegacyGardenCell(col, row) && !cleared) return true;
   const atHouseDoorway = col >= 11 && col <= 13 && row === 2;
   const inHouse = col >= 11 && col <= 14 && row <= 2 && !atHouseDoorway;
   const inPond = col >= 1 && col <= 3 && row >= 3 && row <= 5;
+  const inPond2 = col >= 36 && col <= 38 && row >= 36 && row <= 38;
   const atWell = !cleared && col >= 5 && col <= 7 && row <= 2;
   const atLeftTree = !cleared && col === 0 && row >= 2 && row <= 3;
   const atRightTree =
     !cleared && col >= 13 && col <= 14 && row >= 3 && row <= 4 && !(col === 13 && row === 3);
   const atFence = !cleared && col >= 8 && col <= 10 && row === 2;
   const atGardenFence = (col === 4 || col === 9) && (row === 4 || row === 5);
+  const atEastTree = !cleared && col >= 20 && col <= 21 && row >= 10 && row <= 11;
+  const atSouthTree = !cleared && col >= 5 && col <= 6 && row >= 28 && row <= 29;
+  const atSoutheastTree = !cleared && col >= 30 && col <= 31 && row >= 31 && row <= 32;
+  const atEastFence = !cleared && col >= 28 && col <= 30 && row === 18;
   const atStall =
     !ignoreStalls &&
     [activeStallPositions.market, activeStallPositions.seed].some((anchor) =>
@@ -716,14 +789,27 @@ export const isBlocked = (
   return (
     inHouse ||
     inPond ||
+    inPond2 ||
     atWell ||
     atLeftTree ||
     atRightTree ||
     atFence ||
     atGardenFence ||
+    atEastTree ||
+    atSouthTree ||
+    atSoutheastTree ||
+    atEastFence ||
     atStall
   );
 };
+
+export const isBlocked = (
+  col: number,
+  row: number,
+  placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
+  ignoreStalls = false,
+): boolean => isBlockedWithOccupancy(col, row, toOccupancySets(placedFences, unlockedCells), ignoreStalls);
 
 export type StallPlacementContext = {
   plots: Record<string, GardenPlot>;
@@ -742,7 +828,7 @@ export const canPlaceStallAt = (
   const otherCells = getStallFootprint(activeStallPositions[otherStall]);
   const player = playerCell(context.player);
   return getStallFootprint(anchor).every(({ col, row }) => {
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) return false;
+    if (!isPlayableGardenCell(col, row)) return false;
     const same = (cell: GardenCell) => cell.col === col && cell.row === row;
     if (Object.prototype.hasOwnProperty.call(context.plots, `${col},${row}`)) return false;
     if (GARDEN_PATH_CELLS.some(same)) return false;
@@ -763,7 +849,7 @@ export const canPlaceGardenCell = (
   unlockedCells: readonly GardenCell[] = [],
 ): boolean => {
   const { col, row } = cell;
-  if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
+  if (!isPlayableGardenCell(col, row)) {
     return false;
   }
   const key = `${col},${row}`;
@@ -777,11 +863,7 @@ export const canPlaceGardenCell = (
   );
 };
 
-export const canPlayerOccupy = (
-  player: PlayerPosition,
-  placedFences: readonly GardenFencePlacement[] = [],
-  unlockedCells: readonly GardenCell[] = [],
-): boolean => {
+const canPlayerOccupyWithOccupancy = (player: PlayerPosition, occupancy: OccupancySets): boolean => {
   if (!Number.isFinite(player.col) || !Number.isFinite(player.row)) return false;
   const centerCol = player.col + PLAYER_CENTER_OFFSET_TILES;
   const centerRow = player.row + PLAYER_CENTER_OFFSET_TILES;
@@ -791,11 +873,17 @@ export const canPlayerOccupy = (
   const maxRow = Math.floor(centerRow + PLAYER_RADIUS - Number.EPSILON);
   for (let row = minRow; row <= maxRow; row += 1) {
     for (let col = minCol; col <= maxCol; col += 1) {
-      if (isBlocked(col, row, placedFences, unlockedCells)) return false;
+      if (isBlockedWithOccupancy(col, row, occupancy)) return false;
     }
   }
   return true;
 };
+
+export const canPlayerOccupy = (
+  player: PlayerPosition,
+  placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
+): boolean => canPlayerOccupyWithOccupancy(player, toOccupancySets(placedFences, unlockedCells));
 
 export const resolvePlayerPosition = (
   player: PlayerPosition,
@@ -850,9 +938,13 @@ export const findPlayerPath = (
   unlockedCells: readonly GardenCell[] = [],
 ): PlayerPosition[] => {
   const step = 0.25;
-  const columns = 64;
-  const rows = 36;
+  const columns = GARDEN_COLS / step;
+  const rows = GARDEN_ROWS / step;
   const nodeCount = columns * rows;
+  // One shared occupancy lookup for the whole search: with a fully bought
+  // 44x44 village `unlockedCells` holds ~1,800 cells, and rebuilding a Set
+  // per node would make tap-to-walk across the village stutter.
+  const occupancy = toOccupancySets(placedFences, unlockedCells);
   const toNode = (col: number, row: number) => row * columns + col;
   const toPosition = (node: number): PlayerPosition => ({
     col: (node % columns) * step,
@@ -869,7 +961,7 @@ export const findPlayerPath = (
       for (let col = Math.max(0, centerCol - 8); col <= Math.min(columns - 1, centerCol + 8); col += 1) {
         const node = toNode(col, row);
         const candidate = toPosition(node);
-        if (!canPlayerOccupy(candidate, placedFences, unlockedCells)) continue;
+        if (!canPlayerOccupyWithOccupancy(candidate, occupancy)) continue;
         const distance = positionDistanceSquared(candidate, position);
         if (distance < nearestDistance) {
           nearest = node;
@@ -888,7 +980,7 @@ export const findPlayerPath = (
   const targetCol = Math.max(0, Math.min(columns - 1, Math.round(destination.col / step)));
   const targetRow = Math.max(0, Math.min(rows - 1, Math.round(destination.row / step)));
   const targetNode = toNode(targetCol, targetRow);
-  const targetIsWalkable = canPlayerOccupy(toPosition(targetNode), placedFences, unlockedCells);
+  const targetIsWalkable = canPlayerOccupyWithOccupancy(toPosition(targetNode), occupancy);
   const costs = new Float64Array(nodeCount);
   costs.fill(Infinity);
   const parents = new Int32Array(nodeCount);
@@ -969,12 +1061,12 @@ export const findPlayerPath = (
         const nextNode = toNode(nextCol, nextRow);
         if (closed[nextNode]) continue;
         const nextPosition = toPosition(nextNode);
-        if (!canPlayerOccupy(nextPosition, placedFences, unlockedCells)) continue;
+        if (!canPlayerOccupyWithOccupancy(nextPosition, occupancy)) continue;
         const diagonal = deltaCol !== 0 && deltaRow !== 0;
         if (
           diagonal &&
-          (!canPlayerOccupy({ col: currentPosition.col + deltaCol * step, row: currentPosition.row }, placedFences, unlockedCells) ||
-            !canPlayerOccupy({ col: currentPosition.col, row: currentPosition.row + deltaRow * step }, placedFences, unlockedCells))
+          (!canPlayerOccupyWithOccupancy({ col: currentPosition.col + deltaCol * step, row: currentPosition.row }, occupancy) ||
+            !canPlayerOccupyWithOccupancy({ col: currentPosition.col, row: currentPosition.row + deltaRow * step }, occupancy))
         ) {
           continue;
         }

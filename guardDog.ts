@@ -1,6 +1,9 @@
 import {
   advanceGrowth,
   CROPS,
+  GARDEN_COLS,
+  GARDEN_PLOT_KEY_PATTERN,
+  GARDEN_ROWS,
   type CropType,
   type Direction,
   type GardenCell,
@@ -9,6 +12,7 @@ import {
   PLOT_CELLS,
   type PlayerPosition,
 } from './gameRules.ts';
+import { EXPANSION_PARCEL_IDS, LAND_PARCELS } from './landRules.ts';
 import type { EquippedOutfits } from './wardrobe.ts';
 import {
   sanitizeGirlEquippedOutfits,
@@ -28,6 +32,7 @@ export type FriendGarden = {
   plots: Record<string, GardenPlot>;
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
+  expandedParcels: string[];
   player: PlayerPosition;
   facing: Direction;
   capybaraType: CapybaraType;
@@ -99,7 +104,7 @@ export const parseGuardDogCollectionNotices = (
       typeof entry.crop !== 'string' ||
       !Object.prototype.hasOwnProperty.call(CROPS, entry.crop) ||
       typeof entry.plot_key !== 'string' ||
-      !/^(0|[1-9]|1[0-5]),[0-8]$/.test(entry.plot_key) ||
+      !GARDEN_PLOT_KEY_PATTERN.test(entry.plot_key) ||
       typeof entry.collected_at !== 'string' ||
       !Number.isFinite(Date.parse(entry.collected_at))
     ) {
@@ -121,7 +126,7 @@ const parseCell = (value: unknown): GardenCell | null => {
     return null;
   }
   const { col, row } = value;
-  if (!isFiniteNumber(col) || !isFiniteNumber(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
+  if (!isFiniteNumber(col) || !isFiniteNumber(row) || col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) {
     return null;
   }
   return { col, row };
@@ -276,6 +281,21 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
   }
   const dog = parseGuardDogStatus(value.dog_status);
   if (!dog) return null;
+  // Which expansion parcels the friend owns: reported by newer servers, or
+  // inferred when they have built (soil/fences) inside a parcel's rect.
+  const reportedParcels = Array.isArray(value.expanded_parcels)
+    ? value.expanded_parcels.filter((entry): entry is string => typeof entry === 'string')
+    : null;
+  const expandedParcels =
+    reportedParcels ??
+    EXPANSION_PARCEL_IDS.filter((id) => {
+      const parcel = LAND_PARCELS.find((item) => item.id === id);
+      if (!parcel) return false;
+      const parcelKeys = new Set(parcel.cells.map(({ col, row }) => `${col},${row}`));
+      return [...gardenSoilTiles, ...placedGardenFences].some((cell) =>
+        parcelKeys.has(`${cell.col},${cell.row}`),
+      );
+    });
   if (skipped.length > 0) {
     console.warn(`Friend garden: skipped ${skipped.length} invalid entries`, skipped);
   }
@@ -286,6 +306,7 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
     plots,
     gardenSoilTiles,
     placedGardenFences,
+    expandedParcels,
     player: { col: value.player.col, row: value.player.row },
     facing: value.facing as Direction,
     capybaraType: value.capybara_type === 'girl' ? 'girl' : 'boy',
