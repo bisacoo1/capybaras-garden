@@ -33,6 +33,8 @@ type Tab = 'defense' | 'barracks' | 'raid' | 'repair';
 const DEFENSE_ART: Partial<Record<DefenseKind, number>> = {
   archerTower: require('./assets_new/defenses/tower/archer_tower.png'),
   crewGuard: require('./assets_new/defenses/guards/guard_alert.png'),
+  guardDog: require('./assets_new/guard_dog/dog/awake_1.png'),
+  fence: require('./assets_new/farm_lot/fences/fence_horizontal.png'),
 };
 
 const TROOP_ART: Record<TroopType, number> = {
@@ -267,12 +269,12 @@ export default function RaidPanel({
             {tab === 'raid' && (
               <View>
                 <Text style={styles.sectionLabel}>Find a garden to raid</Text>
-                {!ownCooldownRemaining ? (
+                {ownCooldownRemaining > 0 ? (
                   <Text style={styles.hint}>
                     Next raid in {Math.ceil(ownCooldownRemaining / 60000)} min
                   </Text>
                 ) : (
-                  <Pressable accessibilityRole="button" onPress={handleSearch} style={styles.bigAction}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Search for a garden to raid" onPress={handleSearch} style={styles.bigAction}>
                     <Image source={require('./assets_new/defenses/shop/btn_search_garden.png')} style={styles.bigActionArt} resizeMode="contain" />
                   </Pressable>
                 )}
@@ -452,35 +454,37 @@ function ResultCard({
           style={StyleSheet.absoluteFill}
           resizeMode="stretch"
         />
-        <Image
-          source={won
-            ? require('./assets_new/defenses/shop/badge_victory.png')
-            : require('./assets_new/defenses/shop/badge_defeat.png')}
-          style={styles.resultBadge}
-          resizeMode="contain"
-        />
-        <View style={styles.resultStats}>
-          <Text style={styles.resultOutcome}>{won ? 'VICTORY' : 'DEFEAT'}</Text>
-          <Text style={styles.resultStatLine}>
-            Damage dealt: {result.damagePercent}%
-          </Text>
-          <Text style={styles.resultStatLine}>
-            Crops looted: {result.totalCropsLooted}
-          </Text>
-          {lootLine && <Text style={styles.resultStatSub}>{lootLine}</Text>}
-          {won && result.coinsEarned > 0 && (
-            <Text style={styles.resultStatLine}>Coins earned: {result.coinsEarned}</Text>
-          )}
-          <Text style={styles.resultStatLine}>
-            {won
-              ? `Wrecked: ${result.wreckedPlots} plots, ${result.wreckedFences} fences`
-              : 'Defense held — garden intact'}
-          </Text>
-          <Text style={styles.resultStatSub}>
-            {won
-              ? `Troops lost: ${result.troopsLost.barbarian + result.troopsLost.archer + result.troopsLost.giant + result.troopsLost.bomber + result.troopsLost.rifle}`
-              : 'Troops repelled'}
-          </Text>
+        <View style={styles.resultContent}>
+          <Image
+            source={won
+              ? require('./assets_new/defenses/shop/badge_victory.png')
+              : require('./assets_new/defenses/shop/badge_defeat.png')}
+            style={styles.resultBadge}
+            resizeMode="contain"
+          />
+          <View style={styles.resultStats}>
+            <Text style={styles.resultOutcome}>{won ? 'VICTORY' : 'DEFEAT'}</Text>
+            <Text style={styles.resultStatLine}>
+              Damage dealt: {result.damagePercent}%
+            </Text>
+            <Text style={styles.resultStatLine}>
+              Crops looted: {result.totalCropsLooted}
+            </Text>
+            {lootLine && <Text style={styles.resultStatSub}>{lootLine}</Text>}
+            {won && result.coinsEarned > 0 && (
+              <Text style={styles.resultStatLine}>Coins earned: {result.coinsEarned}</Text>
+            )}
+            <Text style={styles.resultStatLine}>
+              {won
+                ? `Wrecked: ${result.wreckedPlots} plots, ${result.wreckedFences} fences`
+                : 'Defense held — garden intact'}
+            </Text>
+            <Text style={styles.resultStatSub}>
+              {won
+                ? `Troops lost: ${result.troopsLost.barbarian + result.troopsLost.archer + result.troopsLost.giant + result.troopsLost.bomber + result.troopsLost.rifle}`
+                : 'Troops repelled'}
+            </Text>
+          </View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss raid result" onPress={onClose} style={styles.resultClose}>
           <Text style={styles.resultCloseText}>Continue</Text>
@@ -545,8 +549,9 @@ const styles = StyleSheet.create({
   bigActionArt: { width: 260, height: 85 },
   resultBackdrop: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)' },
   resultCard: { borderRadius: 16, overflow: 'hidden', padding: 16, gap: 8 },
-  resultBadge: { width: 80, height: 80, alignSelf: 'center' },
-  resultStats: { gap: 3, alignItems: 'center' },
+  resultContent: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  resultBadge: { width: 96, height: 96, flexShrink: 0 },
+  resultStats: { flex: 1, gap: 4, alignItems: 'flex-start', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 12, padding: 12 },
   resultOutcome: { fontSize: 24, fontWeight: '800', color: '#fff', textShadowColor: '#000', textShadowRadius: 4 },
   resultStatLine: { fontSize: 14, fontWeight: '600', color: '#fff', textShadowColor: '#000', textShadowRadius: 3 },
   resultStatSub: { fontSize: 12, color: '#ffe9b8', textShadowColor: '#000', textShadowRadius: 3 },
