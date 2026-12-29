@@ -26,6 +26,10 @@ import {
   facingPlotKey,
   GARDEN_FENCE_PRICE,
   GARDEN_SOIL_PRICE,
+  GARDEN_COLS,
+  GARDEN_ROWS,
+  isGardenCell,
+  isGardenPlotKey,
   GUARD_DOG_FEED_PRICE,
   purchaseGardenItem,
   purchaseSeeds,
@@ -449,8 +453,8 @@ const sanitizeCellArray = (value: unknown, fallback: GardenCell[]): GardenCell[]
     ) {
       continue;
     }
-    const { col, row } = cell as GardenCell;
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    if (!isGardenCell(cell)) continue;
+    const { col, row } = cell;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -477,8 +481,9 @@ const sanitizeFenceArray = (
     ) {
       continue;
     }
-    const { col, row, orientation } = fence as GardenFencePlacement;
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    const orientation = (fence as GardenFencePlacement).orientation;
+    if (!isGardenCell(fence)) continue;
+    const { col, row } = fence;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -533,9 +538,13 @@ const sanitizePlayerPosition = (value: unknown, fallback: PlayerPosition): Playe
   const { col, row } = value as Record<string, unknown>;
   return {
     col:
-      typeof col === 'number' && Number.isFinite(col) ? Math.max(0, Math.min(16, col)) : fallback.col,
+      typeof col === 'number' && Number.isFinite(col)
+        ? Math.max(0, Math.min(GARDEN_COLS, col))
+        : fallback.col,
     row:
-      typeof row === 'number' && Number.isFinite(row) ? Math.max(0, Math.min(9, row)) : fallback.row,
+      typeof row === 'number' && Number.isFinite(row)
+        ? Math.max(0, Math.min(GARDEN_ROWS, row))
+        : fallback.row,
   };
 };
 
@@ -1409,7 +1418,7 @@ export const useGameStore = create<GameState>()(
         set((state) => ({ harvests: { ...state.harvests, [crop]: state.harvests[crop] + 1 } }));
       },
       reconcileFriendCropCollection: (plotKey, crop, collectedAt) => {
-        if (!/^\d{1,2},\d{1,2}$/.test(plotKey)) return;
+        if (!isGardenPlotKey(plotKey)) return;
         const plot = get().plots[plotKey];
         if (!plot) return;
         const clearedPlot = clearFriendCollectedPlot(plot, crop, collectedAt);

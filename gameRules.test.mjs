@@ -32,6 +32,10 @@ import {
   DAILY_GIFT_REWARD,
   DAILY_TASKS,
   GARDEN_PATH_CELLS,
+  GARDEN_COLS,
+  GARDEN_ROWS,
+  isGardenCell,
+  isGardenPlotKey,
   GARDEN_FENCE_PRICE,
   GARDEN_SOIL_PRICE,
   GUARD_DOG_POSITION,
@@ -228,6 +232,34 @@ test('map blocks edges, scenery and garden fences while leaving paths walkable',
   assert.equal(canPlayerOccupy({ col: 10, row: 5 }), true);
 });
 
+test('the enlarged garden keeps 24px tiles and uses a 24x18 world', () => {
+  assert.equal(TILE_SIZE, 24);
+  assert.equal(GARDEN_COLS, 24);
+  assert.equal(GARDEN_ROWS, 18);
+  assert.equal(GARDEN_COLS * TILE_SIZE, 576);
+  assert.equal(GARDEN_ROWS * TILE_SIZE, 432);
+  assert.equal(isGardenCell({ col: 23, row: 17 }), true);
+  assert.equal(isGardenCell({ col: 24, row: 17 }), false);
+  assert.equal(isGardenCell({ col: 23, row: 18 }), false);
+  assert.equal(isGardenPlotKey('23,17'), true);
+  assert.equal(isGardenPlotKey('24,17'), false);
+  assert.equal(isGardenPlotKey('23,18'), false);
+  assert.equal(isBlocked(23, 17), false);
+  assert.equal(isBlocked(24, 17), true);
+  assert.equal(isBlocked(23, 18), true);
+});
+
+test('pathfinding routes from the original garden into the expanded lawns', () => {
+  const start = { col: 7, row: 6 };
+  const destination = { col: 20.25, row: 12.25 };
+  const path = findPlayerPath(start, destination);
+  assert.ok(path.length > 0);
+  const endpoint = path[path.length - 1];
+  assert.ok(Math.hypot(endpoint.col - destination.col, endpoint.row - destination.row) < 0.3);
+  assert.ok(endpoint.col > 16);
+  for (const point of path) assert.equal(canPlayerOccupy(point), true);
+});
+
 test('market sells only requested crops actually in harvest inventory', () => {
   const harvests = { carrot: 2, daisy: 1, strawberry: 0, sunflower: 3 };
   const sale = calculateHarvestSale(50, harvests, {
@@ -306,7 +338,9 @@ test('garden additions can only be placed on empty grass and fences block moveme
     canPlaceGardenCell(clearCell, plots, [], [clearCell]),
     false,
   );
-  assert.equal(canPlaceGardenCell({ col: 16, row: 8 }, plots, []), false);
+  assert.equal(canPlaceGardenCell({ col: 16, row: 8 }, plots, []), true);
+  assert.equal(canPlaceGardenCell({ col: 24, row: 8 }, plots, []), false);
+  assert.equal(canPlaceGardenCell({ col: 16, row: 18 }, plots, []), false);
 
   const fence = { ...clearCell, orientation: 'vertical' };
   assert.equal(canPlaceGardenCell(clearCell, plots, [fence]), false);
@@ -931,12 +965,16 @@ test('mergeSavedPlots sanitizes corrupt plots and drops non-garden keys', async 
     '5,4': { crop: 'banana', stage: 9, wateredUntil: -5, fertilizer: 'mega', growthDuration: -1, isGolden: 'yes' },
     '6,4': { crop: 'carrot', stage: '1', wateredUntil: 'soon', fertilizer: null, growthDuration: null, isGolden: false },
     '999,999': { crop: 'carrot', stage: 0, wateredUntil: null, fertilizer: null, growthDuration: null },
+    '23,17': { crop: 'carrot', stage: 2, wateredUntil: null, fertilizer: null, growthDuration: null },
+    '24,17': { crop: 'carrot', stage: 2, wateredUntil: null, fertilizer: null, growthDuration: null },
   });
   assert.equal(merged['5,4'].crop, null);
   assert.equal(merged['5,4'].stage, 0);
   assert.equal(merged['5,4'].wateredUntil, null);
   assert.equal(merged['6,4'].stage, 0);
   assert.equal(merged['999,999'], undefined);
+  assert.equal(merged['23,17'].crop, 'carrot');
+  assert.equal(merged['24,17'], undefined);
 });
 
 test('facingPlotKey does not throw for an invalid facing value', () => {

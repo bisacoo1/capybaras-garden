@@ -47,6 +47,32 @@ export type GardenFencePlacement = GardenCell & { orientation: 'horizontal' | 'v
 export type GardenBuildPlacementResult = 'placed' | 'not-owned' | 'blocked';
 
 export const TILE_SIZE = 24;
+// The original 16x9 garden remains at the north-west corner so existing saves
+// keep their coordinates. The playable world extends east and south to 24x18.
+export const GARDEN_COLS = 24;
+export const GARDEN_ROWS = 18;
+export const GARDEN_CORE_COLS = 16;
+export const GARDEN_CORE_ROWS = 9;
+export const GARDEN_PLOT_KEY_PATTERN = /^(0|[1-9]|1[0-9]|2[0-3]),(0|[1-9]|1[0-7])$/;
+
+// Saved data and friend-garden responses cross a trust boundary, so use one
+// canonical bounds check everywhere rather than maintaining separate regexes.
+export const isGardenCell = (value: unknown): value is GardenCell => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const { col, row } = value as Partial<GardenCell>;
+  return (
+    typeof col === 'number' &&
+    typeof row === 'number' &&
+    Number.isInteger(col) &&
+    Number.isInteger(row) &&
+    col >= 0 &&
+    col < GARDEN_COLS &&
+    row >= 0 &&
+    row < GARDEN_ROWS
+  );
+};
+export const isGardenPlotKey = (value: unknown): value is string =>
+  typeof value === 'string' && GARDEN_PLOT_KEY_PATTERN.test(value);
 export const PLAYER_SPEED_TILES_PER_SECOND = 4;
 export const GUARD_DOG_FEED_PRICE = 100;
 export const GUARD_DOG_POSITION = { x: 54, y: 154, width: 42, height: 42 } as const;
@@ -62,11 +88,27 @@ export const PLOT_CELLS = [
   { col: 7, row: 5 },
   { col: 8, row: 5 },
 ] as const;
-export const GARDEN_PATH_CELLS = [
+const GARDEN_CORE_PATH_CELLS: GardenCell[] = [
   ...Array.from({ length: 6 }, (_, index) => ({ col: 7 + index, row: 3 })),
   ...Array.from({ length: 5 }, (_, index) => ({ col: 10, row: 3 + index })),
   ...Array.from({ length: 6 }, (_, index) => ({ col: 5 + index, row: 6 })),
 ];
+// A path network connects the original garden to the added east/south lawns.
+// Keep these on open ground: they must not cross the original stalls or winter props.
+const GARDEN_EXPANSION_PATH_CELLS: GardenCell[] = [
+  ...Array.from({ length: 10 }, (_, index) => ({ col: 10, row: 8 + index })),
+  ...Array.from({ length: 13 }, (_, index) => ({ col: 11 + index, row: 9 })),
+  ...Array.from({ length: 9 }, (_, index) => ({ col: 23, row: 9 + index })),
+  ...Array.from({ length: 14 }, (_, index) => ({ col: 10 + index, row: 12 })),
+  ...Array.from({ length: 14 }, (_, index) => ({ col: 10 + index, row: 17 })),
+];
+export const GARDEN_PATH_CELLS: readonly GardenCell[] = Array.from(
+  new Map(
+    [...GARDEN_CORE_PATH_CELLS, ...GARDEN_EXPANSION_PATH_CELLS].map(
+      (cell) => [`${cell.col},${cell.row}`, cell] as const,
+    ),
+  ).values(),
+);
 export const GARDEN_SCENERY_CELLS: readonly GardenCell[] = [
   ...Array.from({ length: 4 }, (_, row) =>
     [0, 1, 2].map((col) => ({ col, row })),
@@ -138,14 +180,9 @@ export const getStallSpriteRect = (stall: StallId, anchor: GardenCell) => {
   };
 };
 const isStallAnchor = (value: unknown): value is GardenCell =>
-  typeof value === 'object' &&
-  value !== null &&
-  Number.isInteger((value as GardenCell).col) &&
-  Number.isInteger((value as GardenCell).row) &&
-  (value as GardenCell).col >= 0 &&
-  (value as GardenCell).col <= 16 - STALL_FOOTPRINT.cols &&
-  (value as GardenCell).row >= 0 &&
-  (value as GardenCell).row <= 9 - STALL_FOOTPRINT.rows;
+  isGardenCell(value) &&
+  value.col <= GARDEN_COLS - STALL_FOOTPRINT.cols &&
+  value.row <= GARDEN_ROWS - STALL_FOOTPRINT.rows;
 const stallFootprintsOverlap = (market: GardenCell, seed: GardenCell) => {
   const seedKeys = new Set(getStallFootprint(seed).map(({ col, row }) => `${col},${row}`));
   return getStallFootprint(market).some(({ col, row }) => seedKeys.has(`${col},${row}`));
@@ -650,8 +687,7 @@ export const mergeSavedPlots = (
   const merged = createEmptyPlots();
   if (typeof savedPlots === 'object' && savedPlots !== null && !Array.isArray(savedPlots)) {
     for (const [key, plot] of Object.entries(savedPlots)) {
-      const match = /^(0|[1-9]|1[0-5]),[0-8]$/.exec(key);
-      if (!match) continue;
+      if (!isGardenPlotKey(key)) continue;
       merged[key] = sanitizeGardenPlot(plot);
     }
   }
@@ -693,7 +729,7 @@ export const isBlocked = (
   unlockedCells: readonly GardenCell[] = [],
   ignoreStalls = false,
 ): boolean => {
-  if (col < 0 || col >= 16 || row < 0 || row >= 9) return true;
+  if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) return true;
   if (placedFences.some((fence) => fence.col === col && fence.row === row)) return true;
 
   // Cells the player cleared with the shovel or bought as land no longer hold the obstacle.
@@ -742,7 +778,7 @@ export const canPlaceStallAt = (
   const otherCells = getStallFootprint(activeStallPositions[otherStall]);
   const player = playerCell(context.player);
   return getStallFootprint(anchor).every(({ col, row }) => {
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) return false;
+    if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) return false;
     const same = (cell: GardenCell) => cell.col === col && cell.row === row;
     if (Object.prototype.hasOwnProperty.call(context.plots, `${col},${row}`)) return false;
     if (GARDEN_PATH_CELLS.some(same)) return false;
@@ -762,10 +798,8 @@ export const canPlaceGardenCell = (
   blockedCells: readonly GardenCell[] = [],
   unlockedCells: readonly GardenCell[] = [],
 ): boolean => {
+  if (!isGardenCell(cell)) return false;
   const { col, row } = cell;
-  if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
-    return false;
-  }
   const key = `${col},${row}`;
   return (
     !Object.prototype.hasOwnProperty.call(plots, key) &&
@@ -850,8 +884,8 @@ export const findPlayerPath = (
   unlockedCells: readonly GardenCell[] = [],
 ): PlayerPosition[] => {
   const step = 0.25;
-  const columns = 64;
-  const rows = 36;
+  const columns = GARDEN_COLS / step;
+  const rows = GARDEN_ROWS / step;
   const nodeCount = columns * rows;
   const toNode = (col: number, row: number) => row * columns + col;
   const toPosition = (node: number): PlayerPosition => ({

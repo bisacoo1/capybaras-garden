@@ -1,6 +1,10 @@
 import {
   advanceGrowth,
   CROPS,
+  GARDEN_COLS,
+  GARDEN_ROWS,
+  isGardenCell,
+  isGardenPlotKey,
   type CropType,
   type Direction,
   type GardenCell,
@@ -98,8 +102,7 @@ export const parseGuardDogCollectionNotices = (
       typeof entry.visitor_nickname !== 'string' ||
       typeof entry.crop !== 'string' ||
       !Object.prototype.hasOwnProperty.call(CROPS, entry.crop) ||
-      typeof entry.plot_key !== 'string' ||
-      !/^(0|[1-9]|1[0-5]),[0-8]$/.test(entry.plot_key) ||
+      !isGardenPlotKey(entry.plot_key) ||
       typeof entry.collected_at !== 'string' ||
       !Number.isFinite(Date.parse(entry.collected_at))
     ) {
@@ -116,16 +119,8 @@ export const parseGuardDogCollectionNotices = (
   return notices;
 };
 
-const parseCell = (value: unknown): GardenCell | null => {
-  if (!isRecord(value) || !Number.isInteger(value.col) || !Number.isInteger(value.row)) {
-    return null;
-  }
-  const { col, row } = value;
-  if (!isFiniteNumber(col) || !isFiniteNumber(row) || col < 0 || col >= 16 || row < 0 || row >= 9) {
-    return null;
-  }
-  return { col, row };
-};
+const parseCell = (value: unknown): GardenCell | null =>
+  isGardenCell(value) ? { col: value.col, row: value.row } : null;
 
 export const parseGuardDogStatus = (value: unknown): GuardDogStatus | null => {
   if (
@@ -189,7 +184,15 @@ export const parseFriendGarden = (value: unknown): FriendGarden | null => {
   if (!isRecord(value) || typeof value.owner_id !== 'string' || typeof value.owner_nickname !== 'string') {
     return null;
   }
-  if (!isRecord(value.player) || !isFiniteNumber(value.player.col) || !isFiniteNumber(value.player.row)) {
+  if (
+    !isRecord(value.player) ||
+    !isFiniteNumber(value.player.col) ||
+    !isFiniteNumber(value.player.row) ||
+    value.player.col < 0 ||
+    value.player.col > GARDEN_COLS ||
+    value.player.row < 0 ||
+    value.player.row > GARDEN_ROWS
+  ) {
     return null;
   }
   if (!['up', 'down', 'left', 'right'].includes(String(value.facing))) return null;

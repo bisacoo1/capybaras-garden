@@ -11,6 +11,8 @@ import {
   canPlaceGardenCell,
   canPlayerOccupy,
   isBlocked,
+  GARDEN_COLS,
+  GARDEN_ROWS,
 } from './gameRules.ts';
 
 const cell = (col, row) => ({ col, row });
@@ -38,7 +40,10 @@ test('every obstacle footprint sits on scenery or a blocked cell, never on plot 
   for (const obstacle of OBSTACLES) {
     assert.ok(obstacle.cells.length > 0, obstacle.id);
     for (const item of obstacle.cells) {
-      assert.ok(item.col >= 0 && item.col < 16 && item.row >= 0 && item.row < 9, obstacle.id);
+      assert.ok(
+        item.col >= 0 && item.col < GARDEN_COLS && item.row >= 0 && item.row < GARDEN_ROWS,
+        obstacle.id,
+      );
     }
   }
 });

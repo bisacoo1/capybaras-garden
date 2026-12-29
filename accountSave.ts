@@ -17,6 +17,9 @@ import { getSupabaseClient } from './supabaseClient';
 import type { GardenCell, GardenFencePlacement } from './gameRules';
 import {
   CROP_TYPES_LIST,
+  GARDEN_COLS,
+  GARDEN_ROWS,
+  isGardenCell,
   mergeSavedPlots,
   normalizeStallPositions,
   createEmptyPlots,
@@ -144,9 +147,8 @@ const repairedCellArray = (value: unknown): GardenCell[] => {
   const cells: GardenCell[] = [];
   for (const cell of value) {
     if (!isRecord(cell) || !Number.isInteger(cell.col) || !Number.isInteger(cell.row)) continue;
-    const col = Number(cell.col);
-    const row = Number(cell.row);
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    if (!isGardenCell(cell)) continue;
+    const { col, row } = cell;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -161,14 +163,14 @@ const repairedFenceArray = (value: unknown): GardenFencePlacement[] => {
   const fences: GardenFencePlacement[] = [];
   for (const fence of value) {
     if (!isRecord(fence) || !Number.isInteger(fence.col) || !Number.isInteger(fence.row)) continue;
-    if (fence.orientation !== 'horizontal' && fence.orientation !== 'vertical') continue;
-    const col = Number(fence.col);
-    const row = Number(fence.row);
-    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
+    const orientation = fence.orientation;
+    if (orientation !== 'horizontal' && orientation !== 'vertical') continue;
+    if (!isGardenCell(fence)) continue;
+    const { col, row } = fence;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    fences.push({ col, row, orientation: fence.orientation });
+    fences.push({ col, row, orientation });
   }
   return fences;
 };
@@ -183,11 +185,11 @@ const repairedPlayer = (value: unknown): GameSaveSnapshot['player'] => {
   return {
     col:
       typeof record.col === 'number' && Number.isFinite(record.col)
-        ? Math.max(0, Math.min(16, record.col))
+        ? Math.max(0, Math.min(GARDEN_COLS, record.col))
         : 7.5,
     row:
       typeof record.row === 'number' && Number.isFinite(record.row)
-        ? Math.max(0, Math.min(9, record.row))
+        ? Math.max(0, Math.min(GARDEN_ROWS, record.row))
         : 4.5,
   };
 };

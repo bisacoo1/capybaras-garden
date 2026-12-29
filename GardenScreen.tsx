@@ -45,6 +45,9 @@ import {
   GARDEN_FENCE_PRICE,
   GARDEN_PATH_CELLS,
   GARDEN_SOIL_PRICE,
+  GARDEN_COLS,
+  GARDEN_ROWS,
+  isGardenCell,
   GUARD_DOG_POSITION,
   canPlaceGardenCell,
   canPlayerOccupy,
@@ -89,6 +92,7 @@ import { WINTER_SCENERY_PLACEMENTS } from './winterGarden';
 import HouseScreen from './HouseScreen';
 import FarmLotScene from './FarmLotScene';
 import { FARM_LOT_PRICE } from './farmLotRules';
+import { useGardenCamera } from './useGardenCamera';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
   applyGuardDogCollectionToSyncedSave,
@@ -226,8 +230,8 @@ const pickRabbitCell = (winter: boolean): GardenCell => {
     Math.abs(cell.col - dogCol) <= 2 && Math.abs(cell.row - dogRow) <= 2;
   const options: GardenCell[] = [];
   const farOptions: GardenCell[] = [];
-  for (let row = 0; row < 9; row += 1) {
-    for (let col = 0; col < 16; col += 1) {
+  for (let row = 0; row < GARDEN_ROWS; row += 1) {
+    for (let col = 0; col < GARDEN_COLS; col += 1) {
       const cell = { col, row };
       if (
         canPlaceGardenCell(
@@ -268,9 +272,8 @@ const DOG_ART = {
   feed: require('./assets_new/guard_dog/ui/btn_feed_dog.png'),
   collect: require('./assets_new/guard_dog/ui/btn_collect.png'),
 };
-const MAP_WIDTH = 384;
-const MAP_HEIGHT = 216;
-const MAX_GARDEN_SCALE = 192 / 40;
+const GARDEN_WORLD_WIDTH = GARDEN_COLS * TILE_SIZE;
+const GARDEN_WORLD_HEIGHT = GARDEN_ROWS * TILE_SIZE;
 const TOP_HUD_DESIGN_WIDTH = 426;
 const UI_REFERENCE_HEIGHT = 360;
 const MAX_UI_SCALE = 1.5;
@@ -587,17 +590,17 @@ function GardenCanvas({
   const grassCells: Cell[] = [];
   const flowerCells: Cell[] = [];
   const tileSize = TILE_SIZE * scale;
-  const firstVisibleCol = Math.floor(-offsetX / tileSize) - 1;
-  const lastVisibleCol = Math.ceil((viewportWidth - offsetX) / tileSize) + 1;
-  const firstVisibleRow = Math.floor(-offsetY / tileSize) - 1;
-  const lastVisibleRow = Math.ceil((viewportHeight - offsetY) / tileSize) + 1;
+  const firstVisibleCol = Math.max(0, Math.floor(-offsetX / tileSize) - 1);
+  const lastVisibleCol = Math.min(GARDEN_COLS - 1, Math.ceil((viewportWidth - offsetX) / tileSize) + 1);
+  const firstVisibleRow = Math.max(0, Math.floor(-offsetY / tileSize) - 1);
+  const lastVisibleRow = Math.min(GARDEN_ROWS - 1, Math.ceil((viewportHeight - offsetY) / tileSize) + 1);
   for (let row = firstVisibleRow; row <= lastVisibleRow; row += 1) {
     for (let col = firstVisibleCol; col <= lastVisibleCol; col += 1) {
       grassCells.push({ col, row });
     }
   }
-  for (let row = 0; row < 9; row += 1) {
-    for (let col = 0; col < 16; col += 1) {
+  for (let row = 0; row < GARDEN_ROWS; row += 1) {
+    for (let col = 0; col < GARDEN_COLS; col += 1) {
       if ((col * 5 + row * 7) % 19 === 2) flowerCells.push({ col, row });
     }
   }
@@ -1138,6 +1141,7 @@ export default function GardenScreen({
   const walkStepFrame = useRef(0);
   const stalledSeconds = useRef(0);
   const finishPathRef = useRef<() => void>(() => {});
+  const moveToRef = useRef<(x: number, y: number) => void>(() => {});
   const hintTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wateringTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dogHappyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1298,12 +1302,6 @@ export default function GardenScreen({
       cancelled = true;
     };
   }, [signedInUserId, seatCountRefresh]);
-  const rawScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT, MAX_GARDEN_SCALE);
-  const tilePixels = Math.max(1, Math.floor(TILE_SIZE * rawScale * PixelRatio.get()));
-  const scale = tilePixels / (TILE_SIZE * PixelRatio.get());
-  const uiScale = Math.min(scale, MAX_UI_SCALE, Math.max(1, height / UI_REFERENCE_HEIGHT));
-  const offsetX = alignToPixel((width - MAP_WIDTH * scale) / 2);
-  const offsetY = alignToPixel((height - MAP_HEIGHT * scale) / 2);
   const coins = useGameStore((state) => state.coins);
   const gems = useGameStore((state) => state.gems);
   const level = useGameStore((state) => state.level);
@@ -1407,9 +1405,27 @@ export default function GardenScreen({
         return source === undefined ? [] : [source];
       });
 
+  const {
+    layout: gardenLayout,
+    panHandlers: gardenPanHandlers,
+  } = useGardenCamera({
+    width,
+    height,
+    player: playerPosition,
+    enabled:
+      !farmActive &&
+      !farmEntryRequested &&
+      !farmTransitioning &&
+      (gardenPlacementMode === null || gardenPlacementMode === 'shovel'),
+    onTap: (x, y) => {
+      if (gardenPlacementMode === null) moveToRef.current(x, y);
+    },
+  });
+  const scale = gardenLayout.scale;
+  const uiScale = Math.min(scale, MAX_UI_SCALE, Math.max(1, height / UI_REFERENCE_HEIGHT));
   const layout = useMemo(
-    () => ({ scale, uiScale, offsetX, offsetY }),
-    [scale, uiScale, offsetX, offsetY],
+    () => ({ ...gardenLayout, uiScale }),
+    [gardenLayout, uiScale],
   );
   const switchFarmScene = useCallback(
     (showFarm: boolean) => {
@@ -1891,7 +1907,7 @@ export default function GardenScreen({
   const moveTo = (screenX: number, screenY: number) => {
     const worldX = (screenX - layout.offsetX) / layout.scale;
     const worldY = (screenY - layout.offsetY) / layout.scale;
-    if (worldX < 0 || worldX > MAP_WIDTH || worldY < 0 || worldY > MAP_HEIGHT) return;
+    if (worldX < 0 || worldX >= GARDEN_WORLD_WIDTH || worldY < 0 || worldY >= GARDEN_WORLD_HEIGHT) return;
     const snowman = WINTER_SCENERY_PLACEMENTS.find(({ id }) => id === 'snowman');
     if (
       winterTheme &&
@@ -1947,6 +1963,10 @@ export default function GardenScreen({
     if (pathRef.current.length === 0) finishPath();
     else setIsPathActive(true);
   };
+
+  useEffect(() => {
+    moveToRef.current = moveTo;
+  });
 
   const enterFarm = () => {
     if (!farmOwned || farmEntryRequestedRef.current || farmTransitioning) return;
@@ -2169,22 +2189,22 @@ export default function GardenScreen({
 
   const findNextPlacementCell = (mode: Exclude<GardenPlacementMode, null>) => {
     const state = useGameStore.getState();
-    const targetPlots = [...PLOT_CELLS, ...state.gardenSoilTiles];
     const candidates: GardenCell[] = [];
-    for (let row = 0; row < MAP_HEIGHT / TILE_SIZE; row += 1) {
-      for (let col = 0; col < MAP_WIDTH / TILE_SIZE; col += 1) {
+    for (let row = 0; row < GARDEN_ROWS; row += 1) {
+      for (let col = 0; col < GARDEN_COLS; col += 1) {
         candidates.push({ col, row });
       }
     }
-    candidates.sort((left, right) => {
-      const distanceToPlots = (cell: GardenCell) =>
-        Math.min(
-          ...targetPlots.map(
-            (plot) => (cell.col - plot.col) ** 2 + (cell.row - plot.row) ** 2,
-          ),
-        );
-      return distanceToPlots(left) - distanceToPlots(right) || left.row - right.row || left.col - right.col;
-    });
+    // Suggest spots around the current view, including the newly expanded lawns.
+    const distanceToCamera = (cell: GardenCell) =>
+      (cell.col + 0.5 - layout.camera.col) ** 2 +
+      (cell.row + 0.5 - layout.camera.row) ** 2;
+    candidates.sort(
+      (left, right) =>
+        distanceToCamera(left) - distanceToCamera(right) ||
+        left.row - right.row ||
+        left.col - right.col,
+    );
     const blockedCells = [
       ...state.gardenSoilTiles,
       ...getBuildBlockedCells(playerPositionRef.current),
@@ -2486,7 +2506,7 @@ export default function GardenScreen({
         onPanResponderGrant: (event) => {
           const worldX = (event.nativeEvent.pageX - layout.offsetX) / layout.scale;
           const worldY = (event.nativeEvent.pageY - layout.offsetY) / layout.scale;
-          if (worldX < 0 || worldX >= MAP_WIDTH || worldY < 0 || worldY >= MAP_HEIGHT) return;
+          if (worldX < 0 || worldX >= GARDEN_WORLD_WIDTH || worldY < 0 || worldY >= GARDEN_WORLD_HEIGHT) return;
           const cell = {
             col: Math.floor(worldX / TILE_SIZE),
             row: Math.floor(worldY / TILE_SIZE),
@@ -2496,7 +2516,7 @@ export default function GardenScreen({
         onPanResponderMove: (event) => {
           const worldX = (event.nativeEvent.pageX - layout.offsetX) / layout.scale;
           const worldY = (event.nativeEvent.pageY - layout.offsetY) / layout.scale;
-          if (worldX < 0 || worldX >= MAP_WIDTH || worldY < 0 || worldY >= MAP_HEIGHT) return;
+          if (worldX < 0 || worldX >= GARDEN_WORLD_WIDTH || worldY < 0 || worldY >= GARDEN_WORLD_HEIGHT) return;
           const cell = {
             col: Math.floor(worldX / TILE_SIZE),
             row: Math.floor(worldY / TILE_SIZE),
@@ -2535,16 +2555,7 @@ export default function GardenScreen({
     : Object.entries(plots).flatMap(([key, plot]) => {
         if (!plot.crop) return [];
         const [col, row] = key.split(',').map(Number);
-        if (
-          !Number.isInteger(col) ||
-          !Number.isInteger(row) ||
-          col < 0 ||
-          col >= 16 ||
-          row < 0 ||
-          row >= 9
-        ) {
-          return [];
-        }
+        if (!isGardenCell({ col, row })) return [];
         const growth = getCropGrowthProgress(plot, cropTimerNow);
         if (!growth) return [];
         return [{
@@ -2651,20 +2662,25 @@ export default function GardenScreen({
         </View>
       ))}
       {snowEnabled && <Snowfall width={width} height={height} />}
-      {gardenPlacementMode === 'shovel' ? null : gardenPlacementMode ? (
+      {gardenPlacementMode === 'shovel' ? (
+        <View
+          style={StyleSheet.absoluteFill}
+          accessibilityLabel="Pan the garden while removing items"
+          {...gardenPanHandlers}
+        />
+      ) : gardenPlacementMode ? (
         <View
           style={StyleSheet.absoluteFill}
           accessibilityLabel="Drag the garden item to choose a spot"
           {...placementPanResponder.panHandlers}
         />
       ) : (
-        <Pressable
+        <View
           style={StyleSheet.absoluteFill}
-          disabled={farmEntryRequested || farmTransitioning}
           accessibilityRole="button"
           accessibilityLabel="Move capybara or select a plot"
-          accessibilityHint="Tap a walkable spot to move, or tap a plot to walk beside and face it."
-          onPress={(event) => moveTo(event.nativeEvent.pageX, event.nativeEvent.pageY)}
+          accessibilityHint="Drag to pan the garden. Tap a walkable spot to move, or tap a plot to walk beside and face it."
+          {...gardenPanHandlers}
         />
       )}
       {!farmActive && !farmOwned && (
@@ -4499,13 +4515,22 @@ function FriendGardenVisitModal({
   const [dogBarking, setDogBarking] = useState(false);
   const [message, setMessage] = useState('');
   const claimBusyRef = useRef(false);
+  const selectCropAtRef = useRef<(x: number, y: number) => void>(() => {});
   const barkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const winterTheme = isChristmasSeason(new Date());
-  const rawScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT, MAX_GARDEN_SCALE);
-  const tilePixels = Math.max(1, Math.floor(TILE_SIZE * rawScale * PixelRatio.get()));
-  const scale = tilePixels / (TILE_SIZE * PixelRatio.get());
-  const offsetX = alignToPixel((width - MAP_WIDTH * scale) / 2);
-  const offsetY = alignToPixel((height - MAP_HEIGHT * scale) / 2);
+  const {
+    layout: gardenLayout,
+    panHandlers: friendGardenPanHandlers,
+  } = useGardenCamera({
+    width,
+    height,
+    player: garden?.player ?? null,
+    enabled: garden !== null,
+    onTap: (x, y) => selectCropAtRef.current(x, y),
+  });
+  const scale = gardenLayout.scale;
+  const offsetX = gardenLayout.offsetX;
+  const offsetY = gardenLayout.offsetY;
   const selectedPlot = selectedPlotKey ? garden?.plots[selectedPlotKey] : null;
 
   useEffect(() => {
@@ -4564,7 +4589,7 @@ function FriendGardenVisitModal({
     if (!garden) return;
     const worldX = (pageX - offsetX) / scale;
     const worldY = (pageY - offsetY) / scale;
-    if (worldX < 0 || worldX >= MAP_WIDTH || worldY < 0 || worldY >= MAP_HEIGHT) return;
+    if (worldX < 0 || worldX >= GARDEN_WORLD_WIDTH || worldY < 0 || worldY >= GARDEN_WORLD_HEIGHT) return;
     const cell = {
       col: Math.floor(worldX / TILE_SIZE),
       row: Math.floor(worldY / TILE_SIZE),
@@ -4597,6 +4622,10 @@ function FriendGardenVisitModal({
     setSelectedPlotKey(key);
     setMessage(`A ripe ${CROPS[plot.crop].label.toLowerCase()} is ready to collect.`);
   };
+
+  useEffect(() => {
+    selectCropAtRef.current = selectCropAt;
+  });
 
   const collectSelectedCrop = async () => {
     if (!garden || !selectedPlotKey || !selectedPlot?.crop || claimBusyRef.current) return;
@@ -4706,14 +4735,12 @@ function FriendGardenVisitModal({
         )}
         {snowEnabled && <Snowfall width={width} height={height} />}
         {garden && (
-          <Pressable
+          <View
             style={StyleSheet.absoluteFill}
             accessibilityRole="button"
             accessibilityLabel="Select a crop in your friend's garden"
-            accessibilityHint="Tap a ripe crop when the guard dog is asleep."
-            onPress={(event) =>
-              selectCropAt(event.nativeEvent.pageX, event.nativeEvent.pageY)
-            }
+            accessibilityHint="Drag to pan. Tap a ripe crop when the guard dog is asleep."
+            {...friendGardenPanHandlers}
           />
         )}
         <View
