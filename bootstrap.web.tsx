@@ -5,6 +5,49 @@ import { initializeWebInstallPrompt } from './webInstall';
 if (typeof document !== 'undefined') {
   document.title = "Capybara's Garden";
 
+  const viewportContent =
+    'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+  let viewportMeta = document.querySelector('meta[name="viewport"]');
+  if (!viewportMeta) {
+    viewportMeta = document.createElement('meta');
+    viewportMeta.setAttribute('name', 'viewport');
+    document.head.appendChild(viewportMeta);
+  }
+  viewportMeta.setAttribute('content', viewportContent);
+
+  let statusBarMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (!statusBarMeta) {
+    statusBarMeta = document.createElement('meta');
+    statusBarMeta.setAttribute('name', 'apple-mobile-web-app-status-bar-style');
+    document.head.appendChild(statusBarMeta);
+  }
+  statusBarMeta.setAttribute('content', 'black-translucent');
+
+  if (!document.getElementById('game-viewport-styles')) {
+    const viewportStyles = document.createElement('style');
+    viewportStyles.id = 'game-viewport-styles';
+    viewportStyles.textContent = `
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      #root {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        touch-action: pan-x pan-y;
+      }
+    `;
+    document.head.appendChild(viewportStyles);
+  }
+
   const manifestLink = document.createElement('link');
   manifestLink.rel = 'manifest';
   manifestLink.href = '/manifest.json';

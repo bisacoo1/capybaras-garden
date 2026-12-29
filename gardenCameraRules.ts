@@ -55,6 +55,18 @@ export const clampGardenCamera = (
   };
 };
 
+// Include the grass just outside the playable world when a wide or tall
+// viewport exposes it. This keeps the background seamless without changing
+// the world bounds or shrinking/enlarging the existing sprites.
+export const getVisibleTileRange = (
+  offset: number,
+  viewportSize: number,
+  tilePixels: number,
+): { first: number; last: number } => ({
+  first: Math.floor(-offset / tilePixels) - 1,
+  last: Math.ceil((viewportSize - offset) / tilePixels) + 1,
+});
+
 export const getGardenCameraLayout = (
   center: GardenCameraCenter,
   viewportWidth: number,
