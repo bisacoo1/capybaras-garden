@@ -31,6 +31,11 @@ import {
   type TroopType,
   troopTrainRemainingMs,
 } from './raidRules';
+import {
+  getBuildingCells,
+  getDefenseFootprintSize,
+  type PlacedBuilding,
+} from './villageRules';
 
 export type RaidTraining = {
   troop: TroopType;
@@ -69,6 +74,8 @@ export type RaidState = {
       gardenSoilTiles: readonly GardenCell[];
       unlockedCells: readonly GardenCell[];
       blockedCells?: readonly GardenCell[];
+      otherBuildings?: readonly PlacedBuilding[];
+      requireUnlocked?: boolean;
     },
   ) => 'placed' | 'not-owned' | 'blocked' | 'invalid';
   removeDefenseAt: (cell: GardenCell) => 'removed' | 'none';
@@ -123,27 +130,55 @@ const sanitizeCount = (value: unknown, fallback = 0): number =>
 
 const sanitizePlacedDefenses = (value: unknown): PlacedDefense[] => {
   if (!Array.isArray(value)) return createEmptyPlacedDefenses();
-  const seen = new Set<string>();
+  const seenIds = new Set<string>();
+  const occupiedCells = new Set<string>();
   const defenses: PlacedDefense[] = [];
   for (const entry of value) {
     const candidate = entry as Partial<PlacedDefense>;
-    const col = candidate?.col;
-    const row = candidate?.row;
     if (
-      candidate &&
-      (candidate.kind === 'archerTower' || candidate.kind === 'crewGuard') &&
-      typeof col === 'number' &&
-      typeof row === 'number' &&
-      col >= 0 &&
-      col < GARDEN_COLS &&
-      row >= 0 &&
-      row < GARDEN_ROWS &&
-      typeof candidate.id === 'string' &&
-      !seen.has(candidate.id)
+      !candidate ||
+      (candidate.kind !== 'archerTower' && candidate.kind !== 'crewGuard') ||
+      typeof candidate.id !== 'string' ||
+      typeof candidate.col !== 'number' ||
+      typeof candidate.row !== 'number' ||
+      !Number.isInteger(candidate.col) ||
+      !Number.isInteger(candidate.row) ||
+      candidate.col < 0 ||
+      candidate.col >= GARDEN_COLS ||
+      candidate.row < 0 ||
+      candidate.row >= GARDEN_ROWS ||
+      seenIds.has(candidate.id)
     ) {
-      seen.add(candidate.id);
-      defenses.push({ id: candidate.id, kind: candidate.kind, col, row });
+      continue;
     }
+    // Version-1 saves contain only anchor coordinates. Keep those as 1x1
+    // defenses; newly placed towers explicitly persist their 3x3 footprint.
+    const footprintSize: 1 | 3 =
+      candidate.kind === 'archerTower' && candidate.footprintSize === 3 ? 3 : 1;
+    const defense: PlacedDefense = {
+      id: candidate.id,
+      kind: candidate.kind,
+      col: candidate.col,
+      row: candidate.row,
+      footprintSize,
+    };
+    const cells = getBuildingCells(defense, footprintSize);
+    const keys = cells.map((item) => `${item.col},${item.row}`);
+    const outside = cells.some(
+      (item) => item.col < 0 || item.col >= GARDEN_COLS || item.row < 0 || item.row >= GARDEN_ROWS,
+    );
+    // Do not discard legacy anchors merely because their old 1x1 footprints
+    // overlap. New footprint-aware entries still reject malformed overlaps.
+    if (
+      cells.length === 0 ||
+      outside ||
+      (footprintSize === 3 && keys.some((key) => occupiedCells.has(key)))
+    ) {
+      continue;
+    }
+    seenIds.add(defense.id);
+    keys.forEach((key) => occupiedCells.add(key));
+    defenses.push(defense);
   }
   return defenses;
 };
@@ -217,13 +252,19 @@ export const useRaidStore = create<RaidState>()(
         const state = get();
         const inventoryKey = kind === 'archerTower' ? 'archerTowers' : 'crewGuards';
         if (state[inventoryKey] <= 0) return 'not-owned';
-        if (!canPlaceDefenseAt(cell, { ...context, otherDefenses: state.placedDefenses })) {
+        if (!canPlaceDefenseAt(cell, { ...context, otherDefenses: state.placedDefenses, kind })) {
           return 'blocked';
         }
         set({
           placedDefenses: [
             ...state.placedDefenses,
-            { id: createDefenseId(), kind, col: cell.col, row: cell.row },
+            {
+              id: createDefenseId(),
+              kind,
+              col: cell.col,
+              row: cell.row,
+              footprintSize: kind === 'archerTower' ? 3 : 1,
+            },
           ],
           [inventoryKey]: state[inventoryKey] - 1,
         });
@@ -231,8 +272,10 @@ export const useRaidStore = create<RaidState>()(
       },
       removeDefenseAt: (cell) => {
         const state = get();
-        const index = state.placedDefenses.findIndex(
-          (defense) => defense.col === cell.col && defense.row === cell.row,
+        const index = state.placedDefenses.findIndex((defense) =>
+          getBuildingCells(defense, getDefenseFootprintSize(defense)).some(
+            (footprintCell) => footprintCell.col === cell.col && footprintCell.row === cell.row,
+          ),
         );
         if (index < 0) return 'none';
         const removed = state.placedDefenses[index];

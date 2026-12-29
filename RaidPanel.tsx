@@ -27,13 +27,7 @@ import {
   type TroopType,
 } from './raidRules';
 
-import { GARDEN_COLS, GARDEN_ROWS } from './gameRules';
-
-// The attack map spans the whole 44x44 village. At panel width each tile is
-// only ~10px, so the grid is one tap surface with absolutely-positioned
-// sprites rather than 1,936 tiny pressable cells.
-const GRID_COLS = GARDEN_COLS;
-const GRID_ROWS = GARDEN_ROWS;
+import IsoAttackMap from './IsoAttackMap';
 
 type Tab = 'defense' | 'barracks' | 'raid' | 'repair';
 
@@ -378,69 +372,14 @@ export default function RaidPanel({
                       })}
                     </View>
 
-                    {(() => {
-                      const attackGridSize = Math.floor(Math.min(panelWidth - 48, 480));
-                      const cellSize = attackGridSize / GRID_COLS;
-                      const spriteSize = Math.max(14, cellSize * 1.8);
-                      return (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Village attack map, 44 by 44 tiles. Tap a tile to deploy the selected troop there."
-                          onPress={(event) => {
-                            const { locationX, locationY } = event.nativeEvent;
-                            const col = Math.floor((locationX / attackGridSize) * GRID_COLS);
-                            const row = Math.floor((locationY / attackGridSize) * GRID_ROWS);
-                            if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return;
-                            if (selectedTarget.defensePositions.some((unit) => unit.col === col && unit.row === row)) return;
-                            handleGridTap(col, row);
-                          }}
-                          style={[styles.attackGrid, { width: attackGridSize, height: attackGridSize }]}
-                        >
-                          {Array.from({ length: GRID_COLS - 1 }, (_, index) => (
-                            <View
-                              key={`v${index}`}
-                              pointerEvents="none"
-                              style={[styles.gridLineV, { left: (index + 1) * cellSize }]}
-                            />
-                          ))}
-                          {Array.from({ length: GRID_ROWS - 1 }, (_, index) => (
-                            <View
-                              key={`h${index}`}
-                              pointerEvents="none"
-                              style={[styles.gridLineH, { top: (index + 1) * cellSize }]}
-                            />
-                          ))}
-                          {selectedTarget.defensePositions.map((defense, index) => (
-                            <Image
-                              key={`defense-${index}-${defense.col}-${defense.row}`}
-                              source={DEFENSE_ART[defense.kind] ?? require('./assets_new/guard_dog/dog/awake_1.png')}
-                              resizeMode="contain"
-                              style={{
-                                position: 'absolute',
-                                left: defense.col * cellSize - (spriteSize - cellSize) / 2,
-                                top: defense.row * cellSize - (spriteSize - cellSize) / 2,
-                                width: spriteSize,
-                                height: spriteSize,
-                              }}
-                            />
-                          ))}
-                          {deployments.map((placement, index) => (
-                            <Image
-                              key={`troop-${index}-${placement.col}-${placement.row}`}
-                              source={TROOP_ART[placement.troop]}
-                              resizeMode="contain"
-                              style={{
-                                position: 'absolute',
-                                left: placement.col * cellSize - (spriteSize - cellSize) / 2,
-                                top: placement.row * cellSize - (spriteSize - cellSize) / 2,
-                                width: spriteSize,
-                                height: spriteSize,
-                              }}
-                            />
-                          ))}
-                        </Pressable>
-                      );
-                    })()}
+                    <IsoAttackMap
+                      width={Math.floor(Math.min(panelWidth - 48, 480))}
+                      defenses={selectedTarget.defensePositions}
+                      deployments={deployments}
+                      defenseArt={DEFENSE_ART}
+                      troopArt={TROOP_ART}
+                      onCellPress={handleGridTap}
+                    />
 
                     <Pressable
                       accessibilityRole="button"

@@ -61,6 +61,16 @@ import {
   type StallPositions,
 } from './gameRules';
 import {
+  buildingAtCell,
+  canPlaceBuilding,
+  createBuildingId,
+  getBuildingDefinition,
+  sanitizePlacedBuildings,
+  type BuildingId,
+  type BuildingPlacementContext,
+  type PlacedBuilding,
+} from './villageRules';
+import {
   FARM_LOT_PRICE,
   FARM_PLOW_TILE_PRICE,
   FARM_SNOW_TRUCK_PRICE,
@@ -150,6 +160,7 @@ export type GameSaveSnapshot = Pick<
   | 'fenceInventory'
   | 'gardenSoilTiles'
   | 'placedGardenFences'
+  | 'placedBuildings'
   | 'unlockedCells'
   | 'stallPositions'
   | 'removedObstacles'
@@ -189,6 +200,7 @@ type GameState = {
   fenceInventory: number;
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
+  placedBuildings: PlacedBuilding[];
   unlockedCells: GardenCell[];
   stallPositions: StallPositions;
   removedObstacles: string[];
@@ -283,6 +295,12 @@ type GameState = {
   resetSave: () => void;
   removeObstacleAt: (cell: GardenCell) => 'removed' | 'none';
   removeSoilTile: (cell: GardenCell) => 'removed' | 'has-crop' | 'none';
+  placeBuilding: (
+    kind: BuildingId,
+    anchor: GardenCell,
+    context?: Omit<BuildingPlacementContext, 'otherBuildings'>,
+  ) => 'placed' | 'blocked' | 'invalid';
+  removeBuildingAt: (cell: GardenCell) => 'removed' | 'none';
   moveStall: (stall: StallId, anchor: GardenCell) => 'moved' | 'blocked';
   removeFenceAt: (cell: GardenCell) => 'removed' | 'none';
   buyLandParcel: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
@@ -341,6 +359,7 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   fenceInventory: state.fenceInventory,
   gardenSoilTiles: state.gardenSoilTiles,
   placedGardenFences: state.placedGardenFences,
+  placedBuildings: state.placedBuildings,
   unlockedCells: state.unlockedCells,
   stallPositions: state.stallPositions,
   removedObstacles: state.removedObstacles,
@@ -381,6 +400,7 @@ const initialState = () => {
     fenceInventory: 0,
     gardenSoilTiles: [],
     placedGardenFences: [],
+    placedBuildings: [],
     unlockedCells: [],
     stallPositions: { ...DEFAULT_STALL_POSITIONS },
     removedObstacles: [],
@@ -906,6 +926,39 @@ export const useGameStore = create<GameState>()(
             (fence) => !(fence.col === cell.col && fence.row === cell.row),
           ),
           fenceInventory: state.fenceInventory + 1,
+        });
+        return 'removed';
+      },
+      placeBuilding: (kind, anchor, context = {}) => {
+        const state = get();
+        const definition = getBuildingDefinition(kind);
+        if (!definition) return 'invalid';
+        const allowed = canPlaceBuilding(definition, anchor, {
+          plots: state.plots,
+          placedFences: state.placedGardenFences,
+          gardenSoilTiles: state.gardenSoilTiles,
+          unlockedCells: state.unlockedCells,
+          player: state.player,
+          stallPositions: state.stallPositions,
+          removedObstacles: state.removedObstacles,
+          ...context,
+          otherBuildings: state.placedBuildings,
+        });
+        if (!allowed) return 'blocked';
+        set({
+          placedBuildings: [
+            ...state.placedBuildings,
+            { id: createBuildingId(), kind: definition.id, col: anchor.col, row: anchor.row },
+          ],
+        });
+        return 'placed';
+      },
+      removeBuildingAt: (cell) => {
+        const state = get();
+        const building = buildingAtCell(cell, state.placedBuildings);
+        if (!building) return 'none';
+        set({
+          placedBuildings: state.placedBuildings.filter((item) => item.id !== building.id),
         });
         return 'removed';
       },
@@ -1541,6 +1594,7 @@ export const useGameStore = create<GameState>()(
           fenceInventory: savedState.fenceInventory ?? 0,
           gardenSoilTiles: savedState.gardenSoilTiles ?? [],
           placedGardenFences: savedState.placedGardenFences ?? [],
+          placedBuildings: sanitizePlacedBuildings(savedState.placedBuildings),
           unlockedCells: savedState.unlockedCells ?? [],
           stallPositions: normalizeStallPositions(savedState.stallPositions),
           removedObstacles: savedState.removedObstacles ?? [],
@@ -1602,6 +1656,10 @@ export const useGameStore = create<GameState>()(
           placedGardenFences: sanitizeFenceArray(
             savedState.placedGardenFences,
             currentState.placedGardenFences,
+          ),
+          placedBuildings: sanitizePlacedBuildings(
+            savedState.placedBuildings,
+            currentState.placedBuildings,
           ),
           unlockedCells: sanitizeCellArray(savedState.unlockedCells, currentState.unlockedCells),
           stallPositions: normalizeStallPositions(savedState.stallPositions),
@@ -1746,6 +1804,7 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
     fenceInventory: state.fenceInventory ?? 0,
     gardenSoilTiles: state.gardenSoilTiles ?? [],
     placedGardenFences: state.placedGardenFences ?? [],
+    placedBuildings: sanitizePlacedBuildings(state.placedBuildings),
     unlockedCells: state.unlockedCells ?? [],
     stallPositions: normalizeStallPositions(state.stallPositions),
     removedObstacles: state.removedObstacles ?? [],

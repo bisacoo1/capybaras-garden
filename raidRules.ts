@@ -1,5 +1,11 @@
 import type { CropType, GardenCell, GardenFencePlacement, GardenPlot } from './gameRules';
 import { isPlayableGardenCell, isUnlockedGardenCell, PLOT_CELLS } from './gameRules.ts';
+import {
+  getBuildingCells,
+  getBuildingDefinition,
+  getDefenseFootprintSize,
+  type PlacedBuilding,
+} from './villageRules.ts';
 
 // --- Troops (trained at the barracks, deployed on raids) -----------------------
 
@@ -473,6 +479,8 @@ export type PlacedDefense = {
   kind: 'archerTower' | 'crewGuard';
   col: number;
   row: number;
+  /** Missing on legacy saves; sanitization writes 1 for those anchors. */
+  footprintSize?: 1 | 3;
 };
 
 export type PlaceableDefenseKind = PlacedDefense['kind'];
@@ -495,8 +503,9 @@ export const countPlacedDefenses = (defenses: readonly PlacedDefense[]): Record<
   return counts;
 };
 
-// A defense can be placed on any free grass cell: not on plots, paths,
-// scenery, soil tiles, fences, the player, or another defense.
+// Defenses use the common footprint table too: archer towers occupy 3x3
+// cells and crew guards remain mobile 1x1 units. Legacy callers keep the
+// parcel gate by default; the village builder can opt into the full 44x44 grid.
 export const canPlaceDefenseAt = (
   cell: GardenCell,
   context: {
@@ -506,30 +515,45 @@ export const canPlaceDefenseAt = (
     otherDefenses: readonly PlacedDefense[];
     unlockedCells: readonly GardenCell[];
     blockedCells?: readonly GardenCell[];
+    otherBuildings?: readonly PlacedBuilding[];
+    kind?: PlaceableDefenseKind;
+    requireUnlocked?: boolean;
   },
 ): boolean => {
-  const { col, row } = cell;
-  if (!isPlayableGardenCell(col, row)) {
+  const footprintSize = context.kind === 'archerTower' ? 3 : 1;
+  const cells = getBuildingCells(cell, footprintSize);
+  if (cells.length === 0 || cells.some((item) => !isPlayableGardenCell(item.col, item.row))) {
     return false;
   }
-  // Defenses defend owned land only: expansion cells stay off-limits until
-  // their parcel is bought (same gate as soil/fence placement).
-  if (!isUnlockedGardenCell(cell, context.unlockedCells)) {
+  if (
+    context.requireUnlocked !== false &&
+    cells.some((item) => !isUnlockedGardenCell(item, context.unlockedCells))
+  ) {
     return false;
   }
-  const blockedCells: GardenCell[] = [
-    ...context.gardenSoilTiles,
-    ...context.otherDefenses.map((defense) => ({ col: defense.col, row: defense.row })),
-    ...(context.blockedCells ?? []),
-  ];
-  const key = `${col},${row}`;
-  return (
-    !Object.prototype.hasOwnProperty.call(context.plots, key) &&
-    !context.gardenSoilTiles.some((soil) => soil.col === col && soil.row === row) &&
-    !context.otherDefenses.some((defense) => defense.col === col && defense.row === row) &&
-    !context.placedFences.some((fence) => fence.col === col && fence.row === row) &&
-    !blockedCells.some((blockedCell) => blockedCell.col === col && blockedCell.row === row)
-  );
+  const keys = new Set(cells.map((item) => `${item.col},${item.row}`));
+  const overlaps = (items: readonly GardenCell[]) =>
+    items.some((item) => keys.has(`${item.col},${item.row}`));
+  if (
+    cells.some((item) => Object.prototype.hasOwnProperty.call(context.plots, `${item.col},${item.row}`)) ||
+    overlaps(context.gardenSoilTiles) ||
+    overlaps(context.placedFences) ||
+    overlaps(context.blockedCells ?? [])
+  ) {
+    return false;
+  }
+  for (const defense of context.otherDefenses) {
+    const otherCells = getBuildingCells(defense, getDefenseFootprintSize(defense));
+    if (otherCells.some((item) => keys.has(`${item.col},${item.row}`))) return false;
+  }
+  for (const building of context.otherBuildings ?? []) {
+    const definition = getBuildingDefinition(building.kind);
+    if (!definition) continue;
+    if (getBuildingCells(building, definition).some((item) => keys.has(`${item.col},${item.row}`))) {
+      return false;
+    }
+  }
+  return true;
 };
 
 // --- Clash-style positional combat --------------------------------------------

@@ -252,6 +252,25 @@ test('canPlaceDefenseAt rejects plots, soil, fences, and occupied cells', () => 
   assert.equal(canPlaceDefenseAt({ col: 3, row: 6 }, baseContext), true, 'free grass');
 });
 
+test('archer tower placement and removal use its full 3x3 footprint', () => {
+  const tower = { id: 'tower', kind: 'archerTower', col: 4, row: 4 };
+  const empty = {
+    plots: {},
+    placedFences: [],
+    gardenSoilTiles: [],
+    otherDefenses: [],
+    unlockedCells: [],
+    blockedCells: [],
+  };
+  assert.equal(canPlaceDefenseAt({ col: 4, row: 4 }, { ...empty, kind: 'archerTower' }), true);
+  assert.equal(canPlaceDefenseAt({ col: 4, row: 5 }, { ...empty, otherDefenses: [tower], kind: 'crewGuard' }), false);
+  assert.equal(canPlaceDefenseAt({ col: 7, row: 4 }, { ...empty, otherDefenses: [tower], kind: 'archerTower' }), true, 'adjacent footprints do not overlap');
+  assert.equal(canPlaceDefenseAt({ col: 6, row: 6 }, { ...empty, otherDefenses: [tower], kind: 'archerTower' }), false, 'overlapping footprints are blocked');
+  assert.equal(canPlaceDefenseAt({ col: 4, row: 0 }, { ...empty, otherBuildings: [{ kind: 'townHall', col: 0, row: 0 }], kind: 'archerTower' }), true);
+  assert.equal(canPlaceDefenseAt({ col: 1, row: 1 }, { ...empty, otherBuildings: [{ kind: 'townHall', col: 0, row: 0 }], kind: 'crewGuard' }), false);
+  assert.equal(canPlaceDefenseAt({ col: 41, row: 41 }, { ...empty, kind: 'archerTower' }), false);
+});
+
 test('countPlacedDefenses tallies towers and guards', () => {
   const defenses = [
     { id: 'a', kind: 'archerTower', col: 1, row: 1 },

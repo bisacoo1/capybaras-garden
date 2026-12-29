@@ -24,6 +24,7 @@ import {
   createEmptyPlots,
 } from './gameRules';
 import { normalizeFarmLotSave } from './farmLotRules';
+import { sanitizePlacedBuildings } from './villageRules';
 import {
   getGirlWardrobeItem,
   normalizeSavedCapybaraType,
@@ -231,6 +232,7 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
     plots: mergeSavedPlots(createEmptyPlots(), (value as Partial<GameSaveSnapshot>).plots),
     gardenSoilTiles: repairedCellArray(record.gardenSoilTiles),
     placedGardenFences: repairedFenceArray(record.placedGardenFences),
+    placedBuildings: sanitizePlacedBuildings(record.placedBuildings),
     unlockedCells: repairedCellArray(record.unlockedCells),
     removedObstacles: repairedStringList(record.removedObstacles),
     expandedParcels: repairedStringList(record.expandedParcels),
