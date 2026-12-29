@@ -94,7 +94,7 @@ import HouseScreen from './HouseScreen';
 import FarmLotScene from './FarmLotScene';
 import { FARM_LOT_PRICE } from './farmLotRules';
 import { useGardenCamera } from './useGardenCamera';
-import { getVisibleTileRange } from './gardenCameraRules';
+import { getGardenCellAtScreen, getVisibleTileRange } from './gardenCameraRules';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
   applyGuardDogCollectionToSyncedSave,
@@ -1153,6 +1153,7 @@ export default function GardenScreen({
   const stalledSeconds = useRef(0);
   const finishPathRef = useRef<() => void>(() => {});
   const moveToRef = useRef<(x: number, y: number) => void>(() => {});
+  const placementLayoutRef = useRef({ offsetX: 0, offsetY: 0, scale: 1 });
   const hintTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wateringTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dogHappyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1423,13 +1424,15 @@ export default function GardenScreen({
     width,
     height,
     player: playerPosition,
-    enabled:
-      !farmActive &&
-      !farmEntryRequested &&
-      !farmTransitioning &&
-      (gardenPlacementMode === null || gardenPlacementMode === 'shovel'),
+    enabled: !farmActive && !farmEntryRequested && !farmTransitioning,
     onTap: (x, y) => {
-      if (gardenPlacementMode === null) moveToRef.current(x, y);
+      if (gardenPlacementMode === null) {
+        moveToRef.current(x, y);
+        return;
+      }
+      if (gardenPlacementMode === 'shovel') return;
+      const cell = getGardenCellAtScreen(x, y, placementLayoutRef.current);
+      if (cell) setPlacementCell(cell);
     },
   });
   const scale = gardenLayout.scale;
@@ -1438,6 +1441,13 @@ export default function GardenScreen({
     () => ({ ...gardenLayout, uiScale }),
     [gardenLayout, uiScale],
   );
+  useEffect(() => {
+    placementLayoutRef.current = {
+      offsetX: gardenLayout.offsetX,
+      offsetY: gardenLayout.offsetY,
+      scale: gardenLayout.scale,
+    };
+  }, [gardenLayout]);
   const switchFarmScene = useCallback(
     (showFarm: boolean) => {
       setFarmTransitioning(true);
@@ -2515,23 +2525,20 @@ export default function GardenScreen({
         onMoveShouldSetPanResponder: () => gardenPlacementMode !== null && gardenPlacementMode !== 'shovel',
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
-          const worldX = (event.nativeEvent.pageX - layout.offsetX) / layout.scale;
-          const worldY = (event.nativeEvent.pageY - layout.offsetY) / layout.scale;
-          if (worldX < 0 || worldX >= GARDEN_WORLD_WIDTH || worldY < 0 || worldY >= GARDEN_WORLD_HEIGHT) return;
-          const cell = {
-            col: Math.floor(worldX / TILE_SIZE),
-            row: Math.floor(worldY / TILE_SIZE),
-          };
-          setPlacementCell(cell);
+          const cell = getGardenCellAtScreen(
+            event.nativeEvent.pageX,
+            event.nativeEvent.pageY,
+            layout,
+          );
+          if (cell) setPlacementCell(cell);
         },
         onPanResponderMove: (event) => {
-          const worldX = (event.nativeEvent.pageX - layout.offsetX) / layout.scale;
-          const worldY = (event.nativeEvent.pageY - layout.offsetY) / layout.scale;
-          if (worldX < 0 || worldX >= GARDEN_WORLD_WIDTH || worldY < 0 || worldY >= GARDEN_WORLD_HEIGHT) return;
-          const cell = {
-            col: Math.floor(worldX / TILE_SIZE),
-            row: Math.floor(worldY / TILE_SIZE),
-          };
+          const cell = getGardenCellAtScreen(
+            event.nativeEvent.pageX,
+            event.nativeEvent.pageY,
+            layout,
+          );
+          if (!cell) return;
           setPlacementCell((current) =>
             current?.col === cell.col && current.row === cell.row ? current : cell,
           );
@@ -2682,8 +2689,9 @@ export default function GardenScreen({
       ) : gardenPlacementMode ? (
         <View
           style={[StyleSheet.absoluteFill, WEB_PAN_STYLE]}
-          accessibilityLabel="Drag the garden item to choose a spot"
-          {...placementPanResponder.panHandlers}
+          accessibilityLabel="Drag the garden to scroll while placing an item"
+          accessibilityHint="Drag empty space to pan. Drag the preview or tap a cell to choose a spot."
+          {...gardenPanHandlers}
         />
       ) : (
         <View
@@ -2759,7 +2767,6 @@ export default function GardenScreen({
         <>
           {gardenPlacementMode !== 'shovel' && gardenPlacementMode !== 'stall' && (
           <View
-            pointerEvents="none"
             style={[
               styles.placementCellHighlight,
               {
@@ -2773,6 +2780,7 @@ export default function GardenScreen({
                   : 'rgba(226, 77, 62, 0.56)',
               },
             ]}
+            {...placementPanResponder.panHandlers}
           >
             <Text style={styles.placementPreviewLabel}>
               {gardenPlacementMode === 'soil'
@@ -2785,7 +2793,6 @@ export default function GardenScreen({
           )}
           {gardenPlacementMode === 'stall' && movingStall && (
             <View
-              pointerEvents="none"
               style={[
                 styles.shovelTarget,
                 {
@@ -2799,6 +2806,7 @@ export default function GardenScreen({
                     : 'rgba(226, 77, 62, 0.5)',
                 },
               ]}
+              {...placementPanResponder.panHandlers}
             >
               <Text style={styles.placementPreviewLabel}>
                 {movingStall === 'market' ? 'Market' : 'Seed shop'}
@@ -3272,8 +3280,8 @@ export default function GardenScreen({
                 ? 'Tap ✓ to clear it · ✕ cancel'
                 : 'Tap something to remove it'
               : placementIsValid
-                ? 'Drag to move · ✓ place · ✕ cancel'
-                : 'Red preview is blocked. Drag to another spot.'}
+                ? 'Drag garden to scroll · tap or drag a spot · ✓/✕'
+                : 'Red preview is blocked. Scroll or choose another spot.'}
           </Text>
         </View>
       )}

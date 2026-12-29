@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   clampCameraAxis,
   getGardenCameraLayout,
+  getGardenCellAtScreen,
   getGardenScale,
   getInitialGardenCamera,
   getPlayerCameraCenter,
@@ -41,6 +42,18 @@ test('a viewport larger than the world centers the complete garden', () => {
   assert.deepEqual(layout.camera, { col: 12, row: 9 });
   assert.equal(layout.offsetX, 112);
   assert.equal(layout.offsetY, 184);
+});
+
+test('screen taps use the current camera offset and stay inside the world', () => {
+  const layout = { offsetX: -48, offsetY: 72, scale: 2 };
+  assert.deepEqual(getGardenCellAtScreen(0, 72, layout), { col: 1, row: 0 });
+  assert.deepEqual(getGardenCellAtScreen(48, 120, layout), { col: 2, row: 1 });
+  assert.deepEqual(getGardenCellAtScreen(0, 72, { ...layout, offsetX: 0 }), {
+    col: 0,
+    row: 0,
+  });
+  assert.equal(getGardenCellAtScreen(-49, 72, layout), null);
+  assert.equal(getGardenCellAtScreen(0, 72, { ...layout, offsetY: 936 }), null);
 });
 
 test('visible grass extends beyond the playable world to fill the viewport', () => {
