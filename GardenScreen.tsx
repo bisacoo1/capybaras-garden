@@ -2236,7 +2236,7 @@ export default function GardenScreen({
         (mode !== 'fence' ||
           canPlayerOccupy(playerPositionRef.current, [
             ...state.placedGardenFences,
-            { ...cell, orientation: 'horizontal' },
+            { ...cell, orientation: fenceOrientation },
           ], state.unlockedCells)),
     );
   };
@@ -2296,6 +2296,15 @@ export default function GardenScreen({
     },
   ];
 
+  const placementItemInventory =
+    gardenPlacementMode === 'soil'
+      ? soilInventory
+      : gardenPlacementMode === 'fence'
+        ? fenceInventory
+        : 0;
+  const placementNeedsPurchase =
+    (gardenPlacementMode === 'soil' || gardenPlacementMode === 'fence') &&
+    placementItemInventory <= 0;
   const placementIsValid =
     gardenPlacementMode === 'shovel'
       ? shovelTarget !== null
@@ -2389,40 +2398,54 @@ export default function GardenScreen({
       confirmStallMove(cell);
       return;
     }
+    const mode = gardenPlacementMode;
+    if (mode === 'soil' || mode === 'fence') {
+      const inventory =
+        mode === 'soil'
+          ? useGameStore.getState().soilInventory
+          : useGameStore.getState().fenceInventory;
+      if (inventory <= 0) {
+        const purchase = mode === 'soil' ? buySoilTile() : buyFenceSegment();
+        if (purchase === 'poor') {
+          playSoundEffect('error');
+          showHint('Not enough coins. Tap ✕ to stop placing.');
+          return;
+        }
+        playSoundEffect('buy');
+      }
+    }
     const result =
-      gardenPlacementMode === 'soil'
+      mode === 'soil'
         ? placeSoilTile(cell, getBuildBlockedCells(playerPositionRef.current))
         : placeFenceSegment(cell, fenceOrientation, getBuildBlockedCells(playerPositionRef.current));
     if (result !== 'placed') {
       playSoundEffect('error');
       showHint(
         result === 'not-owned'
-          ? `Buy a ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'} first.`
+          ? `Buy a ${mode === 'soil' ? 'soil tile' : 'fence segment'} first.`
           : 'Choose empty grass away from paths, plots, and scenery.',
       );
       return;
     }
     playSoundEffect('place_decoration');
-    const mode = gardenPlacementMode;
     const remaining =
       mode === 'soil'
         ? useGameStore.getState().soilInventory
         : useGameStore.getState().fenceInventory;
-    if (remaining <= 0) {
-      setGardenPlacementMode(null);
-      setPlacementCell(null);
-      showHint(mode === 'soil' ? 'Soil tile placed!' : 'Fence segment placed!');
-      return;
-    }
     const nextCell = findNextPlacementCell(mode);
+    // Keep the placement session alive so ✓ can buy and place another item.
+    setPlacementCell(nextCell ?? cell);
     if (!nextCell) {
-      setGardenPlacementMode(null);
-      setPlacementCell(null);
-      showHint('Placed! No empty garden spots remain.');
-      return;
+      showHint('Placed! No empty garden spots remain. Tap ✕ to stop.');
+    } else if (remaining <= 0) {
+      showHint(
+        mode === 'soil'
+          ? 'Soil placed. Tap ✓ to buy and place another, or ✕ to stop.'
+          : 'Fence placed. Tap ✓ to buy and place another, or ✕ to stop.',
+      );
+    } else {
+      showHint(mode === 'soil' ? 'Soil placed. Choose another spot.' : 'Fence placed. Choose another spot.');
     }
-    setPlacementCell(nextCell);
-    showHint(mode === 'soil' ? 'Soil placed. Choose another spot.' : 'Fence placed. Choose another spot.');
   };
 
   const openAnimalRequests = (
@@ -2845,7 +2868,9 @@ export default function GardenScreen({
                   ? 'Remove the selected item'
                   : gardenPlacementMode === 'stall'
                     ? 'Move the stall here'
-                    : `Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`
+                    : placementNeedsPurchase
+                      ? `Buy and place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'} for ${gardenPlacementMode === 'soil' ? GARDEN_SOIL_PRICE : GARDEN_FENCE_PRICE} coins`
+                      : `Place ${gardenPlacementMode === 'soil' ? 'soil tile' : 'fence segment'}`
               }
               accessibilityState={{ disabled: !placementIsValid }}
               disabled={!placementIsValid}
@@ -3279,9 +3304,11 @@ export default function GardenScreen({
               ? shovelTarget
                 ? 'Tap ✓ to clear it · ✕ cancel'
                 : 'Tap something to remove it'
-              : placementIsValid
-                ? 'Drag garden to scroll · tap or drag a spot · ✓/✕'
-                : 'Red preview is blocked. Scroll or choose another spot.'}
+              : !placementIsValid
+                ? 'Red preview is blocked. Scroll or choose another spot.'
+                : placementNeedsPurchase
+                  ? 'Tap ✓ to buy and place another · ✕ to stop'
+                  : 'Drag garden to scroll · tap or drag a spot · ✓/✕'}
           </Text>
         </View>
       )}
