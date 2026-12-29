@@ -38,7 +38,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test:game": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test gameRules.test.mjs guardDog.test.mjs catalog.test.mjs gardenAlerts.test.mjs progressRules.test.mjs accountSync.test.mjs fireworksSeatRules.test.mjs tutorialContent.test.mjs landRules.test.mjs wardrobe.test.mjs farmLotRules.test.mjs crewRules.test.mjs raidRules.test.mjs villageRules.test.mjs",
+    "test:game": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test gameRules.test.mjs guardDog.test.mjs catalog.test.mjs gardenAlerts.test.mjs progressRules.test.mjs accountSync.test.mjs fireworksSeatRules.test.mjs tutorialContent.test.mjs landRules.test.mjs wardrobe.test.mjs farmLotRules.test.mjs crewRules.test.mjs",
     "lint": "expo lint"
   },
   "private": true
