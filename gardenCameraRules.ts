@@ -4,6 +4,7 @@ import {
   GARDEN_COLS,
   GARDEN_ROWS,
   TILE_SIZE,
+  type GardenCell,
   type PlayerPosition,
 } from './gameRules.ts';
 
@@ -80,6 +81,28 @@ export const getGardenCameraLayout = (
     offsetX: viewportWidth / 2 - bounded.col * TILE_SIZE * scale,
     offsetY: viewportHeight / 2 - bounded.row * TILE_SIZE * scale,
     camera: bounded,
+  };
+};
+
+export const getGardenCellAtScreen = (
+  screenX: number,
+  screenY: number,
+  layout: Pick<GardenCameraLayout, 'offsetX' | 'offsetY' | 'scale'>,
+): GardenCell | null => {
+  if (layout.scale <= 0 || !Number.isFinite(layout.scale)) return null;
+  const worldX = (screenX - layout.offsetX) / layout.scale;
+  const worldY = (screenY - layout.offsetY) / layout.scale;
+  if (
+    worldX < 0 ||
+    worldX >= GARDEN_COLS * TILE_SIZE ||
+    worldY < 0 ||
+    worldY >= GARDEN_ROWS * TILE_SIZE
+  ) {
+    return null;
+  }
+  return {
+    col: Math.floor(worldX / TILE_SIZE),
+    row: Math.floor(worldY / TILE_SIZE),
   };
 };
 
