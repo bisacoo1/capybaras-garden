@@ -69,6 +69,28 @@ test('owned farm state survives synced-save normalization', async () => {
   assert.equal(loaded.farmLot.owned, true);
 });
 
+test('expanded garden coordinates survive synced-save normalization', async () => {
+  const userId = 'user-expanded-garden';
+  const save = {
+    ...makeSave({
+      '23,17': { ...emptyPlot, crop: 'carrot', stage: 2, wateredUntil: null },
+    }),
+    gardenSoilTiles: [{ col: 23, row: 17 }],
+    placedGardenFences: [{ col: 22, row: 17, orientation: 'horizontal' }],
+    unlockedCells: [{ col: 20, row: 12 }],
+    player: { col: 22.25, row: 16.25 },
+  };
+  await AsyncStorage.setItem(storageKey(userId), JSON.stringify(save));
+  const loaded = await getLastSyncedSave(userId);
+  assert.equal(loaded.plots['23,17'].crop, 'carrot');
+  assert.deepEqual(loaded.gardenSoilTiles, [{ col: 23, row: 17 }]);
+  assert.deepEqual(loaded.placedGardenFences, [
+    { col: 22, row: 17, orientation: 'horizontal' },
+  ]);
+  assert.deepEqual(loaded.unlockedCells, [{ col: 20, row: 12 }]);
+  assert.deepEqual(loaded.player, { col: 22.25, row: 16.25 });
+});
+
 test('a guard-dog collection clears the matching plot in the saved baseline', async () => {
   const userId = 'user-collect';
   const ripeAt = '2026-12-25T10:00:00.000Z';

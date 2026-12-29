@@ -202,6 +202,44 @@ test('friend garden response validates plot data before exposing it to visitors'
   });
 });
 
+test('friend gardens and notices accept the expanded 24x18 coordinates', () => {
+  const garden = {
+    owner_id: 'owner-id',
+    owner_nickname: 'Mochi',
+    plots: { '23,17': { crop: 'carrot', stage: 2, wateredUntil: null } },
+    garden_soil_tiles: [{ col: 23, row: 17 }],
+    placed_garden_fences: [{ col: 22, row: 17, orientation: 'horizontal' }],
+    player: { col: 22.25, row: 16.25 },
+    facing: 'down',
+    equipped_outfits: { body: null, neck: null, face: null, head: null },
+    dog_status: asleepStatus,
+  };
+  const parsed = parseFriendGarden(garden);
+  assert.equal(parsed?.plots['23,17']?.crop, 'carrot');
+  assert.deepEqual(parsed?.gardenSoilTiles, [{ col: 23, row: 17 }]);
+  assert.deepEqual(parsed?.placedGardenFences, [
+    { col: 22, row: 17, orientation: 'horizontal' },
+  ]);
+  assert.deepEqual(parsed?.player, { col: 22.25, row: 16.25 });
+  assert.equal(
+    parseFriendGarden({ ...garden, player: { col: 24.1, row: 16.25 } }),
+    null,
+  );
+
+  const notice = {
+    notice_id: 12,
+    visitor_nickname: 'Mochi',
+    crop: 'carrot',
+    plot_key: '23,17',
+    collected_at: '2026-12-24T20:00:00Z',
+  };
+  assert.equal(parseGuardDogCollectionNotices([notice])?.[0]?.plotKey, '23,17');
+  assert.equal(
+    parseGuardDogCollectionNotices([{ ...notice, plot_key: '24,17' }]),
+    null,
+  );
+});
+
 test('owner collection notices validate IDs, crops, plot keys, and timestamps', () => {
   const notice = {
     notice_id: 12,
