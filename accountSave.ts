@@ -17,14 +17,11 @@ import { getSupabaseClient } from './supabaseClient';
 import type { GardenCell, GardenFencePlacement } from './gameRules';
 import {
   CROP_TYPES_LIST,
-  GARDEN_COLS,
-  GARDEN_ROWS,
   mergeSavedPlots,
   normalizeStallPositions,
   createEmptyPlots,
 } from './gameRules';
 import { normalizeFarmLotSave } from './farmLotRules';
-import { sanitizePlacedBuildings } from './villageRules';
 import {
   getGirlWardrobeItem,
   normalizeSavedCapybaraType,
@@ -149,7 +146,7 @@ const repairedCellArray = (value: unknown): GardenCell[] => {
     if (!isRecord(cell) || !Number.isInteger(cell.col) || !Number.isInteger(cell.row)) continue;
     const col = Number(cell.col);
     const row = Number(cell.row);
-    if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) continue;
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -167,7 +164,7 @@ const repairedFenceArray = (value: unknown): GardenFencePlacement[] => {
     if (fence.orientation !== 'horizontal' && fence.orientation !== 'vertical') continue;
     const col = Number(fence.col);
     const row = Number(fence.row);
-    if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) continue;
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -186,11 +183,11 @@ const repairedPlayer = (value: unknown): GameSaveSnapshot['player'] => {
   return {
     col:
       typeof record.col === 'number' && Number.isFinite(record.col)
-        ? Math.max(0, Math.min(GARDEN_COLS, record.col))
+        ? Math.max(0, Math.min(16, record.col))
         : 7.5,
     row:
       typeof record.row === 'number' && Number.isFinite(record.row)
-        ? Math.max(0, Math.min(GARDEN_ROWS, record.row))
+        ? Math.max(0, Math.min(9, record.row))
         : 4.5,
   };
 };
@@ -232,7 +229,6 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
     plots: mergeSavedPlots(createEmptyPlots(), (value as Partial<GameSaveSnapshot>).plots),
     gardenSoilTiles: repairedCellArray(record.gardenSoilTiles),
     placedGardenFences: repairedFenceArray(record.placedGardenFences),
-    placedBuildings: sanitizePlacedBuildings(record.placedBuildings),
     unlockedCells: repairedCellArray(record.unlockedCells),
     removedObstacles: repairedStringList(record.removedObstacles),
     expandedParcels: repairedStringList(record.expandedParcels),

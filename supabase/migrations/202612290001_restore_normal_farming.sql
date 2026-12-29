@@ -1,12 +1,8 @@
--- Garden expansion to the CoC-size 44x44 village (1,936 playable tiles,
--- 2,500 tiles including the decorative border). Supersedes
--- validate_player_save from 202612250001 and collect_friend_crop from
--- 202612240010: plot/soil/fence bounds widen from the legacy 16x9 (cols
--- 0-15, rows 0-8) to cols/rows 0-43, the player may stand anywhere in the
--- 44x44 area (0-44 on either axis), and the soil/fence caps rise to 512.
--- Everything else is unchanged. The two bounded-value helpers from
--- 202612250001 are repeated here so this migration also works standalone on
--- a project where that migration was never applied.
+-- Restore the original 16x9 farming save rules after the village expansion.
+-- This forward migration also updates existing databases that applied the expansion migration.
+-- Server-side checks for account saves. The client is not trusted: a modified app could otherwise
+-- write any balance. These checks reject malformed or out-of-range saves; they do not prove that a
+-- particular change was earned (that needs server-side game actions).
 
 create or replace function public.is_bounded_integer(value jsonb, min_value bigint, max_value bigint)
 returns boolean
@@ -108,24 +104,24 @@ begin
     and p_save -> 'gardenSoilTiles' is not null then
     raise exception 'Invalid garden soil tiles.';
   end if;
-  if jsonb_array_length(coalesce(p_save -> 'gardenSoilTiles', '[]'::jsonb)) > 512 then
+  if jsonb_array_length(coalesce(p_save -> 'gardenSoilTiles', '[]'::jsonb)) > 128 then
     raise exception 'Too many garden soil tiles.';
   end if;
   for cell in select value from jsonb_array_elements(coalesce(p_save -> 'gardenSoilTiles', '[]'::jsonb)) loop
-    if not public.is_bounded_integer(cell -> 'col', 0, 43)
-      or not public.is_bounded_integer(cell -> 'row', 0, 43) then
+    if not public.is_bounded_integer(cell -> 'col', 0, 15)
+      or not public.is_bounded_integer(cell -> 'row', 0, 8) then
       raise exception 'Invalid garden soil tile.';
     end if;
   end loop;
 
   if p_save -> 'placedGardenFences' is not null then
     if jsonb_typeof(p_save -> 'placedGardenFences') is distinct from 'array'
-      or jsonb_array_length(p_save -> 'placedGardenFences') > 512 then
+      or jsonb_array_length(p_save -> 'placedGardenFences') > 256 then
       raise exception 'Invalid garden fences.';
     end if;
     for cell in select value from jsonb_array_elements(p_save -> 'placedGardenFences') loop
-      if not public.is_bounded_integer(cell -> 'col', 0, 43)
-        or not public.is_bounded_integer(cell -> 'row', 0, 43)
+      if not public.is_bounded_integer(cell -> 'col', 0, 15)
+        or not public.is_bounded_integer(cell -> 'row', 0, 8)
         or cell ->> 'orientation' not in ('horizontal', 'vertical') then
         raise exception 'Invalid garden fence.';
       end if;
@@ -143,7 +139,7 @@ begin
   end if;
   for item in select key, value from jsonb_each(p_save -> 'plots') loop
     plot := item.value;
-    if item.key !~ '^([0-9]|[12][0-9]|3[0-9]|4[0-3]),([0-9]|[12][0-9]|3[0-9]|4[0-3])$' or not (item.key = any (allowed_plot_keys)) then
+    if item.key !~ '^(0|[1-9]|1[0-5]),[0-8]$' or not (item.key = any (allowed_plot_keys)) then
       raise exception 'A garden plot is on an invalid cell.';
     end if;
     if jsonb_typeof(plot) is distinct from 'object'
@@ -162,8 +158,8 @@ begin
   end loop;
 
   if jsonb_typeof(p_save -> 'player') is distinct from 'object'
-    or not public.is_bounded_number(p_save -> 'player' -> 'col', 0, 44)
-    or not public.is_bounded_number(p_save -> 'player' -> 'row', 0, 44) then
+    or not public.is_bounded_number(p_save -> 'player' -> 'col', 0, 16)
+    or not public.is_bounded_number(p_save -> 'player' -> 'row', 0, 9) then
     raise exception 'Invalid player position.';
   end if;
   if coalesce(p_save ->> 'facing', '') not in ('up', 'down', 'left', 'right')
@@ -262,7 +258,7 @@ begin
   if p_owner_id is null or p_owner_id = current_user_id then
     raise exception 'Choose a different friend''s garden.';
   end if;
-  if p_plot_key is null or p_plot_key !~ '^([0-9]|[12][0-9]|3[0-9]|4[0-3]),([0-9]|[12][0-9]|3[0-9]|4[0-3])$' then
+  if p_plot_key is null or p_plot_key !~ '^(0|[1-9]|1[0-5]),[0-8]$' then
     raise exception 'Choose a garden plot.';
   end if;
   if not exists (
@@ -410,3 +406,6 @@ begin
   );
 end;
 $$;
+
+revoke all on function public.collect_friend_crop(uuid, text, jsonb) from public, anon;
+grant execute on function public.collect_friend_crop(uuid, text, jsonb) to authenticated;

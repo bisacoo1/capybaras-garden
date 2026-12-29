@@ -55,21 +55,9 @@ import {
   ANIMAL_REQUEST_DELAY_MS,
   CROP_TYPES_LIST,
   DAILY_TASKS,
-  GARDEN_COLS,
-  GARDEN_ROWS,
   type StallId,
   type StallPositions,
 } from './gameRules';
-import {
-  buildingAtCell,
-  canPlaceBuilding,
-  createBuildingId,
-  getBuildingDefinition,
-  sanitizePlacedBuildings,
-  type BuildingId,
-  type BuildingPlacementContext,
-  type PlacedBuilding,
-} from './villageRules';
 import {
   FARM_LOT_PRICE,
   FARM_PLOW_TILE_PRICE,
@@ -160,7 +148,6 @@ export type GameSaveSnapshot = Pick<
   | 'fenceInventory'
   | 'gardenSoilTiles'
   | 'placedGardenFences'
-  | 'placedBuildings'
   | 'unlockedCells'
   | 'stallPositions'
   | 'removedObstacles'
@@ -200,7 +187,6 @@ type GameState = {
   fenceInventory: number;
   gardenSoilTiles: GardenCell[];
   placedGardenFences: GardenFencePlacement[];
-  placedBuildings: PlacedBuilding[];
   unlockedCells: GardenCell[];
   stallPositions: StallPositions;
   removedObstacles: string[];
@@ -295,12 +281,6 @@ type GameState = {
   resetSave: () => void;
   removeObstacleAt: (cell: GardenCell) => 'removed' | 'none';
   removeSoilTile: (cell: GardenCell) => 'removed' | 'has-crop' | 'none';
-  placeBuilding: (
-    kind: BuildingId,
-    anchor: GardenCell,
-    context?: Omit<BuildingPlacementContext, 'otherBuildings'>,
-  ) => 'placed' | 'blocked' | 'invalid';
-  removeBuildingAt: (cell: GardenCell) => 'removed' | 'none';
   moveStall: (stall: StallId, anchor: GardenCell) => 'moved' | 'blocked';
   removeFenceAt: (cell: GardenCell) => 'removed' | 'none';
   buyLandParcel: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
@@ -335,8 +315,6 @@ type GameState = {
   harvestFarmTree: (spot: string, now?: number) => 'harvested' | 'empty' | 'not-ready';
   toggleChristmasTheme: (enabled: boolean) => void;
   grantTestingCurrency: (coins: number, gems: number) => void;
-  spendCoins: (amount: number) => boolean;
-  addCoins: (amount: number) => void;
 };
 
 const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
@@ -359,7 +337,6 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   fenceInventory: state.fenceInventory,
   gardenSoilTiles: state.gardenSoilTiles,
   placedGardenFences: state.placedGardenFences,
-  placedBuildings: state.placedBuildings,
   unlockedCells: state.unlockedCells,
   stallPositions: state.stallPositions,
   removedObstacles: state.removedObstacles,
@@ -400,7 +377,6 @@ const initialState = () => {
     fenceInventory: 0,
     gardenSoilTiles: [],
     placedGardenFences: [],
-    placedBuildings: [],
     unlockedCells: [],
     stallPositions: { ...DEFAULT_STALL_POSITIONS },
     removedObstacles: [],
@@ -474,7 +450,7 @@ const sanitizeCellArray = (value: unknown, fallback: GardenCell[]): GardenCell[]
       continue;
     }
     const { col, row } = cell as GardenCell;
-    if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) continue;
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -502,7 +478,7 @@ const sanitizeFenceArray = (
       continue;
     }
     const { col, row, orientation } = fence as GardenFencePlacement;
-    if (col < 0 || col >= GARDEN_COLS || row < 0 || row >= GARDEN_ROWS) continue;
+    if (col < 0 || col >= 16 || row < 0 || row >= 9) continue;
     const key = `${col},${row}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -557,9 +533,9 @@ const sanitizePlayerPosition = (value: unknown, fallback: PlayerPosition): Playe
   const { col, row } = value as Record<string, unknown>;
   return {
     col:
-      typeof col === 'number' && Number.isFinite(col) ? Math.max(0, Math.min(GARDEN_COLS, col)) : fallback.col,
+      typeof col === 'number' && Number.isFinite(col) ? Math.max(0, Math.min(16, col)) : fallback.col,
     row:
-      typeof row === 'number' && Number.isFinite(row) ? Math.max(0, Math.min(GARDEN_ROWS, row)) : fallback.row,
+      typeof row === 'number' && Number.isFinite(row) ? Math.max(0, Math.min(9, row)) : fallback.row,
   };
 };
 
@@ -929,39 +905,6 @@ export const useGameStore = create<GameState>()(
         });
         return 'removed';
       },
-      placeBuilding: (kind, anchor, context = {}) => {
-        const state = get();
-        const definition = getBuildingDefinition(kind);
-        if (!definition) return 'invalid';
-        const allowed = canPlaceBuilding(definition, anchor, {
-          plots: state.plots,
-          placedFences: state.placedGardenFences,
-          gardenSoilTiles: state.gardenSoilTiles,
-          unlockedCells: state.unlockedCells,
-          player: state.player,
-          stallPositions: state.stallPositions,
-          removedObstacles: state.removedObstacles,
-          ...context,
-          otherBuildings: state.placedBuildings,
-        });
-        if (!allowed) return 'blocked';
-        set({
-          placedBuildings: [
-            ...state.placedBuildings,
-            { id: createBuildingId(), kind: definition.id, col: anchor.col, row: anchor.row },
-          ],
-        });
-        return 'placed';
-      },
-      removeBuildingAt: (cell) => {
-        const state = get();
-        const building = buildingAtCell(cell, state.placedBuildings);
-        if (!building) return 'none';
-        set({
-          placedBuildings: state.placedBuildings.filter((item) => item.id !== building.id),
-        });
-        return 'removed';
-      },
       // Shop stalls can be moved to any open grass so the player can organize the farm.
       moveStall: (stall, anchor) => {
         const state = get();
@@ -1289,17 +1232,6 @@ export const useGameStore = create<GameState>()(
         }
         set((state) => ({ coins: state.coins + coins, gems: state.gems + gems }));
       },
-      spendCoins: (amount) => {
-        if (!Number.isSafeInteger(amount) || amount <= 0) return false;
-        const state = get();
-        if (state.coins < amount) return false;
-        set({ coins: state.coins - amount });
-        return true;
-      },
-      addCoins: (amount) => {
-        if (!Number.isSafeInteger(amount) || amount <= 0) return;
-        set((state) => ({ coins: state.coins + amount }));
-      },
       sellHarvest: (crop) => get().sellHarvestBatch({ [crop]: get().harvests[crop] }).sold[crop],
       sellHarvestBatch: (requested, goldenCarrotsRequested = 0) => {
         const state = get();
@@ -1594,7 +1526,6 @@ export const useGameStore = create<GameState>()(
           fenceInventory: savedState.fenceInventory ?? 0,
           gardenSoilTiles: savedState.gardenSoilTiles ?? [],
           placedGardenFences: savedState.placedGardenFences ?? [],
-          placedBuildings: sanitizePlacedBuildings(savedState.placedBuildings),
           unlockedCells: savedState.unlockedCells ?? [],
           stallPositions: normalizeStallPositions(savedState.stallPositions),
           removedObstacles: savedState.removedObstacles ?? [],
@@ -1656,10 +1587,6 @@ export const useGameStore = create<GameState>()(
           placedGardenFences: sanitizeFenceArray(
             savedState.placedGardenFences,
             currentState.placedGardenFences,
-          ),
-          placedBuildings: sanitizePlacedBuildings(
-            savedState.placedBuildings,
-            currentState.placedBuildings,
           ),
           unlockedCells: sanitizeCellArray(savedState.unlockedCells, currentState.unlockedCells),
           stallPositions: normalizeStallPositions(savedState.stallPositions),
@@ -1804,7 +1731,6 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
     fenceInventory: state.fenceInventory ?? 0,
     gardenSoilTiles: state.gardenSoilTiles ?? [],
     placedGardenFences: state.placedGardenFences ?? [],
-    placedBuildings: sanitizePlacedBuildings(state.placedBuildings),
     unlockedCells: state.unlockedCells ?? [],
     stallPositions: normalizeStallPositions(state.stallPositions),
     removedObstacles: state.removedObstacles ?? [],
