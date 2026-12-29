@@ -17,6 +17,7 @@ import {
   useWindowDimensions,
   type ImageStyle,
   type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import {
   Atlas,
@@ -93,6 +94,7 @@ import HouseScreen from './HouseScreen';
 import FarmLotScene from './FarmLotScene';
 import { FARM_LOT_PRICE } from './farmLotRules';
 import { useGardenCamera } from './useGardenCamera';
+import { getVisibleTileRange } from './gardenCameraRules';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import {
   applyGuardDogCollectionToSyncedSave,
@@ -345,6 +347,9 @@ const GOLDEN_CARROT_ART = {
 };
 
 const alignToPixel = (value: number) => PixelRatio.roundToNearestPixel(value);
+// React Native's shared style types do not include this web-only gesture option.
+const WEB_PAN_STYLE =
+  Platform.OS === 'web' ? ({ touchAction: 'none' } as unknown as ViewStyle) : null;
 const outfitLabel = (id: string) =>
   id.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
 const cropLabel = (crop: CropType, quantity: number) =>
@@ -590,10 +595,16 @@ function GardenCanvas({
   const grassCells: Cell[] = [];
   const flowerCells: Cell[] = [];
   const tileSize = TILE_SIZE * scale;
-  const firstVisibleCol = Math.max(0, Math.floor(-offsetX / tileSize) - 1);
-  const lastVisibleCol = Math.min(GARDEN_COLS - 1, Math.ceil((viewportWidth - offsetX) / tileSize) + 1);
-  const firstVisibleRow = Math.max(0, Math.floor(-offsetY / tileSize) - 1);
-  const lastVisibleRow = Math.min(GARDEN_ROWS - 1, Math.ceil((viewportHeight - offsetY) / tileSize) + 1);
+  const { first: firstVisibleCol, last: lastVisibleCol } = getVisibleTileRange(
+    offsetX,
+    viewportWidth,
+    tileSize,
+  );
+  const { first: firstVisibleRow, last: lastVisibleRow } = getVisibleTileRange(
+    offsetY,
+    viewportHeight,
+    tileSize,
+  );
   for (let row = firstVisibleRow; row <= lastVisibleRow; row += 1) {
     for (let col = firstVisibleCol; col <= lastVisibleCol; col += 1) {
       grassCells.push({ col, row });
@@ -2664,19 +2675,19 @@ export default function GardenScreen({
       {snowEnabled && <Snowfall width={width} height={height} />}
       {gardenPlacementMode === 'shovel' ? (
         <View
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, WEB_PAN_STYLE]}
           accessibilityLabel="Pan the garden while removing items"
           {...gardenPanHandlers}
         />
       ) : gardenPlacementMode ? (
         <View
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, WEB_PAN_STYLE]}
           accessibilityLabel="Drag the garden item to choose a spot"
           {...placementPanResponder.panHandlers}
         />
       ) : (
         <View
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, WEB_PAN_STYLE]}
           accessibilityRole="button"
           accessibilityLabel="Move capybara or select a plot"
           accessibilityHint="Drag to pan the garden. Tap a walkable spot to move, or tap a plot to walk beside and face it."
@@ -4736,7 +4747,7 @@ function FriendGardenVisitModal({
         {snowEnabled && <Snowfall width={width} height={height} />}
         {garden && (
           <View
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, WEB_PAN_STYLE]}
             accessibilityRole="button"
             accessibilityLabel="Select a crop in your friend's garden"
             accessibilityHint="Drag to pan. Tap a ripe crop when the guard dog is asleep."

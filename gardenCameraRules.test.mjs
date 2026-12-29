@@ -6,6 +6,7 @@ import {
   getGardenScale,
   getInitialGardenCamera,
   getPlayerCameraCenter,
+  getVisibleTileRange,
 } from './gardenCameraRules.ts';
 
 test('camera scale preserves the original garden sprite size', () => {
@@ -23,7 +24,7 @@ test('camera follows the player center and starts at the original garden core', 
   });
 });
 
-test('camera clamps each axis without showing beyond the 24x18 world', () => {
+test('camera clamps each axis to the 24x18 playable world', () => {
   assert.equal(clampCameraAxis(-10, 10, 24), 5);
   assert.equal(clampCameraAxis(100, 10, 24), 19);
   assert.equal(clampCameraAxis(100, 30, 24), 12);
@@ -40,4 +41,20 @@ test('a viewport larger than the world centers the complete garden', () => {
   assert.deepEqual(layout.camera, { col: 12, row: 9 });
   assert.equal(layout.offsetX, 112);
   assert.equal(layout.offsetY, 184);
+});
+
+test('visible grass extends beyond the playable world to fill the viewport', () => {
+  const layout = getGardenCameraLayout({ col: 12, row: 9 }, 390, 844, 1);
+  const columns = getVisibleTileRange(layout.offsetX, 390, layout.tilePixels);
+  const rows = getVisibleTileRange(layout.offsetY, 844, layout.tilePixels);
+
+  assert.ok(columns.first <= Math.floor(-layout.offsetX / layout.tilePixels));
+  assert.ok(columns.last >= Math.ceil((390 - layout.offsetX) / layout.tilePixels) - 1);
+  assert.ok(rows.first < 0);
+  assert.ok(rows.last >= 18);
+  assert.equal(layout.tilePixels, 24);
+
+  const wide = getVisibleTileRange(112, 800, 24);
+  assert.ok(wide.first < 0);
+  assert.ok(wide.last >= 24);
 });

@@ -57,6 +57,7 @@ export function useGardenCamera({
     camera: GardenCameraCenter;
   } | null>(null);
   const panningRef = useRef(false);
+  const multiTouchRef = useRef(false);
   const scale = getGardenScale(width, height, PixelRatio.get());
 
   useEffect(() => {
@@ -134,6 +135,12 @@ export function useGardenCamera({
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
           if (!enabledRef.current) return;
+          multiTouchRef.current = (event.nativeEvent.touches?.length ?? 1) > 1;
+          if (multiTouchRef.current) {
+            panStartRef.current = null;
+            panningRef.current = false;
+            return;
+          }
           const { pageX, pageY } = event.nativeEvent;
           panStartRef.current = {
             x: pageX,
@@ -142,7 +149,14 @@ export function useGardenCamera({
           };
           panningRef.current = false;
         },
-        onPanResponderMove: (_event, gestureState: PanResponderGestureState) => {
+        onPanResponderMove: (event, gestureState: PanResponderGestureState) => {
+          if ((event.nativeEvent.touches?.length ?? 1) > 1) {
+            multiTouchRef.current = true;
+            panStartRef.current = null;
+            panningRef.current = false;
+            return;
+          }
+          if (multiTouchRef.current) return;
           const start = panStartRef.current;
           if (!start || !enabledRef.current) return;
           if (Math.hypot(gestureState.dx, gestureState.dy) > 8) panningRef.current = true;
@@ -154,16 +168,22 @@ export function useGardenCamera({
           });
         },
         onPanResponderRelease: (event) => {
+          const touchCount =
+            (event.nativeEvent.touches?.length ?? 0) +
+            (event.nativeEvent.changedTouches?.length ?? 0);
+          if (touchCount > 1) multiTouchRef.current = true;
           const start = panStartRef.current;
-          if (start && enabledRef.current && !panningRef.current) {
+          if (start && enabledRef.current && !panningRef.current && !multiTouchRef.current) {
             onTapRef.current(event.nativeEvent.pageX, event.nativeEvent.pageY);
           }
           panStartRef.current = null;
           panningRef.current = false;
+          multiTouchRef.current = false;
         },
         onPanResponderTerminate: () => {
           panStartRef.current = null;
           panningRef.current = false;
+          multiTouchRef.current = false;
         },
       }),
     );
