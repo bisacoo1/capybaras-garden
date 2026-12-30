@@ -113,6 +113,23 @@ function AppContent() {
   const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
   const showMaintenanceNote =
     isMaintenanceNoteWindow(new Date()) && !maintenanceDismissed;
+  // Fit the 1920x1080 maintenance art inside any screen (never crop the panel):
+  // scale to the tighter dimension and center it on a matching navy backdrop.
+  const maintenanceFitScale = Math.min(width / 1920, height / 1080);
+  const maintenanceImageWidth = 1920 * maintenanceFitScale;
+  const maintenanceImageHeight = 1080 * maintenanceFitScale;
+  const maintenanceButtonBottom = Math.max(8, (height - maintenanceImageHeight) / 2 + 10);
+  const closeMaintenanceApp = () => {
+    playSoundEffect('button_tap');
+    if (Platform.OS === 'web') {
+      window.close();
+      // Browsers block closing tabs they did not open; fall back to the menu
+      // (Play stays gated until 8 PM) instead of trapping the player.
+      setMaintenanceDismissed(true);
+      return;
+    }
+    BackHandler.exitApp();
+  };
   const [panel, setPanel] = useState<MenuPanel>(null);
   const [showInstallPrompt, setShowInstallPrompt] = useState(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
@@ -545,17 +562,16 @@ function AppContent() {
           <View style={styles.maintenanceOverlay}>
             <Image
               source={require('./assets_new/capybara_newyear/maintenance_screen.png')}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
+              style={{ width: maintenanceImageWidth, height: maintenanceImageHeight }}
+              resizeMode="contain"
             />
-            <View style={styles.maintenanceGotItWrap}>
+            <View
+              style={[styles.maintenanceGotItWrap, { bottom: maintenanceButtonBottom }]}
+            >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Got it"
-                onPress={() => {
-                  playSoundEffect('button_tap');
-                  setMaintenanceDismissed(true);
-                }}
+                accessibilityLabel="Got it, close the app"
+                onPress={closeMaintenanceApp}
                 style={styles.maintenanceButton}
               >
                 <Text style={styles.maintenanceButtonText}>Got it</Text>
@@ -806,6 +822,9 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#20264e',
     zIndex: 50,
   },
   maintenanceGotItWrap: {
