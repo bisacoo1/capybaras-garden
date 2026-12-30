@@ -1067,16 +1067,6 @@ function GardenCanvas({
               style="stroke"
               strokeWidth={strokeWidth}
             />
-            {progress === 1 && (
-              <Circle
-                cx={centerX}
-                cy={centerY}
-                r={radius}
-                color={progressColor}
-                style="stroke"
-                strokeWidth={strokeWidth}
-              />
-            )}
             {arc && (
               <Path
                 path={arc}
@@ -2979,6 +2969,21 @@ export default function GardenScreen({
       ? { ...equippedOutfits, head: 'party_hat_red' }
       : equippedOutfits;
   const countdown = getNewYearCountdownParts(clockNow);
+  const dayNightClockLabel = new Date(clockNow).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  const clockNowDate = new Date(clockNow);
+  const clockHours = clockNowDate.getHours();
+  const clockMinutes = clockNowDate.getMinutes();
+  const clockSeconds = clockNowDate.getSeconds();
+  const clockMs = clockNowDate.getMilliseconds();
+  const clockHourAngle =
+    (clockHours % 12) * 30 + clockMinutes * 0.5 + clockSeconds * (0.5 / 60);
+  const clockMinuteAngle = clockMinutes * 6 + clockSeconds * 0.1;
+  const clockSecondAngle = clockSeconds * 6 + clockMs * 0.006;
+  const isGardenNight = isNightTime(clockNow);
   const celebrationYearKey = getLocalNewYearKey(clockNow);
   const showCelebration =
     newYearTheme &&
@@ -3103,6 +3108,97 @@ export default function GardenScreen({
         <SnowConfettiOverlay width={width} height={height} />
       ) : (
         snowEnabled && <Snowfall width={width} height={height} />
+      )}
+      {newYearTheme && (
+        <View
+          pointerEvents="none"
+          style={styles.dayNightIndicator}
+          accessibilityLabel={
+            isGardenNight
+              ? `Night time in the garden, ${dayNightClockLabel}`
+              : `Daytime in the garden, ${dayNightClockLabel}`
+          }
+        >
+          <View
+            style={[
+              styles.clockFace,
+              isGardenNight ? styles.clockFaceNight : styles.clockFaceDay,
+            ]}
+          >
+            {Array.from({ length: 12 }, (_, index) => (
+              <View
+                key={index}
+                style={[
+                  StyleSheet.absoluteFill,
+                  { transform: [{ rotate: `${index * 30}deg` }] },
+                ]}
+                pointerEvents="none"
+              >
+                <View
+                  style={[
+                    styles.clockTick,
+                    isGardenNight ? styles.clockTickNight : styles.clockTickDay,
+                  ]}
+                />
+              </View>
+            ))}
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { transform: [{ rotate: `${clockHourAngle}deg` }] },
+              ]}
+              pointerEvents="none"
+            >
+              <View
+                style={[
+                  styles.clockHand,
+                  styles.clockHandHour,
+                  isGardenNight ? styles.clockHandNightColor : styles.clockHandDayColor,
+                ]}
+              />
+            </View>
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { transform: [{ rotate: `${clockMinuteAngle}deg` }] },
+              ]}
+              pointerEvents="none"
+            >
+              <View
+                style={[
+                  styles.clockHand,
+                  styles.clockHandMinute,
+                  isGardenNight ? styles.clockHandNightColor : styles.clockHandDayColor,
+                ]}
+              />
+            </View>
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { transform: [{ rotate: `${clockSecondAngle}deg` }] },
+              ]}
+              pointerEvents="none"
+            >
+              <View
+                style={[styles.clockHand, styles.clockHandSecond, styles.clockHandSecondColor]}
+              />
+            </View>
+            <View
+              style={[
+                styles.clockCenter,
+                isGardenNight ? styles.clockHandNightColor : styles.clockHandDayColor,
+              ]}
+            />
+          </View>
+          <Text
+            style={[
+              styles.dayNightIndicatorText,
+              isGardenNight ? styles.dayNightIndicatorNightText : null,
+            ]}
+          >
+            {isGardenNight ? '🌙 NIGHT' : '☀️ DAY'}
+          </Text>
+        </View>
       )}
       {newYearTheme && isNightTime(clockNow) && (
         <View
@@ -6646,6 +6742,67 @@ const styles = StyleSheet.create({
   friendGardenCollectIcon: { width: 38, height: 38, resizeMode: 'contain' },
   friendGardenCollectText: { color: '#573722', fontSize: 12, fontWeight: '900' },
   newYearNightTint: { backgroundColor: 'rgba(18, 31, 78, 0.34)', zIndex: 1 },
+  dayNightIndicator: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    alignItems: 'center',
+    zIndex: 6,
+  },
+  clockFace: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 3,
+  },
+  clockFaceDay: {
+    backgroundColor: 'rgba(255, 246, 227, 0.95)',
+    borderColor: '#f2a541',
+  },
+  clockFaceNight: {
+    backgroundColor: 'rgba(24, 38, 88, 0.92)',
+    borderColor: '#8aa0d6',
+  },
+  clockTick: {
+    position: 'absolute',
+    top: 3,
+    left: '50%',
+    width: 3,
+    height: 7,
+    marginLeft: -1.5,
+    borderRadius: 1.5,
+  },
+  clockTickDay: { backgroundColor: '#8a6a3a' },
+  clockTickNight: { backgroundColor: '#8aa0d6' },
+  clockHand: {
+    position: 'absolute',
+    bottom: '50%',
+    left: '50%',
+    borderRadius: 2,
+  },
+  clockHandHour: { width: 3.5, height: 18, marginLeft: -1.75 },
+  clockHandMinute: { width: 2.5, height: 24, marginLeft: -1.25 },
+  clockHandSecond: { width: 1.5, height: 27, marginLeft: -0.75 },
+  clockHandDayColor: { backgroundColor: '#4a3b24' },
+  clockHandNightColor: { backgroundColor: '#e8ecff' },
+  clockHandSecondColor: { backgroundColor: '#d64545' },
+  clockCenter: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    width: 9,
+    height: 9,
+    marginTop: -4.5,
+    marginLeft: -4.5,
+    borderRadius: 4.5,
+  },
+  dayNightIndicatorText: {
+    color: '#25305a',
+    fontSize: 12,
+    fontWeight: '900',
+    marginTop: 5,
+  },
+  dayNightIndicatorNightText: { color: '#e8ecff' },
   torototImage: { position: 'absolute', zIndex: 5 },
   fullscreenCountdown: {
     ...StyleSheet.absoluteFill,
