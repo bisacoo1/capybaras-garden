@@ -364,6 +364,10 @@ export type Database = {
         Args: { p_expected_save: Json | null; p_new_save: Json };
         Returns: boolean;
       };
+      claim_new_year_reward: {
+        Args: { p_expected_save: Json | null };
+        Returns: Json | null;
+      };
       list_my_friend_gifts: {
         Args: Record<PropertyKey, never>;
         Returns: {

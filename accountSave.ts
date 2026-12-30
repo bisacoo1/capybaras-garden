@@ -25,6 +25,8 @@ import {
   createEmptyPlots,
 } from './gameRules';
 import { normalizeFarmLotSave } from './farmLotRules';
+import { normalizeFishingProgress } from './fishingRules';
+import { sanitizeNewYearProgress } from './newYearRules';
 import {
   getGirlWardrobeItem,
   normalizeSavedCapybaraType,
@@ -236,6 +238,8 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
     expandedParcels: repairedStringList(record.expandedParcels),
     stallPositions: normalizeStallPositions(record.stallPositions),
     farmLot: normalizeFarmLotSave(record.farmLot),
+    fishing: normalizeFishingProgress(record.fishing),
+    newYear: sanitizeNewYearProgress(record.newYear),
     appliedFriendGiftIds: repairedStringList(record.appliedFriendGiftIds),
     selectedCapybara: normalizeSavedCapybaraType(
       (value as Partial<GameSaveSnapshot>).selectedCapybara,

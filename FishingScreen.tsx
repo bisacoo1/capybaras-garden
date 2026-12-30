@@ -1,0 +1,1098 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useGameStore } from './gameStore';
+import { playSoundEffect } from './soundEffects';
+import { WARDROBE_SLOTS } from './wardrobe';
+import { WARDROBE_ITEM_ASSETS } from './wardrobeAssets';
+import { GIRL_WARDROBE_SLOTS } from './girlWardrobe';
+import { GIRL_WARDROBE_ITEM_ASSETS } from './girlWardrobeAssets';
+import {
+  FISHING_CATCHES,
+  FISHING_RODS,
+  FISHING_ROD_ORDER,
+  FISHING_SPECIES_ORDER,
+  advanceFishingMarker,
+  getFishingCastsRemaining,
+  getFishingInventoryCounts,
+  getFishingReelDifficulty,
+  getRandomFishingReelZoneStart,
+  isFishingMarkerInZone,
+  type FishingCatchId,
+  type FishingPendingCatch,
+  type FishingRodId,
+  type FishingSpeciesId,
+} from './fishingRules';
+import {
+  FISHING_EFFECT_ASSETS,
+  FISHING_FISH_ASSETS,
+  FISHING_ROD_ASSETS,
+  FISHING_ROD_ICON_ASSETS,
+  FISHING_SCENE_ASSETS,
+  FISHING_SILHOUETTE_ASSETS,
+  FISHING_UI_ASSETS,
+} from './fishingAssets';
+
+const DESIGN_W = 2304;
+const DESIGN_H = 1296;
+
+type Phase =
+  | 'idle'
+  | 'casting1'
+  | 'casting2'
+  | 'waiting'
+  | 'bite'
+  | 'reeling'
+  | 'caught'
+  | 'escaped';
+
+type RodPose = 'rod_cast_1' | 'rod_cast_2' | 'rod_idle' | 'rod_bite' | 'rod_reel';
+
+const CAPY_X = 1500;
+const CAPY_Y = 600;
+const CAPY_SIZE = 380;
+const BOBBER_X = 1060;
+const BOBBER_Y = 820;
+const REEL_BAR_X = 620;
+const REEL_BAR_W = 1060;
+const REEL_BAR_Y = 1140;
+
+const SHADOWS = [
+  { y: 920, speed: 42, offset: 0.1 },
+  { y: 1000, speed: 30, offset: 0.45 },
+  { y: 1080, speed: 54, offset: 0.8 },
+];
+
+export default function FishingScreen({ onExit }: { onExit: () => void }) {
+  const { width, height } = useWindowDimensions();
+  const fishing = useGameStore((state) => state.fishing);
+  const coins = useGameStore((state) => state.coins);
+  const selectedCapybara = useGameStore((state) => state.selectedCapybara);
+  const equippedOutfits = useGameStore((state) => state.equippedOutfits);
+  const girlEquippedOutfits = useGameStore((state) => state.girlEquippedOutfits);
+  const startFishingCast = useGameStore((state) => state.startFishingCast);
+  const completeFishingCatch = useGameStore((state) => state.completeFishingCatch);
+  const buyFishingRod = useGameStore((state) => state.buyFishingRod);
+  const equipFishingRod = useGameStore((state) => state.equipFishingRod);
+
+  const boxW = Math.min(width, (height * DESIGN_W) / DESIGN_H);
+  const boxH = (boxW * DESIGN_H) / DESIGN_W;
+  const s = boxW / DESIGN_W;
+  const X = (value: number) => value * s;
+
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [rodPose, setRodPose] = useState<RodPose | null>(null);
+  const [pending, setPending] = useState<FishingPendingCatch | null>(null);
+  const [caughtRecord, setCaughtRecord] = useState<FishingPendingCatch | null>(null);
+  const [modal, setModal] = useState<'album' | 'upgrade' | null>(null);
+  const [marker, setMarker] = useState(0.15);
+  const [zoneStart, setZoneStart] = useState(0.4);
+  const [hits, setHits] = useState(0);
+  const [misses, setMisses] = useState(0);
+  const [message, setMessage] = useState<string | null>(null);
+  const [shadowTick, setShadowTick] = useState(0);
+
+  const phaseRef = useRef<Phase>('idle');
+  const pendingRef = useRef<FishingPendingCatch | null>(null);
+  const rodRef = useRef<FishingRodId>(fishing.equippedRod);
+  const markerRef = useRef({ position: 0.15, direction: 1 as 1 | -1 });
+  const zoneRef = useRef({ start: 0.4, fraction: 0.3 });
+  const hitsRef = useRef(0);
+  const missesRef = useRef(0);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reelFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setPhaseBoth = useCallback((next: Phase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
+
+  const later = useCallback((fn: () => void, ms: number) => {
+    const timer = setTimeout(fn, ms);
+    timersRef.current.push(timer);
+    return timer;
+  }, []);
+
+  const showMessage = useCallback(
+    (text: string) => {
+      setMessage(text);
+      if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
+      messageTimerRef.current = setTimeout(() => setMessage(null), 2400);
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
+      timersRef.current.forEach(clearTimeout);
+      if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
+      if (reelFlashTimerRef.current) clearTimeout(reelFlashTimerRef.current);
+    },
+    [],
+  );
+
+  // Drifting fish shadows while the scene is waiting for a bite.
+  useEffect(() => {
+    if (phase !== 'waiting' && phase !== 'bite') return;
+    const timer = setInterval(() => setShadowTick((tick) => tick + 1), 50);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  const resetToIdle = useCallback(() => {
+    pendingRef.current = null;
+    setPending(null);
+    setRodPose(null);
+    setCaughtRecord(null);
+    setPhaseBoth('idle');
+  }, [setPhaseBoth]);
+
+  const escapeCatch = useCallback(() => {
+    playSoundEffect('fishing_escape');
+    setPhaseBoth('escaped');
+    later(() => {
+      if (phaseRef.current === 'escaped') resetToIdle();
+    }, 1300);
+  }, [later, resetToIdle, setPhaseBoth]);
+
+  const finishCatch = useCallback(() => {
+    const current = pendingRef.current;
+    if (!current) return;
+    completeFishingCatch(current);
+    setCaughtRecord(current);
+    setRodPose('rod_reel');
+    setPhaseBoth('caught');
+    const definition = FISHING_CATCHES[current.id];
+    const rare = definition.stars >= 4 || current.id === 'treasure_chest';
+    playSoundEffect(rare ? 'fishing_rare_catch' : 'fishing_catch');
+    playSoundEffect('fishing_splash');
+  }, [completeFishingCatch, setPhaseBoth]);
+
+  const startReeling = useCallback(() => {
+    const current = pendingRef.current;
+    if (!current) return;
+    const difficulty = getFishingReelDifficulty(current.id);
+    zoneRef.current = {
+      start: getRandomFishingReelZoneStart(difficulty.zoneFraction),
+      fraction: difficulty.zoneFraction,
+    };
+    markerRef.current = { position: 0.08, direction: 1 };
+    hitsRef.current = 0;
+    missesRef.current = 0;
+    setZoneStart(zoneRef.current.start);
+    setMarker(markerRef.current.position);
+    setHits(0);
+    setMisses(0);
+    setRodPose('rod_idle');
+    setPhaseBoth('reeling');
+  }, [setPhaseBoth]);
+
+  // Marker sweep while reeling.
+  useEffect(() => {
+    if (phase !== 'reeling') return;
+    const current = pendingRef.current;
+    if (!current) return;
+    const difficulty = getFishingReelDifficulty(current.id);
+    let lastTimestamp = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const deltaSeconds = Math.min(0.1, (now - lastTimestamp) / 1000);
+      lastTimestamp = now;
+      const advanced = advanceFishingMarker(
+        markerRef.current.position,
+        markerRef.current.direction,
+        deltaSeconds,
+        difficulty.markerSpeedPerSecond,
+      );
+      markerRef.current = advanced;
+      setMarker(advanced.position);
+    }, 16);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  const beginWaiting = useCallback(() => {
+    setRodPose('rod_idle');
+    setPhaseBoth('waiting');
+    const biteDelay = 2000 + Math.random() * 6000;
+    later(() => {
+      if (phaseRef.current !== 'waiting') return;
+      setRodPose('rod_bite');
+      setPhaseBoth('bite');
+      playSoundEffect('fishing_bite');
+      later(() => {
+        if (phaseRef.current !== 'bite') return;
+        escapeCatch();
+      }, 1000);
+    }, biteDelay);
+  }, [escapeCatch, later, setPhaseBoth]);
+
+  const handleCast = useCallback(() => {
+    if (phaseRef.current !== 'idle') return;
+    const outcome = startFishingCast();
+    if (outcome.result === 'limit') {
+      playSoundEffect('error');
+      showMessage('No casts left today — come back tomorrow!');
+      return;
+    }
+    rodRef.current = outcome.rodId;
+    pendingRef.current = outcome.pendingCatch;
+    setPending(outcome.pendingCatch);
+    setCaughtRecord(null);
+    setRodPose('rod_cast_1');
+    setPhaseBoth('casting1');
+    playSoundEffect('fishing_cast');
+    later(() => {
+      if (phaseRef.current !== 'casting1') return;
+      setRodPose('rod_cast_2');
+      setPhaseBoth('casting2');
+    }, 420);
+    later(() => {
+      if (phaseRef.current !== 'casting2') return;
+      playSoundEffect('fishing_splash');
+      beginWaiting();
+    }, 880);
+  }, [beginWaiting, later, setPhaseBoth, showMessage, startFishingCast]);
+
+  const handleReelTap = useCallback(() => {
+    if (phaseRef.current !== 'reeling') return;
+    const inZone = isFishingMarkerInZone(
+      markerRef.current.position,
+      zoneRef.current.start,
+      zoneRef.current.fraction,
+    );
+    if (inZone) {
+      hitsRef.current += 1;
+      setHits(hitsRef.current);
+      playSoundEffect('fishing_reel');
+      playSoundEffect('fishing_splash');
+      setRodPose('rod_reel');
+      if (reelFlashTimerRef.current) clearTimeout(reelFlashTimerRef.current);
+      reelFlashTimerRef.current = setTimeout(() => {
+        if (phaseRef.current === 'reeling') setRodPose('rod_idle');
+      }, 380);
+      const current = pendingRef.current;
+      if (current) {
+        const difficulty = getFishingReelDifficulty(current.id);
+        zoneRef.current.start = getRandomFishingReelZoneStart(difficulty.zoneFraction);
+        setZoneStart(zoneRef.current.start);
+      }
+      if (hitsRef.current >= 3) finishCatch();
+    } else {
+      missesRef.current += 1;
+      setMisses(missesRef.current);
+      playSoundEffect('error');
+      if (missesRef.current >= 2) escapeCatch();
+    }
+  }, [escapeCatch, finishCatch]);
+
+  const handleSceneTap = useCallback(() => {
+    if (phaseRef.current === 'bite') startReeling();
+  }, [startReeling]);
+
+  const castsRemaining = getFishingCastsRemaining(fishing);
+  const equippedRod = fishing.ownedRods.includes(fishing.equippedRod)
+    ? fishing.equippedRod
+    : 'bamboo';
+  const rodAssets = FISHING_ROD_ASSETS[rodRef.current];
+  const isGirl = selectedCapybara === 'girl';
+  const counts = getFishingInventoryCounts(fishing);
+
+  const outfitLayers = (
+    isGirl ? GIRL_WARDROBE_SLOTS : WARDROBE_SLOTS
+  ).flatMap((slot) => {
+    const id = isGirl
+      ? girlEquippedOutfits[slot as keyof typeof girlEquippedOutfits]
+      : equippedOutfits[slot as keyof typeof equippedOutfits];
+    if (!id) return [];
+    const source = isGirl
+      ? GIRL_WARDROBE_ITEM_ASSETS[id]?.sitting
+      : WARDROBE_ITEM_ASSETS[id]?.sitting;
+    return source === undefined ? [] : [source];
+  });
+
+  const shadowPositions = SHADOWS.map((shadow, index) => {
+    const elapsedSeconds = shadowTick * 0.05;
+    const span = 1300;
+    const raw = ((elapsedSeconds * shadow.speed + shadow.offset * span) % span) / span;
+    const x = 150 + raw * span;
+    return { ...shadow, x, key: `shadow-${index}` };
+  });
+
+  const difficulty = pending
+    ? getFishingReelDifficulty(pending.id)
+    : getFishingReelDifficulty('minnow');
+
+  const pressableBox = (x: number, y: number, w: number, h: number) => ({
+    position: 'absolute' as const,
+    left: X(x),
+    top: X(y),
+    width: X(w),
+    height: X(h),
+  });
+
+  return (
+    <View style={[styles.root, { width, height }]}>
+      <View style={styles.backdrop} />
+      <View
+        style={[
+          styles.sceneBox,
+          {
+            width: boxW,
+            height: boxH,
+            left: (width - boxW) / 2,
+            top: (height - boxH) / 2,
+          },
+        ]}
+      >
+        <Image
+          source={FISHING_SCENE_ASSETS.background}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            phase === 'bite' ? 'The fish is biting! Tap to reel in' : 'Fishing pond'
+          }
+          onPress={handleSceneTap}
+          style={StyleSheet.absoluteFill}
+        />
+
+        {shadowPositions.length > 0 && phase !== 'idle' && (
+          <>
+            {shadowPositions.map((shadow) => (
+              <Image
+                key={shadow.key}
+                source={FISHING_EFFECT_ASSETS.shadowFish}
+                style={[
+                  styles.absolute,
+                  {
+                    left: X(shadow.x),
+                    top: X(shadow.y),
+                    width: X(170),
+                    height: X(120),
+                    opacity: 0.45,
+                  },
+                ]}
+                resizeMode="contain"
+              />
+            ))}
+          </>
+        )}
+
+        {/* Capybara + outfit, then the rod aligned so its right half matches the capybara canvas. */}
+        <Image
+          source={
+            phase === 'caught'
+              ? isGirl
+                ? FISHING_SCENE_ASSETS.girlHappy
+                : FISHING_SCENE_ASSETS.happy
+              : isGirl
+                ? FISHING_SCENE_ASSETS.girlIdle
+                : FISHING_SCENE_ASSETS.idle
+          }
+          style={[
+            styles.absolute,
+            { left: X(CAPY_X), top: X(CAPY_Y), width: X(CAPY_SIZE), height: X(CAPY_SIZE) },
+          ]}
+          resizeMode="contain"
+        />
+        {outfitLayers.map((source, index) => (
+          <Image
+            key={`${source}-${index}`}
+            source={source}
+            style={[
+              styles.absolute,
+              { left: X(CAPY_X), top: X(CAPY_Y), width: X(CAPY_SIZE), height: X(CAPY_SIZE) },
+            ]}
+            resizeMode="contain"
+          />
+        ))}
+        {rodPose && (
+          <Image
+            source={rodAssets[rodPose]}
+            style={[
+              styles.absolute,
+              {
+                left: X(CAPY_X - CAPY_SIZE),
+                top: X(CAPY_Y),
+                width: X(CAPY_SIZE * 2),
+                height: X(CAPY_SIZE),
+              },
+            ]}
+            resizeMode="contain"
+          />
+        )}
+
+        {(phase === 'waiting' || phase === 'casting2') && (
+          <>
+            <Image
+              source={FISHING_EFFECT_ASSETS.bobber}
+              style={[
+                styles.absolute,
+                { left: X(BOBBER_X - 45), top: X(BOBBER_Y - 60), width: X(90), height: X(120) },
+              ]}
+              resizeMode="contain"
+            />
+            <Image
+              source={shadowTick % 36 < 12 ? FISHING_EFFECT_ASSETS.ripple1 : shadowTick % 36 < 24 ? FISHING_EFFECT_ASSETS.ripple2 : FISHING_EFFECT_ASSETS.ripple3}
+              style={[
+                styles.absolute,
+                { left: X(BOBBER_X - 90), top: X(BOBBER_Y + 30), width: X(180), height: X(70), opacity: 0.8 },
+              ]}
+              resizeMode="contain"
+            />
+          </>
+        )}
+
+        {phase === 'bite' && (
+          <>
+            <Image
+              source={rodAssets.rod_bite}
+              style={[
+                styles.absolute,
+                {
+                  left: X(CAPY_X - CAPY_SIZE),
+                  top: X(CAPY_Y),
+                  width: X(CAPY_SIZE * 2),
+                  height: X(CAPY_SIZE),
+                },
+              ]}
+              resizeMode="contain"
+            />
+            <Image
+              source={FISHING_EFFECT_ASSETS.bobberDip}
+              style={[
+                styles.absolute,
+                { left: X(BOBBER_X - 50), top: X(BOBBER_Y - 30), width: X(100), height: X(130) },
+              ]}
+              resizeMode="contain"
+            />
+            <Image
+              source={FISHING_EFFECT_ASSETS.biteAlert}
+              style={[
+                styles.absolute,
+                { left: X(BOBBER_X - 110), top: X(BOBBER_Y - 330), width: X(220), height: X(220) },
+              ]}
+              resizeMode="contain"
+            />
+          </>
+        )}
+
+        {phase === 'caught' && (
+          <>
+            <Image
+              source={FISHING_EFFECT_ASSETS.splash2}
+              style={[
+                styles.absolute,
+                { left: X(BOBBER_X - 120), top: X(BOBBER_Y - 90), width: X(240), height: X(200) },
+              ]}
+              resizeMode="contain"
+            />
+          </>
+        )}
+
+        {phase === 'reeling' && (
+          <View style={styles.absolute} pointerEvents="none">
+            <Image
+              source={FISHING_UI_ASSETS.reelBar}
+              style={[
+                styles.absolute,
+                { left: X(REEL_BAR_X), top: X(REEL_BAR_Y), width: X(REEL_BAR_W), height: X(105) },
+              ]}
+              resizeMode="stretch"
+            />
+            <Image
+              source={FISHING_UI_ASSETS.reelZone}
+              style={[
+                styles.absolute,
+                {
+                  left: X(REEL_BAR_X + zoneStart * REEL_BAR_W),
+                  top: X(REEL_BAR_Y + 14),
+                  width: X(difficulty.zoneFraction * REEL_BAR_W),
+                  height: X(78),
+                },
+              ]}
+              resizeMode="stretch"
+            />
+            <Image
+              source={FISHING_UI_ASSETS.reelMarker}
+              style={[
+                styles.absolute,
+                {
+                  left: X(REEL_BAR_X + marker * REEL_BAR_W - 35),
+                  top: X(REEL_BAR_Y - 42),
+                  width: X(70),
+                  height: X(190),
+                },
+              ]}
+              resizeMode="contain"
+            />
+            <View
+              style={[
+                styles.absolute,
+                { left: X(REEL_BAR_X), top: X(REEL_BAR_Y - 90), width: X(REEL_BAR_W), alignItems: 'center' },
+              ]}
+            >
+              <Text style={[styles.hintText, { fontSize: X(40) }]}>
+                Tap REEL when the marker is in the zone!  ● {hits}/3
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {phase === 'escaped' && (
+          <View style={[styles.absoluteFillCenter]} pointerEvents="none">
+            <Text style={[styles.bigMessage, { fontSize: X(64) }]}>It got away…</Text>
+          </View>
+        )}
+
+        {message && phase === 'idle' && (
+          <View style={[styles.absoluteFillCenter]} pointerEvents="none">
+            <Text style={[styles.bigMessage, { fontSize: X(52) }]}>{message}</Text>
+          </View>
+        )}
+
+        {/* Header buttons */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Leave the pond"
+          onPress={() => {
+            playSoundEffect('button_tap');
+            onExit();
+          }}
+          style={[styles.iconButton, pressableBox(36, 36, 120, 120)]}
+        >
+          <Image source={FISHING_UI_ASSETS.btnExit} style={styles.fill} resizeMode="contain" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open fish album"
+          onPress={() => {
+            playSoundEffect('panel_open');
+            setModal('album');
+          }}
+          style={[styles.iconButton, pressableBox(2048, 36, 120, 120)]}
+        >
+          <Image source={FISHING_UI_ASSETS.btnAlbum} style={styles.fill} resizeMode="contain" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Upgrade fishing rod"
+          onPress={() => {
+            playSoundEffect('panel_open');
+            setModal('upgrade');
+          }}
+          style={[styles.iconButton, pressableBox(2048, 180, 120, 120)]}
+        >
+          <Image source={FISHING_UI_ASSETS.btnUpgrade} style={styles.fill} resizeMode="contain" />
+        </Pressable>
+
+        <View style={[styles.castsPill, pressableBox(56, 1160, 430, 80)]}>
+          <Text style={[styles.castsText, { fontSize: X(38) }]}>
+            {castsRemaining} casts left today
+          </Text>
+        </View>
+
+        {phase === 'idle' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cast the line"
+            onPress={handleCast}
+            style={[styles.actionButton, pressableBox(2020, 1060, 190, 190)]}
+          >
+            <Image source={FISHING_UI_ASSETS.btnCast} style={styles.fill} resizeMode="contain" />
+          </Pressable>
+        )}
+        {phase === 'reeling' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Reel in!"
+            onPress={handleReelTap}
+            style={[styles.actionButton, pressableBox(1990, 1030, 220, 220)]}
+          >
+            <Image source={FISHING_UI_ASSETS.btnReel} style={styles.fill} resizeMode="contain" />
+          </Pressable>
+        )}
+        {phase === 'bite' && (
+          <View style={[styles.biteCue, pressableBox(1960, 1040, 280, 90)]} pointerEvents="none">
+            <Text style={[styles.hintText, { fontSize: X(44) }]}>TAP NOW!</Text>
+          </View>
+        )}
+
+        {phase === 'caught' && caughtRecord && (
+          <CatchCard caught={caughtRecord} s={s} onDismiss={resetToIdle} />
+        )}
+      </View>
+
+      {modal === 'album' && (
+        <AlbumModal
+          s={s}
+          discovered={fishing.discoveredSpecies}
+          biggest={fishing.biggestBySpecies}
+          counts={counts}
+          onClose={() => {
+            playSoundEffect('panel_close');
+            setModal(null);
+          }}
+        />
+      )}
+      {modal === 'upgrade' && (
+        <UpgradeModal
+          s={s}
+          ownedRods={fishing.ownedRods}
+          equippedRod={equippedRod}
+          coins={coins}
+          onBuy={(rodId) => {
+            const result = buyFishingRod(rodId);
+            if (result === 'bought') {
+              playSoundEffect('fishing_upgrade');
+              showMessage(`${FISHING_RODS[rodId].label} purchased!`);
+            } else if (result === 'poor') {
+              playSoundEffect('error');
+              showMessage('Not enough coins.');
+            } else if (result === 'locked') {
+              playSoundEffect('error');
+              showMessage('Buy the previous rod first.');
+            }
+          }}
+          onEquip={(rodId) => {
+            equipFishingRod(rodId);
+            rodRef.current = rodId;
+            playSoundEffect('equip_outfit');
+          }}
+          onClose={() => {
+            playSoundEffect('panel_close');
+            setModal(null);
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+function CatchCard({
+  caught,
+  s,
+  onDismiss,
+}: {
+  caught: FishingPendingCatch;
+  s: number;
+  onDismiss: () => void;
+}) {
+  const X = (value: number) => value * s;
+  const definition = FISHING_CATCHES[caught.id];
+  const range = Math.max(1, definition.maxSizeCm - definition.minSizeCm);
+  const sizeScale = 0.8 + ((caught.sizeCm - definition.minSizeCm) / range) * 0.45;
+  const fishSize = 330 * sizeScale;
+  const isFish = definition.kind === 'fish';
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`You caught a ${definition.label}. Tap to continue.`}
+      onPress={onDismiss}
+      style={styles.cardOverlay}
+    >
+      <View style={[styles.catchCard, { width: X(560), height: X(700) }]}>
+        <Image source={FISHING_UI_ASSETS.catchCard} style={StyleSheet.absoluteFill} resizeMode="stretch" />
+        <View style={styles.cardContent}>
+          <Text style={[styles.cardTitle, { fontSize: X(46) }]}>{definition.label}!</Text>
+          <Image
+            source={FISHING_FISH_ASSETS[caught.id]}
+            style={{ width: X(fishSize), height: X(fishSize * 0.8) }}
+            resizeMode="contain"
+          />
+          <Text style={[styles.cardSize, { fontSize: X(44) }]}>{caught.sizeCm} cm</Text>
+          {isFish ? (
+            <View style={styles.starRow}>
+              {Array.from({ length: 5 }, (_, index) => (
+                <Image
+                  key={index}
+                  source={index < definition.stars ? FISHING_UI_ASSETS.starFull : FISHING_UI_ASSETS.starEmpty}
+                  style={{ width: X(52), height: X(52) }}
+                  resizeMode="contain"
+                />
+              ))}
+            </View>
+          ) : (
+            <Text style={[styles.cardSize, { fontSize: X(34) }]}>
+              {caught.id === 'treasure_chest'
+                ? `Worth ${definition.sellPrice} coins!`
+                : definition.sellPrice > 0
+                  ? `Worth ${definition.sellPrice} coins`
+                  : 'Sell it to the cat… or keep it as a souvenir.'}
+            </Text>
+          )}
+          <Text style={[styles.cardTap, { fontSize: X(30) }]}>Tap to continue</Text>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+function AlbumModal({
+  s,
+  discovered,
+  biggest,
+  counts,
+  onClose,
+}: {
+  s: number;
+  discovered: FishingSpeciesId[];
+  biggest: Partial<Record<FishingSpeciesId, number>>;
+  counts: Record<FishingCatchId, number>;
+  onClose: () => void;
+}) {
+  const X = (value: number) => value * s;
+  return (
+    <View style={styles.modalRoot}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close album" />
+      <View style={[styles.modalPanel, { width: X(1750), height: X(1030) }]}>
+        <Text style={[styles.modalTitle, { fontSize: X(56) }]}>Fish Album</Text>
+        <ScrollView contentContainerStyle={styles.albumGrid}>
+          {FISHING_SPECIES_ORDER.map((species) => {
+            const seen = discovered.includes(species);
+            const definition = FISHING_CATCHES[species];
+            return (
+              <View key={species} style={[styles.albumSlot, { width: X(390), height: X(430) }]}>
+                <Image source={FISHING_UI_ASSETS.albumSlot} style={StyleSheet.absoluteFill} resizeMode="stretch" />
+                <View style={styles.albumSlotContent}>
+                  <Image
+                    source={seen ? FISHING_FISH_ASSETS[species] : FISHING_SILHOUETTE_ASSETS[species]}
+                    style={{ width: X(230), height: X(190), opacity: seen ? 1 : 0.85 }}
+                    resizeMode="contain"
+                  />
+                  <Text style={[styles.albumName, { fontSize: X(36) }]}>
+                    {seen ? definition.label : '???'}
+                  </Text>
+                  <Text style={[styles.albumDetail, { fontSize: X(30) }]}>
+                    {seen ? `Biggest: ${biggest[species] ?? definition.minSizeCm} cm` : 'Not caught yet'}
+                  </Text>
+                  <Text style={[styles.albumDetail, { fontSize: X(28) }]}>
+                    {seen ? `In bag: ${counts[species]} · ${definition.sellPrice} coins` : ''}
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
+        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close album"
+          onPress={onClose}
+          style={[styles.modalClose, { width: X(220), height: X(84) }]}
+        >
+          <Text style={[styles.modalCloseText, { fontSize: X(38) }]}>Close</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function UpgradeModal({
+  s,
+  ownedRods,
+  equippedRod,
+  coins,
+  onBuy,
+  onEquip,
+  onClose,
+}: {
+  s: number;
+  ownedRods: FishingRodId[];
+  equippedRod: FishingRodId;
+  coins: number;
+  onBuy: (rodId: FishingRodId) => void;
+  onEquip: (rodId: FishingRodId) => void;
+  onClose: () => void;
+}) {
+  const X = (value: number) => value * s;
+  return (
+    <View style={styles.modalRoot}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close rod shop" />
+      <View style={[styles.modalPanel, { width: X(1750), height: X(1030) }]}>
+        <Text style={[styles.modalTitle, { fontSize: X(56) }]}>
+          Rod Shop · {coins.toLocaleString()} coins
+        </Text>
+        <ScrollView contentContainerStyle={styles.rodList}>
+          {FISHING_ROD_ORDER.map((rodId, index) => {
+            const definition = FISHING_RODS[rodId];
+            const owned = ownedRods.includes(rodId);
+            const equipped = equippedRod === rodId;
+            const previousOwned = index === 0 || ownedRods.includes(FISHING_ROD_ORDER[index - 1]);
+            const locked = !owned && !previousOwned;
+            const odds = definition.odds;
+            return (
+              <View key={rodId} style={[styles.rodRow, { height: X(210) }]}>
+                <View style={{ width: X(190), height: X(190) }}>
+                  <Image
+                    source={equipped ? FISHING_UI_ASSETS.rodSlotEquipped : FISHING_UI_ASSETS.rodSlot}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="contain"
+                  />
+                  <Image
+                    source={FISHING_ROD_ICON_ASSETS[rodId]}
+                    style={{ width: X(150), height: X(150), alignSelf: 'center', marginTop: X(18) }}
+                    resizeMode="contain"
+                  />
+                  {locked && (
+                    <Image
+                      source={FISHING_UI_ASSETS.lock}
+                      style={{ width: X(64), height: X(64), position: 'absolute', right: 4, top: 4 }}
+                      resizeMode="contain"
+                    />
+                  )}
+                </View>
+                <View style={styles.rodCopy}>
+                  <Text style={[styles.rodName, { fontSize: X(42) }]}>{definition.label}</Text>
+                  <Text style={[styles.rodDetail, { fontSize: X(32) }]}>
+                    {`Golden Fish ${odds.golden_fish}% · Rainbow Trout ${odds.rainbow_trout}% · Koi ${odds.koi}%`}
+                  </Text>
+                  <Text style={[styles.rodDetail, { fontSize: X(32) }]}>
+                    {`Minnow ${odds.minnow}% · Treasure Chest ${odds.treasure_chest}%`}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    equipped
+                      ? `${definition.label} equipped`
+                      : owned
+                        ? `Equip ${definition.label}`
+                        : locked
+                          ? `${definition.label} is locked`
+                          : `Buy ${definition.label} for ${definition.price} coins`
+                  }
+                  accessibilityState={{ disabled: equipped || locked }}
+                  disabled={equipped || locked}
+                  onPress={() => (owned ? onEquip(rodId) : onBuy(rodId))}
+                  style={[
+                    styles.rodAction,
+                    equipped && styles.rodActionEquipped,
+                    locked && styles.disabledButtonLocal,
+                    { width: X(270), height: X(92) },
+                  ]}
+                >
+                  <Text style={[styles.rodActionText, { fontSize: X(36) }]}>
+                    {equipped ? 'Equipped' : owned ? 'Equip' : locked ? 'Locked' : `${definition.price.toLocaleString()} coins`}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close rod shop"
+          onPress={onClose}
+          style={[styles.modalClose, { width: X(220), height: X(84) }]}
+        >
+          <Text style={[styles.modalCloseText, { fontSize: X(38) }]}>Close</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 80,
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#0d2f45',
+  },
+  sceneBox: {
+    position: 'absolute',
+    overflow: 'hidden',
+    borderRadius: 18,
+  },
+  absolute: {
+    position: 'absolute',
+  },
+  fill: {
+    width: '100%',
+    height: '100%',
+  },
+  iconButton: {},
+  actionButton: {},
+  castsPill: {
+    backgroundColor: 'rgba(20, 48, 66, 0.72)',
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  castsText: {
+    color: '#fff6dd',
+    fontWeight: '800',
+  },
+  hintText: {
+    color: '#ffffff',
+    fontWeight: '800',
+    textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.55)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
+  },
+  biteCue: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  absoluteFillCenter: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bigMessage: {
+    color: '#ffffff',
+    fontWeight: '900',
+    textAlign: 'center',
+    backgroundColor: 'rgba(20, 48, 66, 0.78)',
+    borderRadius: 24,
+    paddingHorizontal: 36,
+    paddingVertical: 18,
+    overflow: 'hidden',
+  },
+  cardOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(8, 24, 38, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catchCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingHorizontal: 40,
+  },
+  cardTitle: {
+    color: '#5a3b12',
+    fontWeight: '900',
+  },
+  cardSize: {
+    color: '#7a5219',
+    fontWeight: '800',
+  },
+  cardTap: {
+    color: '#9a7b4f',
+    fontWeight: '700',
+  },
+  starRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  modalRoot: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(8, 24, 38, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 90,
+  },
+  modalPanel: {
+    backgroundColor: '#fff6e3',
+    borderRadius: 28,
+    padding: 28,
+    alignItems: 'center',
+  },
+  modalTitle: {
+    color: '#5a3b12',
+    fontWeight: '900',
+    marginBottom: 14,
+  },
+  albumGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 18,
+    paddingBottom: 12,
+  },
+  albumSlot: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  albumSlotContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 16,
+  },
+  albumName: {
+    color: '#5a3b12',
+    fontWeight: '900',
+  },
+  albumDetail: {
+    color: '#8a6a35',
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  rodList: {
+    gap: 14,
+    paddingBottom: 12,
+  },
+  rodRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 20,
+    backgroundColor: '#ffeecb',
+    borderRadius: 20,
+    paddingHorizontal: 18,
+    width: '100%',
+  },
+  rodCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  rodName: {
+    color: '#5a3b12',
+    fontWeight: '900',
+  },
+  rodDetail: {
+    color: '#8a6a35',
+    fontWeight: '700',
+  },
+  rodAction: {
+    backgroundColor: '#f2a541',
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rodActionEquipped: {
+    backgroundColor: '#7fb069',
+  },
+  disabledButtonLocal: {
+    backgroundColor: '#cbbd9d',
+  },
+  rodActionText: {
+    color: '#ffffff',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  modalClose: {
+    marginTop: 10,
+    backgroundColor: '#f2a541',
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    color: '#ffffff',
+    fontWeight: '900',
+  },
+});

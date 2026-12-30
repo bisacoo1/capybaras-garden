@@ -1,4 +1,5 @@
 import outfitData from './assets_new/wardrobe/outfits.json' with { type: 'json' };
+import { isNewYearSeason } from './seasonalTheme';
 
 export const WARDROBE_SLOTS = ['body', 'neck', 'face', 'head'] as const;
 
@@ -14,6 +15,7 @@ export type WardrobeItem = {
   slot: WardrobeSlot;
   price: number;
   currency: 'coins';
+  seasonal?: 'newyear';
 };
 export type EquippedOutfits = Record<WardrobeSlot, string | null>;
 
@@ -21,6 +23,16 @@ export const WARDROBE_OUTFITS = outfitData as WardrobeItem[];
 const wardrobeItemsById = new Map(WARDROBE_OUTFITS.map((item) => [item.id, item]));
 
 export const getWardrobeItem = (id: string) => wardrobeItemsById.get(id);
+
+// New Year items are only sold while the event is live (Dec 30 8PM PH - Jan 3).
+// Items already owned stay wearable/equippable all year.
+export const isWardrobeItemOnSale = (
+  item: WardrobeItem,
+  now: Date | number = new Date(),
+) => {
+  if (item.seasonal !== 'newyear') return true;
+  return isNewYearSeason(now);
+};
 
 export const createEmptyEquippedOutfits = (): EquippedOutfits => ({
   body: null,

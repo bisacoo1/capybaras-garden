@@ -125,6 +125,27 @@ import {
   type FriendGiftContents,
 } from './friendGiftRules';
 import { clearFriendCollectedPlot } from './guardDog';
+import {
+  buyFishingRod as buyFishingRodRule,
+  createFishingProgressState,
+  equipFishingRod as equipFishingRodRule,
+  getFishingMoodBoost,
+  normalizeFishingProgress,
+  recordFishingCatch,
+  sellFishingCatchBatch as sellFishingCatchBatchRule,
+  startFishingCast as startFishingCastRule,
+  type FishingCatchId,
+  type FishingPendingCatch,
+  type FishingProgressState,
+  type FishingRodId,
+} from './fishingRules';
+import {
+  claimNewYearReward as claimNewYearRewardRule,
+  createNewYearProgressState,
+  markNewYearCelebrationSeen as markNewYearCelebrationSeenRule,
+  sanitizeNewYearProgress,
+  type NewYearProgressState,
+} from './newYearRules';
 
 export const DEFAULT_MUSIC_VOLUME = 0.4;
 
@@ -173,6 +194,8 @@ export type GameSaveSnapshot = Pick<
   | 'daily'
   | 'appliedFriendGiftIds'
   | 'farmLot'
+  | 'fishing'
+  | 'newYear'
 >;
 type PersistedGameState = GameSaveSnapshot;
 
@@ -212,6 +235,8 @@ type GameState = {
   daily: DailyProgressState;
   appliedFriendGiftIds: string[];
   farmLot: FarmLotSave;
+  fishing: FishingProgressState;
+  newYear: NewYearProgressState;
   commitPlayerPosition: (player: PlayerPosition, facing: Direction) => void;
   waterFacingPlot: (context?: PlayerActionContext, now?: number) => 'watered' | 'empty' | 'dry' | 'ripe';
   plantOrHarvest: (
@@ -269,6 +294,19 @@ type GameState = {
   cuddleCapy: (now?: number) => void;
   refreshDailyProgress: (now?: number) => void;
   claimDailyGift: (now?: number) => boolean;
+  startFishingCast: (now?: number) => {
+    result: 'started' | 'limit';
+    rodId: FishingRodId;
+    pendingCatch: FishingPendingCatch | null;
+  };
+  completeFishingCatch: (pending: FishingPendingCatch, now?: number) => void;
+  buyFishingRod: (rodId: FishingRodId) => 'bought' | 'owned' | 'poor' | 'locked';
+  equipFishingRod: (rodId: FishingRodId) => void;
+  sellFishingCatch: (
+    selection: Partial<Record<FishingCatchId, number>>,
+  ) => { coinsEarned: number; totalSold: number };
+  claimNewYearReward: (now?: number) => 'claimed' | 'already-claimed' | 'not-available';
+  markNewYearCelebrationSeen: (yearKey: string) => void;
   payFriendGift: (contents: FriendGiftContents) => 'paid' | 'insufficient' | 'invalid';
   collectFriendCrop: (crop: CropType) => void;
   reconcileFriendCropCollection: (plotKey: string, crop: CropType, collectedAt: string) => void;
@@ -362,6 +400,8 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   daily: state.daily,
   appliedFriendGiftIds: state.appliedFriendGiftIds,
   farmLot: state.farmLot,
+  fishing: state.fishing,
+  newYear: state.newYear,
 });
 
 const initialState = () => {
@@ -407,6 +447,8 @@ const initialState = () => {
     daily: createDailyProgressState(),
     appliedFriendGiftIds: [],
     farmLot: createInitialFarmLotSave(),
+    fishing: createFishingProgressState(),
+    newYear: createNewYearProgressState(),
   };
 };
 
@@ -1462,6 +1504,67 @@ export const useGameStore = create<GameState>()(
         set({ petCare: restorePetCare(state.petCare, 'mood', 12, now) });
         get().recordDailyTask('care', now);
       },
+      startFishingCast: (now = Date.now()) => {
+        const state = get();
+        const outcome = startFishingCastRule(state.fishing, now);
+        if (outcome.progress !== state.fishing) set({ fishing: outcome.progress });
+        return {
+          result: outcome.result,
+          rodId: outcome.rodId,
+          pendingCatch: outcome.catch,
+        };
+      },
+      completeFishingCatch: (pending, now = Date.now()) => {
+        const state = get();
+        const { progress, record } = recordFishingCatch(state.fishing, pending, now);
+        set({
+          fishing: progress,
+          petCare: restorePetCare(state.petCare, 'mood', getFishingMoodBoost(record.id), now),
+        });
+      },
+      buyFishingRod: (rodId) => {
+        const state = get();
+        const purchase = buyFishingRodRule(state.fishing, state.coins, rodId);
+        if (purchase.result === 'bought') {
+          set({ fishing: purchase.progress, coins: purchase.coins });
+        }
+        return purchase.result;
+      },
+      equipFishingRod: (rodId) => {
+        const state = get();
+        const fishing = equipFishingRodRule(state.fishing, rodId);
+        if (fishing !== state.fishing) set({ fishing });
+      },
+      sellFishingCatch: (selection) => {
+        const state = get();
+        const sale = sellFishingCatchBatchRule(state.fishing, selection);
+        if (sale.totalSold > 0) {
+          set({ fishing: sale.progress, coins: state.coins + sale.coinsEarned });
+        }
+        return { coinsEarned: sale.coinsEarned, totalSold: sale.totalSold };
+      },
+      claimNewYearReward: (now = Date.now()) => {
+        const state = get();
+        const outcome = claimNewYearRewardRule(
+          state.newYear,
+          state.ownedOutfits,
+          state.coins,
+          now,
+        );
+        if (outcome.result === 'claimed') {
+          set({
+            newYear: outcome.progress,
+            ownedOutfits: outcome.ownedOutfits,
+            coins: outcome.coins,
+          });
+        }
+        return outcome.result;
+      },
+      markNewYearCelebrationSeen: (yearKey) => {
+        const state = get();
+        const newYear = markNewYearCelebrationSeenRule(state.newYear, yearKey);
+        if (newYear !== state.newYear) set({ newYear });
+      },
       refreshDailyProgress: (now = Date.now()) => {
         const current = get().daily;
         const daily = refreshDailyProgressState(current, now);
@@ -1510,9 +1613,9 @@ export const useGameStore = create<GameState>()(
     {
       name: 'capybaras-garden-save',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 9,
+      version: 10,
       migrate: (persistedState, version) => {
-        if (version >= 9) return persistedState as PersistedGameState;
+        if (version >= 10) return persistedState as PersistedGameState;
         const savedState =
           persistedState && typeof persistedState === 'object' && !Array.isArray(persistedState)
             ? (persistedState as Partial<PersistedGameState>)
@@ -1541,6 +1644,8 @@ export const useGameStore = create<GameState>()(
           expandedParcels: savedState.expandedParcels ?? [],
           appliedFriendGiftIds: savedState.appliedFriendGiftIds ?? [],
           farmLot: normalizeFarmLotSave(savedState.farmLot),
+          fishing: normalizeFishingProgress(savedState.fishing),
+          newYear: sanitizeNewYearProgress(savedState.newYear),
           ownedDecorations: savedState.ownedDecorations ?? starterDecorations.owned,
           placedDecorations: {
             ...starterDecorations.placed,
@@ -1623,6 +1728,8 @@ export const useGameStore = create<GameState>()(
             currentState.appliedFriendGiftIds,
           ),
           farmLot: normalizeFarmLotSave(savedState.farmLot),
+          fishing: normalizeFishingProgress(savedState.fishing, currentState.fishing),
+          newYear: sanitizeNewYearProgress(savedState.newYear, currentState.newYear),
           settings: {
             ...currentState.settings,
             ...savedState.settings,
@@ -1746,6 +1853,8 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
     expandedParcels: state.expandedParcels ?? [],
     appliedFriendGiftIds: state.appliedFriendGiftIds ?? [],
     farmLot: normalizeFarmLotSave(state.farmLot),
+    fishing: normalizeFishingProgress(state.fishing),
+    newYear: sanitizeNewYearProgress(state.newYear),
     settings: {
       ...state.settings,
       musicVolume:
@@ -1761,13 +1870,13 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
 export const writeDeviceGameSave = async (deviceId: string, save: GameSaveSnapshot) =>
   AsyncStorage.setItem(
     `${DEVICE_SAVE_STORAGE_PREFIX}${deviceId}`,
-    JSON.stringify({ state: save, version: 9 }),
+    JSON.stringify({ state: save, version: 10 }),
   );
 
 export const installGameSaveSnapshot = async (save: GameSaveSnapshot) => {
   await AsyncStorage.setItem(
     GAME_SAVE_STORAGE_KEY,
-    JSON.stringify({ state: save, version: 9 }),
+    JSON.stringify({ state: save, version: 10 }),
   );
   await useGameStore.persist.rehydrate();
 };

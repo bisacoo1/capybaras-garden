@@ -58,6 +58,11 @@ test('legacy cloud saves retain garden progress and receive an unowned farm defa
     accessory: null,
     head: null,
   });
+  assert.deepEqual(loaded.fishing.ownedRods, ['bamboo']);
+  assert.equal(loaded.fishing.equippedRod, 'bamboo');
+  assert.equal(loaded.fishing.castsToday, 0);
+  assert.deepEqual(loaded.fishing.inventory, []);
+  assert.deepEqual(loaded.newYear, { rewardClaimedYears: [], celebrationSeenYears: [] });
 });
 
 test('owned farm state survives synced-save normalization', async () => {

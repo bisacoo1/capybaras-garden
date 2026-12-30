@@ -82,14 +82,48 @@ import {
   type MovementVector,
   type PlayerPosition,
 } from './gameRules';
-import { useGameStore } from './gameStore';
+import {
+  installGameSaveSnapshot,
+  useGameStore,
+  type GameSaveSnapshot,
+} from './gameStore';
 import SeatPickerModal from './SeatPickerModal';
 import { fetchMySeats } from './eventTickets';
 import { LAND_PARCELS, OBSTACLES } from './landRules';
 import Snowfall from './Snowfall';
+import SnowConfettiOverlay from './SnowConfettiOverlay';
+import MidnightCelebration from './MidnightCelebration';
+import FishingScreen from './FishingScreen';
 import MusicVolumeControl from './MusicVolumeControl';
-import { isChristmasSeason } from './seasonalTheme';
+import {
+  getLocalNewYearKey,
+  getNewYearCountdownParts,
+  isChristmasSeason,
+  isFishingUpdateUnlocked,
+  isNewYearRewardWindow,
+  isNewYearSeason,
+  isNightTime,
+  shouldShowNewYearCelebration,
+} from './seasonalTheme';
 import { WINTER_SCENERY_PLACEMENTS } from './winterGarden';
+import {
+  NEW_YEAR_COUNTDOWN_ASSETS,
+  NEW_YEAR_TILE_ASSETS,
+  NEW_YEAR_GARDEN_ASSETS,
+  NEW_YEAR_ITEM_ASSETS,
+  NEW_YEAR_SCENERY_ASSETS,
+  NEW_YEAR_UI_ASSETS,
+} from './newYearAssets';
+import { FISHING_FISH_ASSETS, FISHING_POND_ASSET } from './fishingAssets';
+import {
+  FISHING_CATCHES,
+  FISHING_CATCH_ORDER,
+  getFishingInventoryCounts,
+} from './fishingRules';
+import {
+  NEW_YEAR_REWARD_COINS,
+  hasClaimedNewYearReward,
+} from './newYearRules';
 import HouseScreen from './HouseScreen';
 import FarmLotScene from './FarmLotScene';
 import { FARM_LOT_PRICE } from './farmLotRules';
@@ -120,6 +154,7 @@ import {
 } from './soundEffects';
 import {
   getWardrobeItem,
+  isWardrobeItemOnSale,
   WARDROBE_OUTFITS,
   WARDROBE_SLOTS,
   type EquippedOutfits,
@@ -397,6 +432,8 @@ function GardenCanvas({
   capybaraType,
   girlEquippedOutfits,
   winterTheme,
+  newYearTheme,
+  fishingUnlocked,
   farmAccessVisible,
   farmOwned,
   farmPurchaseHappy,
@@ -431,6 +468,8 @@ function GardenCanvas({
   capybaraType: 'boy' | 'girl';
   girlEquippedOutfits: GirlEquippedOutfits;
   winterTheme: boolean;
+  newYearTheme: boolean;
+  fishingUnlocked: boolean;
   farmAccessVisible: boolean;
   farmOwned: boolean;
   farmPurchaseHappy: boolean;
@@ -450,54 +489,103 @@ function GardenCanvas({
   dogBarking: boolean;
   dogHappy: boolean;
 }) {
-  const grass = useImage(winterTheme
+  const grass = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.grass
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/grass.png')
     : require('./assets_new/tiles/grass.png'));
-  const flowers = useImage(winterTheme
+  const flowers = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.flowers
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/grass_flowers.png')
     : require('./assets_new/tiles/grass_flowers.png'));
-  const soilDry = useImage(winterTheme
+  const soilDry = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.soilDry
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/soil_dry.png')
     : require('./assets_new/tiles/soil_dry.png'));
-  const soilWet = useImage(winterTheme
+  const soilWet = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.soilWet
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/soil_wet.png')
     : require('./assets_new/tiles/soil_wet.png'));
-  const stonePath = useImage(winterTheme
+  const stonePath = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.stonePath
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/stone_path.png')
     : require('./assets_new/tiles/stone_path.png'));
-  const water1 = useImage(winterTheme
+  const water1 = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.water1
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/water_1.png')
     : require('./assets_new/tiles/water_1.png'));
-  const water2 = useImage(winterTheme
+  const water2 = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.water2
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/water_2.png')
     : require('./assets_new/tiles/water_2.png'));
-  const pondTopLeft = useImage(winterTheme
+  const pondTopLeft = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondTopLeft
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_corner_top_left.png')
     : require('./assets_new/tiles/pond_corner_top_left.png'));
-  const pondTopRight = useImage(winterTheme
+  const pondTopRight = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondTopRight
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_corner_top_right.png')
     : require('./assets_new/tiles/pond_corner_top_right.png'));
-  const pondBottomLeft = useImage(winterTheme
+  const pondBottomLeft = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondBottomLeft
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_corner_bottom_left.png')
     : require('./assets_new/tiles/pond_corner_bottom_left.png'));
-  const pondBottomRight = useImage(winterTheme
+  const pondBottomRight = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondBottomRight
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_corner_bottom_right.png')
     : require('./assets_new/tiles/pond_corner_bottom_right.png'));
-  const pondTop = useImage(winterTheme
+  const pondTop = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondTop
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_edge_top.png')
     : require('./assets_new/tiles/pond_edge_top.png'));
-  const pondBottom = useImage(winterTheme
+  const pondBottom = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondBottom
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_edge_bottom.png')
     : require('./assets_new/tiles/pond_edge_bottom.png'));
-  const pondLeft = useImage(winterTheme
+  const pondLeft = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondLeft
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_edge_left.png')
     : require('./assets_new/tiles/pond_edge_left.png'));
-  const pondRight = useImage(winterTheme
+  const pondRight = useImage(
+    newYearTheme
+    ? NEW_YEAR_TILE_ASSETS.pondRight
+    : winterTheme
     ? require('./assets_new/winter_garden/tiles/pond_edge_right.png')
     : require('./assets_new/tiles/pond_edge_right.png'));
-  const house = useImage(winterTheme
-    ? require('./assets_new/winter_garden/scenery/house.png')
-    : require('./assets_new/scenery/house.png'));
+  const house = useImage(
+    newYearTheme
+      ? NEW_YEAR_SCENERY_ASSETS.house
+      : winterTheme
+        ? require('./assets_new/winter_garden/scenery/house.png')
+        : require('./assets_new/scenery/house.png'),
+  );
   const marketStall = useImage(require('./assets_new/market/stall/stall_full.png'));
   const seedStall = useImage(require('./assets_new/seed_seller/stall/seed_stall_full.png'));
   const farmVendorStall = useImage(
@@ -528,18 +616,34 @@ function GardenCanvas({
       ? require('./assets_new/farm_lot/access/signs/sign_farm_arrow_right_snow.png')
       : require('./assets_new/farm_lot/access/signs/sign_farm_arrow_right.png'),
   );
-  const well = useImage(winterTheme
-    ? require('./assets_new/winter_garden/scenery/well.png')
-    : require('./assets_new/scenery/well.png'));
-  const appleTree = useImage(winterTheme
-    ? require('./assets_new/winter_garden/scenery/apple_tree.png')
-    : require('./assets_new/scenery/apple_tree.png'));
-  const fence = useImage(winterTheme
-    ? require('./assets_new/winter_garden/scenery/fence.png')
-    : require('./assets_new/scenery/fence.png'));
-  const mailbox = useImage(winterTheme
-    ? require('./assets_new/winter_garden/scenery/mailbox.png')
-    : require('./assets_new/scenery/mailbox.png'));
+  const well = useImage(
+    newYearTheme
+      ? NEW_YEAR_SCENERY_ASSETS.well
+      : winterTheme
+        ? require('./assets_new/winter_garden/scenery/well.png')
+        : require('./assets_new/scenery/well.png'),
+  );
+  const appleTree = useImage(
+    newYearTheme
+      ? NEW_YEAR_SCENERY_ASSETS.apple_tree
+      : winterTheme
+        ? require('./assets_new/winter_garden/scenery/apple_tree.png')
+        : require('./assets_new/scenery/apple_tree.png'),
+  );
+  const fence = useImage(
+    newYearTheme
+      ? NEW_YEAR_SCENERY_ASSETS.fence
+      : winterTheme
+        ? require('./assets_new/winter_garden/scenery/fence.png')
+        : require('./assets_new/scenery/fence.png'),
+  );
+  const mailbox = useImage(
+    newYearTheme
+      ? NEW_YEAR_SCENERY_ASSETS.mailbox
+      : winterTheme
+        ? require('./assets_new/winter_garden/scenery/mailbox.png')
+        : require('./assets_new/scenery/mailbox.png'),
+  );
   const mailboxEmpty = useImage(require('./assets_new/social/gifts/mailbox_empty.png'));
   const mailboxNew = useImage(require('./assets_new/social/gifts/mailbox_new.png'));
   const christmasTree = useImage(require('./assets_new/winter_garden/scenery/christmas_tree.png'));
@@ -547,6 +651,21 @@ function GardenCanvas({
   const snowman = useImage(require('./assets_new/winter_garden/scenery/snowman.png'));
   const lampPost = useImage(require('./assets_new/winter_garden/scenery/lamp_post.png'));
   const giftPickup = useImage(require('./assets_new/winter_garden/items/gift_pickup.png'));
+  const newYearTree = useImage(NEW_YEAR_SCENERY_ASSETS.christmas_tree);
+  const newYearPine = useImage(NEW_YEAR_SCENERY_ASSETS.snowy_pine);
+  const newYearSnowman = useImage(NEW_YEAR_SCENERY_ASSETS.snowman);
+  const newYearLampPost = useImage(NEW_YEAR_SCENERY_ASSETS.lamp_post);
+  const newYearGiftPickup = useImage(NEW_YEAR_SCENERY_ASSETS.gift_pickup);
+  const fishingPond = useImage(FISHING_POND_ASSET);
+  const nyBanner = useImage(NEW_YEAR_GARDEN_ASSETS.banner);
+  const nyBalloons2027 = useImage(NEW_YEAR_GARDEN_ASSETS.balloons2027);
+  const nyBalloons = useImage(NEW_YEAR_GARDEN_ASSETS.balloons);
+  const nyLanternRed = useImage(NEW_YEAR_GARDEN_ASSETS.lanternRed);
+  const nyLanternGold = useImage(NEW_YEAR_GARDEN_ASSETS.lanternGold);
+  const nyLanternPurple = useImage(NEW_YEAR_GARDEN_ASSETS.lanternPurple);
+  const nyPartyTable = useImage(NEW_YEAR_GARDEN_ASSETS.partyTable);
+  const nyRoundFruits = useImage(NEW_YEAR_GARDEN_ASSETS.roundFruits);
+  const nyFirecracker = useImage(NEW_YEAR_GARDEN_ASSETS.firecrackerString);
   const carrotGrowth1 = useImage(CROP_ART.carrot.growth[0]);
   const carrotGrowth2 = useImage(CROP_ART.carrot.growth[1]);
   const carrotGrowth3 = useImage(CROP_ART.carrot.growth[2]);
@@ -717,6 +836,8 @@ function GardenCanvas({
       {drawImage(pondBottomLeft, TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom-left')}
       {drawImage(pondBottom, 2 * TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom')}
       {drawImage(pondBottomRight, 3 * TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom-right')}
+      {fishingUnlocked &&
+        drawImage(fishingPond, TILE_SIZE, 3.75 * TILE_SIZE, 3, 1.5, 'fishing-pond')}
       {soilDry && (
         <Atlas
           image={soilDry}
@@ -777,7 +898,7 @@ function GardenCanvas({
       {drawImage(bunny, rabbitCell.col * TILE_SIZE, rabbitCell.row * TILE_SIZE, 1.5, 1.5, 'request-bunny')}
       {drawImage(dogHouse, 10, 148, 2, 2, 'guard-dog-house')}
       {drawImage(
-        pendingFriendGiftCount > 0 ? mailboxNew : winterTheme ? mailbox : mailboxEmpty,
+        pendingFriendGiftCount > 0 ? mailboxNew : winterTheme || newYearTheme ? mailbox : mailboxEmpty,
         330,
         32,
         1.5,
@@ -815,16 +936,24 @@ function GardenCanvas({
       {farmAccessVisible &&
         farmOwned &&
         drawImage(farmArrowRight, 336, 96, 2, 2, 'farm-arrow-right')}
-      {winterTheme &&
+      {(winterTheme || newYearTheme) &&
         WINTER_SCENERY_PLACEMENTS.map((placement, index) => {
           if (placement.id === 'gift_pickup' && !giftAvailable) return null;
-          const image = {
-            christmas_tree: christmasTree,
-            snowy_pine: snowyPine,
-            snowman,
-            lamp_post: lampPost,
-            gift_pickup: giftPickup,
-          }[placement.id];
+          const image = newYearTheme
+            ? {
+                christmas_tree: newYearTree,
+                snowy_pine: newYearPine,
+                snowman: newYearSnowman,
+                lamp_post: newYearLampPost,
+                gift_pickup: newYearGiftPickup,
+              }[placement.id]
+            : {
+                christmas_tree: christmasTree,
+                snowy_pine: snowyPine,
+                snowman,
+                lamp_post: lampPost,
+                gift_pickup: giftPickup,
+              }[placement.id];
           return drawImage(
             image,
             placement.x,
@@ -834,6 +963,19 @@ function GardenCanvas({
             `winter-${placement.id}-${index}`,
           );
         })}
+      {newYearTheme && (
+        <>
+          {drawImage(nyBanner, 96, 0, 3.5, 1.06, 'ny-banner')}
+          {drawImage(nyBalloons2027, 108, 192, 2, 1.03, 'ny-balloons-2027')}
+          {drawImage(nyBalloons, 352, 68, 1.5, 1.5, 'ny-balloons')}
+          {drawImage(nyLanternRed, 250, 34, 1.25, 1.25, 'ny-lantern-red')}
+          {drawImage(nyLanternGold, 338, 34, 1.25, 1.25, 'ny-lantern-gold')}
+          {drawImage(nyLanternPurple, 102, 148, 1.25, 1.25, 'ny-lantern-purple')}
+          {drawImage(nyPartyTable, 252, 204, 2, 2, 'ny-party-table')}
+          {drawImage(nyRoundFruits, 276, 224, 1, 1, 'ny-round-fruits')}
+          {drawImage(nyFirecracker, 303, 58, 0.75, 1.5, 'ny-firecracker')}
+        </>
+      )}
 
       {plotCells.map(({ col, row }) => {
         const plot = plots[`${col},${row}`];
@@ -1071,7 +1213,15 @@ export default function GardenScreen({
   const farmOwned = farmLot.owned;
   const buyFarmLot = useGameStore((state) => state.buyFarmLot);
   const toggleChristmasTheme = useGameStore((state) => state.toggleChristmasTheme);
-  const winterTheme = isChristmasSeason(new Date()) && settings.christmasThemeEnabled;
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClockNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, []);
+  const newYearTheme = isNewYearSeason(clockNow) && settings.christmasThemeEnabled;
+  const winterTheme =
+    !newYearTheme && isChristmasSeason(clockNow) && settings.christmasThemeEnabled;
+  const fishingUnlocked = isFishingUpdateUnlocked(clockNow);
   const savedPlayer = useGameStore((state) => state.player);
   const savedFacing = useGameStore((state) => state.facing);
   const commitPlayerPosition = useGameStore((state) => state.commitPlayerPosition);
@@ -1163,6 +1313,14 @@ export default function GardenScreen({
   const farmHappyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [farmTransitionFade] = useState(() => new Animated.Value(0));
   const farmEntryRequestedRef = useRef(false);
+  const fishingEntryRequestedRef = useRef(false);
+  const [fishingOpen, setFishingOpen] = useState(false);
+  const [newYearPanelOpen, setNewYearPanelOpen] = useState(false);
+  const [celebrationDismissed, setCelebrationDismissed] = useState(false);
+  const [claimRewardBusy, setClaimRewardBusy] = useState(false);
+  const [torototVisible, setTorototVisible] = useState(false);
+  const torototTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevCountdownSecondRef = useRef<number | null>(null);
   const marketPanelRef = useRef<Panel>(null);
   const [marketCoinProgress] = useState(() => new Animated.Value(0));
 
@@ -1368,6 +1526,13 @@ export default function GardenScreen({
   const refreshAnimalRequests = useGameStore((state) => state.refreshAnimalRequests);
   const submitAnimalRequest = useGameStore((state) => state.submitAnimalRequest);
   const sellHarvestBatch = useGameStore((state) => state.sellHarvestBatch);
+  const fishing = useGameStore((state) => state.fishing);
+  const newYearProgress = useGameStore((state) => state.newYear);
+  const sellFishingCatch = useGameStore((state) => state.sellFishingCatch);
+  const claimNewYearReward = useGameStore((state) => state.claimNewYearReward);
+  const markNewYearCelebrationSeen = useGameStore(
+    (state) => state.markNewYearCelebrationSeen,
+  );
   const tickPetCare = useGameStore((state) => state.tickPetCare);
   const refreshDailyProgress = useGameStore((state) => state.refreshDailyProgress);
   const claimDailyGift = useGameStore((state) => state.claimDailyGift);
@@ -1393,7 +1558,9 @@ export default function GardenScreen({
         (item) =>
           girlOwnedOutfits.includes(item.id) || isGirlWardrobeItemOnSale(item),
       )
-    : WARDROBE_OUTFITS;
+    : WARDROBE_OUTFITS.filter(
+        (item) => ownedOutfits.includes(item.id) || isWardrobeItemOnSale(item),
+      );
   const selectedOutfit = isGirlCapybara
     ? activeWardrobeItems.find((item) => item.id === selectedWardrobeItem) ??
       activeWardrobeItems[0]
@@ -1498,6 +1665,10 @@ export default function GardenScreen({
       farmEntryRequestedRef.current = false;
       setFarmEntryRequested(false);
       switchFarmScene(true);
+    }
+    if (fishingEntryRequestedRef.current) {
+      fishingEntryRequestedRef.current = false;
+      setFishingOpen(true);
     }
   }, [commitPlayerPosition, switchFarmScene]);
   useEffect(() => {
@@ -1831,6 +2002,68 @@ export default function GardenScreen({
     }, 1400);
     showHint(`Sold ${sale.totalSold} items for ${sale.coinsEarned} coins!`);
   };
+  const sellFishToCat = (id: (typeof FISHING_CATCH_ORDER)[number], quantity: number) => {
+    const sale = sellFishingCatch({ [id]: quantity });
+    if (sale.totalSold === 0) {
+      playSoundEffect('error');
+      showHint(`No ${FISHING_CATCHES[id].label} to sell.`);
+      return;
+    }
+    playSoundEffect('buy');
+    setMarketCatHappy(true);
+    if (marketHappyTimeout.current) clearTimeout(marketHappyTimeout.current);
+    marketHappyTimeout.current = setTimeout(() => {
+      setMarketCatHappy(false);
+      marketHappyTimeout.current = null;
+    }, 1400);
+    showHint(`Sold ${sale.totalSold} × ${FISHING_CATCHES[id].label} for ${sale.coinsEarned} coins!`);
+  };
+  const handleClaimNewYearReward = async () => {
+    if (claimRewardBusy) return;
+    if (!isNewYearRewardWindow(clockNow)) {
+      playSoundEffect('error');
+      showHint('The New Year reward opens on January 1. Happy almost-New-Year!');
+      return;
+    }
+    if (hasClaimedNewYearReward(newYearProgress, clockNow)) {
+      playSoundEffect('error');
+      showHint('You already claimed this year\'s New Year reward.');
+      return;
+    }
+    if (!signedInUserId) {
+      const result = claimNewYearReward();
+      if (result === 'claimed') {
+        playSoundEffect('daily_reward');
+        showHint(`Happy New Year! +${NEW_YEAR_REWARD_COINS} coins, Gold Crown 2027 and a Blue Party Hat!`);
+      } else {
+        playSoundEffect('error');
+        showHint('You already claimed this year\'s New Year reward.');
+      }
+      return;
+    }
+    setClaimRewardBusy(true);
+    try {
+      const expectedSave = await getSyncedCloudSave(signedInUserId);
+      const { data, error } = await getSupabaseClient().rpc('claim_new_year_reward', {
+        p_expected_save: expectedSave,
+      });
+      if (error) throw new Error(error.message);
+      if (!data) {
+        await refreshSyncedSaveBaseline(signedInUserId);
+        showHint('Your save just refreshed — tap the gift once more to claim.');
+        return;
+      }
+      await installGameSaveSnapshot(data as unknown as GameSaveSnapshot);
+      await refreshSyncedSaveBaseline(signedInUserId);
+      playSoundEffect('daily_reward');
+      showHint(`Happy New Year! +${NEW_YEAR_REWARD_COINS} coins, Gold Crown 2027 and a Blue Party Hat!`);
+    } catch {
+      playSoundEffect('error');
+      showHint('Could not claim the reward right now. Check your connection and try again.');
+    } finally {
+      setClaimRewardBusy(false);
+    }
+  };
   const confirmSellAll = () => {
     const currentState = useGameStore.getState();
     const currentHarvests = currentState.harvests;
@@ -1969,6 +2202,32 @@ export default function GardenScreen({
         if (pathRef.current.length === 0) finishPath();
         else setIsPathActive(true);
         return;
+      }
+    }
+
+    if (fishingUnlocked) {
+      const tappedCol = Math.floor(worldX / TILE_SIZE);
+      const tappedRow = Math.floor(worldY / TILE_SIZE);
+      if (tappedCol >= 1 && tappedCol <= 3 && tappedRow >= 3 && tappedRow <= 5) {
+        const pondPath = findPlayerPathToAdjacentCell(
+          playerPositionRef.current,
+          { col: 2, row: 4 },
+          placedGardenFences,
+          unlockedCells,
+        );
+        if (pondPath) {
+          fishingEntryRequestedRef.current = true;
+          destinationRef.current = pondPath.destination;
+          pathRef.current = pondPath.path;
+          targetFacingRef.current = {
+            facing: pondPath.facing,
+            destination: pondPath.destination,
+          };
+          stalledSeconds.current = 0;
+          if (pathRef.current.length === 0) finishPath();
+          else setIsPathActive(true);
+          return;
+        }
       }
     }
 
@@ -2512,6 +2771,14 @@ export default function GardenScreen({
       : WARDROBE_SLOTS.some(
           (slot) => slot === item.slot && equippedOutfits[slot] === id,
         );
+    if (!owned && !isGirlCapybara) {
+      const boyItem = getWardrobeItem(id);
+      if (boyItem && !isWardrobeItemOnSale(boyItem)) {
+        playSoundEffect('error');
+        showHint('New Year outfits are sold during the New Year event (Dec 30 – Jan 3).');
+        return;
+      }
+    }
     if (!owned) {
       const result = isGirlCapybara ? buyGirlOutfit(id) : buyOutfit(id);
       if (result === 'bought') playSoundEffect('buy');
@@ -2623,6 +2890,50 @@ export default function GardenScreen({
   ) + Math.min(marketGoldenCarrotQuantity, goldenCarrots) * GOLDEN_CARROT_SELL_PRICE;
   const totalHarvested =
     CROP_ORDER.reduce((sum, crop) => sum + harvests[crop], 0) + goldenCarrots;
+  const displayEquippedOutfits =
+    newYearTheme && !isGirlCapybara && !equippedOutfits.head
+      ? { ...equippedOutfits, head: 'party_hat_red' }
+      : equippedOutfits;
+  const countdown = getNewYearCountdownParts(clockNow);
+  const celebrationYearKey = getLocalNewYearKey(clockNow);
+  const showCelebration =
+    newYearTheme &&
+    !celebrationDismissed &&
+    shouldShowNewYearCelebration(clockNow, newYearProgress.celebrationSeenYears);
+  const showFullscreenCountdown =
+    newYearTheme && countdown.totalSeconds > 0 && countdown.totalSeconds <= 10;
+  const rewardClaimed = hasClaimedNewYearReward(newYearProgress, clockNow);
+  const rewardWindowOpen = isNewYearRewardWindow(clockNow);
+  const pad2 = (value: number) => String(value).padStart(2, '0');
+
+  useEffect(() => {
+    if (showCelebration) markNewYearCelebrationSeen(celebrationYearKey);
+  }, [celebrationYearKey, markNewYearCelebrationSeen, showCelebration]);
+
+  useEffect(() => {
+    if (!showFullscreenCountdown) {
+      prevCountdownSecondRef.current = null;
+      return;
+    }
+    if (prevCountdownSecondRef.current !== countdown.totalSeconds) {
+      prevCountdownSecondRef.current = countdown.totalSeconds;
+      playSoundEffect('countdown_tick');
+    }
+  }, [countdown.totalSeconds, showFullscreenCountdown]);
+
+  useEffect(
+    () => () => {
+      if (torototTimerRef.current) clearTimeout(torototTimerRef.current);
+    },
+    [],
+  );
+
+  const blowTorotot = () => {
+    playSoundEffect('torotot');
+    setTorototVisible(true);
+    if (torototTimerRef.current) clearTimeout(torototTimerRef.current);
+    torototTimerRef.current = setTimeout(() => setTorototVisible(false), 900);
+  };
 
   return (
     <View style={styles.game}>
@@ -2638,14 +2949,16 @@ export default function GardenScreen({
         walkFrame={walkFrame}
         isMoving={isMoving}
         isWatering={isWatering}
-        equippedOutfits={equippedOutfits}
+        equippedOutfits={displayEquippedOutfits}
         capybaraType={isGirlCapybara ? 'girl' : 'boy'}
         girlEquippedOutfits={girlEquippedOutfits}
         winterTheme={winterTheme}
+        newYearTheme={newYearTheme}
+        fishingUnlocked={fishingUnlocked}
         farmAccessVisible
         farmOwned={farmOwned}
         farmPurchaseHappy={farmPurchaseHappy}
-        giftAvailable={winterTheme && dailyGiftReady}
+        giftAvailable={(winterTheme || newYearTheme) && dailyGiftReady}
         pendingFriendGiftCount={pendingFriendGiftCount}
         cropGrowthIndicators={cropGrowthIndicators}
         fertilizerSparklePlotKey={fertilizerSparklePlotKey}
@@ -2702,7 +3015,33 @@ export default function GardenScreen({
           </Text>
         </View>
       ))}
-      {snowEnabled && <Snowfall width={width} height={height} />}
+      {newYearTheme ? (
+        <SnowConfettiOverlay width={width} height={height} />
+      ) : (
+        snowEnabled && <Snowfall width={width} height={height} />
+      )}
+      {newYearTheme && isNightTime(clockNow) && (
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.newYearNightTint]}
+        />
+      )}
+      {torototVisible && newYearTheme && (
+        <Image
+          pointerEvents="none"
+          source={NEW_YEAR_ITEM_ASSETS.torotot2}
+          style={[
+            styles.torototImage,
+            {
+              left: layout.offsetX + (playerPosition.col + 1) * TILE_SIZE * layout.scale,
+              top: layout.offsetY + (playerPosition.row - 0.5) * TILE_SIZE * layout.scale,
+              width: 3.2 * TILE_SIZE * layout.scale,
+              height: 2.2 * TILE_SIZE * layout.scale,
+            },
+          ]}
+          resizeMode="contain"
+        />
+      )}
       {gardenPlacementMode === 'shovel' ? (
         <View
           style={[StyleSheet.absoluteFill, WEB_PAN_STYLE]}
@@ -3084,6 +3423,29 @@ export default function GardenScreen({
         >
           <PixelIcon source={require('./assets_new/ui/action_events.png')} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
         </Pressable>
+        {newYearTheme && (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open New Year countdown"
+              onPress={() => {
+                playSoundEffect('button_tap');
+                setNewYearPanelOpen(true);
+              }}
+              style={{ width: settingsSize, height: settingsSize }}
+            >
+              <PixelIcon source={NEW_YEAR_UI_ASSETS.btnNewYear} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Blow the torotot horn"
+              onPress={blowTorotot}
+              style={{ width: settingsSize, height: settingsSize }}
+            >
+              <PixelIcon source={NEW_YEAR_UI_ASSETS.btnTorotot} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
+            </Pressable>
+          </>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open settings"
@@ -3550,6 +3912,46 @@ export default function GardenScreen({
                     />
                   </Pressable>
                 </View>
+                <Text style={styles.sectionLabel}>Fish from the pond</Text>
+                {FISHING_CATCH_ORDER.filter(
+                  (id) => getFishingInventoryCounts(fishing)[id] > 0,
+                ).map((id) => {
+                  const count = getFishingInventoryCounts(fishing)[id];
+                  return (
+                    <View key={id} style={styles.marketRow}>
+                      <PixelIcon source={FISHING_FISH_ASSETS[id]} style={styles.marketCropArt} />
+                      <View style={styles.marketCropCopy}>
+                        <Text style={styles.marketCropName}>{FISHING_CATCHES[id].label}</Text>
+                        <Text style={styles.marketCropDetail}>
+                          {FISHING_CATCHES[id].sellPrice} coins each · Have {count}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Sell one ${FISHING_CATCHES[id].label}`}
+                        onPress={() => sellFishToCat(id, 1)}
+                        style={styles.fishSellButton}
+                      >
+                        <Text style={styles.fishSellButtonText}>Sell 1</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Sell all ${FISHING_CATCHES[id].label}`}
+                        onPress={() => sellFishToCat(id, count)}
+                        style={styles.fishSellButton}
+                      >
+                        <Text style={styles.fishSellButtonText}>Sell all</Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+                {FISHING_CATCH_ORDER.every(
+                  (id) => getFishingInventoryCounts(fishing)[id] === 0,
+                ) && (
+                  <Text style={styles.marketInstruction}>
+                    Catch fish at the pond, then sell them to the cat here!
+                  </Text>
+                )}
                 <Text style={styles.marketSelectionTotal}>
                   Selected: {selectedMarketCount} · {selectedMarketCoins} coins
                 </Text>
@@ -3776,6 +4178,18 @@ export default function GardenScreen({
                       <PixelIcon source={fruit.image} style={styles.itemArt} />
                       <Text style={styles.itemCount}>×{farmFruitInventory[fruit.type]}</Text>
                       <Text style={styles.itemName}>{fruit.label}</Text>
+                    </View>
+                  ))}
+                </View>
+                <Text style={styles.sectionLabel}>Fish</Text>
+                <View style={styles.cardRow}>
+                  {FISHING_CATCH_ORDER.map((id) => (
+                    <View key={id} style={styles.itemCard}>
+                      <PixelIcon source={FISHING_FISH_ASSETS[id]} style={styles.itemArt} />
+                      <Text style={styles.itemCount}>
+                        ×{getFishingInventoryCounts(fishing)[id]}
+                      </Text>
+                      <Text style={styles.itemName}>{FISHING_CATCHES[id].label}</Text>
                     </View>
                   ))}
                 </View>
@@ -4373,6 +4787,92 @@ export default function GardenScreen({
         />
       )}
       {insideHouse && <HouseScreen onExit={() => setInsideHouse(false)} />}
+      {fishingOpen && <FishingScreen onExit={() => setFishingOpen(false)} />}
+      {showFullscreenCountdown && !fishingOpen && !insideHouse && (
+        <View pointerEvents="none" style={styles.fullscreenCountdown}>
+          <Image
+            source={NEW_YEAR_COUNTDOWN_ASSETS[countdown.totalSeconds]}
+            style={styles.fullscreenCountdownNumber}
+            resizeMode="contain"
+          />
+        </View>
+      )}
+      {showCelebration && !fishingOpen && (
+        <MidnightCelebration
+          width={width}
+          height={height}
+          onDismiss={() => setCelebrationDismissed(true)}
+        />
+      )}
+      {newYearPanelOpen && (
+        <View style={styles.newYearPanelOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityLabel="Close New Year panel"
+            onPress={() => {
+              playSoundEffect('panel_close');
+              setNewYearPanelOpen(false);
+            }}
+          />
+          <View style={styles.newYearPanelBox}>
+            <View style={styles.countdownPanelWrap}>
+              <Image
+                source={NEW_YEAR_UI_ASSETS.countdownPanel}
+                style={styles.countdownPanelImage}
+                resizeMode="contain"
+              />
+              <Text style={[styles.countdownDigits, styles.countdownDigitsLeft]}>
+                {pad2(countdown.hours)}
+              </Text>
+              <Text style={[styles.countdownDigits, styles.countdownDigitsCenter]}>
+                {pad2(countdown.minutes)}
+              </Text>
+              <Text style={[styles.countdownDigits, styles.countdownDigitsRight]}>
+                {pad2(countdown.seconds)}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                rewardClaimed
+                  ? 'New Year reward already claimed'
+                  : 'Claim the New Year reward'
+              }
+              accessibilityState={{ disabled: rewardClaimed || claimRewardBusy }}
+              disabled={rewardClaimed || claimRewardBusy}
+              onPress={() => void handleClaimNewYearReward()}
+              style={[
+                styles.newYearRewardButton,
+                (rewardClaimed || claimRewardBusy) && styles.disabledButton,
+              ]}
+            >
+              <Image
+                source={NEW_YEAR_UI_ASSETS.rewardBox}
+                style={styles.newYearRewardBox}
+                resizeMode="contain"
+              />
+              <Text style={styles.newYearRewardText}>
+                {rewardClaimed
+                  ? 'Reward claimed — Happy New Year!'
+                  : rewardWindowOpen
+                    ? `Claim your reward: ${NEW_YEAR_REWARD_COINS} coins + Gold Crown 2027 + Blue Party Hat`
+                    : 'Your reward gift opens on January 1'}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close New Year panel"
+              onPress={() => {
+                playSoundEffect('panel_close');
+                setNewYearPanelOpen(false);
+              }}
+              style={styles.newYearCloseButton}
+            >
+              <Text style={styles.newYearCloseText}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
       {!crewPanelOpen && !gardenPlacementMode && !insideHouse && (
         <Pressable
           accessibilityRole="button"
@@ -4563,7 +5063,8 @@ function FriendGardenVisitModal({
   const claimBusyRef = useRef(false);
   const selectCropAtRef = useRef<(x: number, y: number) => void>(() => {});
   const barkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const winterTheme = isChristmasSeason(new Date());
+  const newYearTheme = isNewYearSeason(new Date());
+  const winterTheme = !newYearTheme && isChristmasSeason(new Date());
   const {
     layout: gardenLayout,
     panHandlers: friendGardenPanHandlers,
@@ -4757,6 +5258,8 @@ function FriendGardenVisitModal({
             capybaraType={garden.capybaraType}
             girlEquippedOutfits={garden.girlEquippedOutfits}
             winterTheme={winterTheme}
+            newYearTheme={newYearTheme}
+            fishingUnlocked={false}
             farmAccessVisible={false}
             farmOwned={false}
             farmPurchaseHappy={false}
@@ -4779,7 +5282,11 @@ function FriendGardenVisitModal({
             </Text>
           </View>
         )}
-        {snowEnabled && <Snowfall width={width} height={height} />}
+        {newYearTheme ? (
+          <SnowConfettiOverlay width={width} height={height} />
+        ) : (
+          snowEnabled && <Snowfall width={width} height={height} />
+        )}
         {garden && (
           <View
             style={[StyleSheet.absoluteFill, WEB_PAN_STYLE]}
@@ -5814,4 +6321,69 @@ const styles = StyleSheet.create({
   },
   friendGardenCollectIcon: { width: 38, height: 38, resizeMode: 'contain' },
   friendGardenCollectText: { color: '#573722', fontSize: 12, fontWeight: '900' },
+  newYearNightTint: { backgroundColor: 'rgba(18, 31, 78, 0.34)', zIndex: 1 },
+  torototImage: { position: 'absolute', zIndex: 5 },
+  fullscreenCountdown: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 70,
+  },
+  fullscreenCountdownNumber: { width: '62%', height: '78%', maxWidth: 520, maxHeight: 520 },
+  newYearPanelOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(10, 16, 44, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 65,
+  },
+  newYearPanelBox: {
+    backgroundColor: '#fff6e3',
+    borderRadius: 24,
+    padding: 18,
+    alignItems: 'center',
+    gap: 14,
+    maxWidth: '94%',
+  },
+  countdownPanelWrap: { position: 'relative', alignItems: 'center' },
+  countdownPanelImage: { width: 640, height: 256, maxWidth: '100%' },
+  countdownDigits: {
+    position: 'absolute',
+    top: '24%',
+    width: '27%',
+    textAlign: 'center',
+    fontSize: 52,
+    fontWeight: '900',
+    color: '#5a3b12',
+  },
+  countdownDigitsLeft: { left: '5%' },
+  countdownDigitsCenter: { left: '36.5%' },
+  countdownDigitsRight: { left: '68%' },
+  newYearRewardButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#f2a541',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    maxWidth: 620,
+  },
+  newYearRewardBox: { width: 56, height: 56 },
+  newYearRewardText: { color: '#ffffff', fontSize: 15, fontWeight: '900', flexShrink: 1 },
+  newYearCloseButton: {
+    backgroundColor: '#82513a',
+    borderRadius: 999,
+    paddingHorizontal: 26,
+    paddingVertical: 8,
+  },
+  newYearCloseText: { color: '#fff6e3', fontSize: 14, fontWeight: '900' },
+  fishSellButton: {
+    backgroundColor: '#f2a541',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginLeft: 6,
+  },
+  fishSellButtonText: { color: '#ffffff', fontSize: 13, fontWeight: '900' },
 });
