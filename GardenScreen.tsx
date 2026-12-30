@@ -1567,7 +1567,9 @@ export default function GardenScreen({
   const activeWardrobeItems = isGirlCapybara
     ? GIRL_WARDROBE_OUTFITS.filter(
         (item) =>
-          girlOwnedOutfits.includes(item.id) || isGirlWardrobeItemOnSale(item),
+          girlOwnedOutfits.includes(item.id) ||
+          testingPreviewActive ||
+          isGirlWardrobeItemOnSale(item),
       )
     : WARDROBE_OUTFITS.filter(
         (item) =>
@@ -2793,7 +2795,7 @@ export default function GardenScreen({
       }
     }
     if (!owned) {
-      const result = isGirlCapybara ? buyGirlOutfit(id) : buyOutfit(id);
+      const result = isGirlCapybara ? buyGirlOutfit(id, testingPreviewActive) : buyOutfit(id);
       if (result === 'bought') playSoundEffect('buy');
       else playSoundEffect('error');
       showHint(
@@ -2802,7 +2804,9 @@ export default function GardenScreen({
           : result === 'poor'
             ? 'Not enough coins.'
             : result === 'unavailable'
-              ? 'Christmas outfits are sold from December 1 through January 6.'
+              ? item.seasonal === 'newyear'
+                ? 'New Year outfits are sold during the New Year event (Dec 30 – Jan 3).'
+                : 'Christmas outfits are sold from December 1 through January 6.'
             : result === 'owned'
               ? 'You already own this outfit.'
               : 'This outfit is unavailable.',

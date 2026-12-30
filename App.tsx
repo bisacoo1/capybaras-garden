@@ -33,6 +33,7 @@ import SnowConfettiOverlay from './SnowConfettiOverlay';
 import { NEW_YEAR_MENU_ASSETS } from './newYearAssets';
 import FireworksEvent from './FireworksEvent';
 import { useSupabaseSession } from './eventTickets';
+import { useAccountSaveAutosync } from './accountSave';
 import MusicVolumeControl from './MusicVolumeControl';
 import { useGameStore } from './gameStore';
 import HowToPlay, { hasSeenTutorial, markTutorialSeen } from './HowToPlay';
@@ -179,6 +180,7 @@ function AppContent() {
   const eventTickets = useGameStore((state) => state.eventTickets);
   const selectedCapybara = useGameStore((state) => state.selectedCapybara);
   const { user: fireworksUser } = useSupabaseSession();
+  useAccountSaveAutosync(fireworksUser?.id);
   const settings = useGameStore((state) => state.settings);
   const toggleMusic = useGameStore((state) => state.toggleMusic);
   const setMusicVolume = useGameStore((state) => state.setMusicVolume);
