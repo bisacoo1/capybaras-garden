@@ -1,0 +1,12 @@
+Add a snowy New Year 2027 theme to Capybara's Garden using the files in assets/newyear/. It works like the Christmas theme. Don't break existing save data.
+
+1. Turn it on from December 30 to January 3, using server time. It replaces the Christmas theme on those days.
+2. Main menu: use menu/menu_background_newyear and menu/logo_newyear, with falling snow and confetti.
+3. Garden: swap in tiles/ and scenery/ (same names as the winter set; newyear_tree replaces christmas_tree). Scroll effects/snow_confetti_overlay downward on a loop. Add the lanterns, balloons, banner, party_table, round_fruits and firecracker_string without blocking plots. From 6 PM to 6 AM, add a dark blue tint.
+4. The capybara wears a party hat from wear/ during the theme unless the player chose another hat. Reuse the existing bedtime and background music.
+5. btn_newyear opens the event panel with countdown_panel, counting down to midnight on January 1 in the player's local time. Draw the hours, minutes and seconds in code.
+6. For the last 10 seconds, show countdown/num_10 to num_1 full screen with countdown_tick.
+7. At midnight, show the banner, loop confetti_1 to 4, play midnight_jingle and launch the existing fireworks. Players who open the game later that day see it once.
+8. btn_torotot lets the capybara blow the horn (torotot_1 and 2, sfx/torotot).
+9. Each player can claim one reward_box from January 1 to 3: a gold_crown_2027, a party hat and 500 coins. Save the claim on the server.
+10. Wearables in wear/ use the same canvas and pose names as the outfit layers.
