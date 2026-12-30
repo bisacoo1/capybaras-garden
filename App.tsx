@@ -103,7 +103,15 @@ function AppContent() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isTestingAccount = useIsTestingAccount();
-  const now = new Date();
+  // Ticking clock so time-based gates (maintenance window, season themes)
+  // flip on their own at the boundary — e.g. at 8 PM launch the app moves
+  // from the maintenance screen to the menu without a relaunch or a tap.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const now = new Date(nowMs);
   const christmasTheme = isChristmasSeason(now);
   // BRAD001 can preview the New Year menu before the public 8 PM launch.
   const newYearTheme =
@@ -143,7 +151,7 @@ function AppContent() {
   }, [screen]);
   const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
   const maintenanceBlocksEntry =
-    isMaintenanceNoteWindow(new Date()) && !isTestingAccount;
+    isMaintenanceNoteWindow(nowMs) && !isTestingAccount;
   const showMaintenanceNote = maintenanceBlocksEntry && !maintenanceDismissed;
   // Fit the 1920x1080 maintenance art inside any screen (never crop the panel):
   // scale to the tighter dimension and center it on a matching navy backdrop.
