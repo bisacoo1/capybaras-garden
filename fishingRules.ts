@@ -27,6 +27,19 @@ export type FishingPendingCatch = {
   sizeCm: number;
 };
 
+export type FishingRequestAnimalId = 'bunny' | 'duck';
+
+export type FishingRequest = {
+  species: FishingSpeciesId;
+  quantity: number;
+  rewardCoins: number;
+};
+
+export type FishingRequestState = {
+  dateKey: string;
+  byAnimal: Record<FishingRequestAnimalId, FishingRequest | null>;
+};
+
 export type FishingProgressState = {
   ownedRods: FishingRodId[];
   equippedRod: FishingRodId;
@@ -35,6 +48,7 @@ export type FishingProgressState = {
   inventory: FishingCatchRecord[];
   biggestBySpecies: Partial<Record<FishingSpeciesId, number>>;
   discoveredSpecies: FishingSpeciesId[];
+  fishingRequests: FishingRequestState;
 };
 
 export const FISHING_ROD_ORDER: readonly FishingRodId[] = [
@@ -138,6 +152,181 @@ export const isFishingCatchId = (value: unknown): value is FishingCatchId =>
 export const isFishingRodId = (value: unknown): value is FishingRodId =>
   typeof value === 'string' && (FISHING_ROD_ORDER as readonly string[]).includes(value);
 
+export const createFishingRequestState = (): FishingRequestState => ({
+  dateKey: '',
+  byAnimal: { bunny: null, duck: null },
+});
+
+export const FISHING_REQUEST_ANIMALS: readonly FishingRequestAnimalId[] = [
+  'bunny',
+  'duck',
+];
+
+const FISHING_REQUEST_SPECIES_WEIGHTS: Record<FishingSpeciesId, number> = {
+  minnow: 25,
+  tilapia: 20,
+  goldfish: 14,
+  catfish: 10,
+  koi: 7,
+  puffer: 6,
+  rainbow_trout: 4,
+  golden_fish: 1,
+};
+
+const safeFishingRequestQuantity = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 5
+    ? value
+    : 0;
+
+// Fish requests pay 50% over the shop sell price, per fish.
+export const getFishingRequestRewardCoins = (
+  species: FishingSpeciesId,
+  quantity: number,
+) =>
+  Math.ceil(FISHING_CATCHES[species].sellPrice * 1.5) *
+  safeFishingRequestQuantity(quantity);
+
+const pickFishingRequestSpecies = (
+  random: () => number,
+): FishingSpeciesId => {
+  const total = Object.values(FISHING_REQUEST_SPECIES_WEIGHTS).reduce(
+    (sum, weight) => sum + weight,
+    0,
+  );
+  let roll = random() * total;
+  for (const species of FISHING_SPECIES_ORDER) {
+    roll -= FISHING_REQUEST_SPECIES_WEIGHTS[species];
+    if (roll < 0) return species;
+  }
+  return 'tilapia';
+};
+
+const fishingRequestQuantity = (
+  species: FishingSpeciesId,
+  random: () => number,
+) => {
+  const stars = FISHING_CATCHES[species].stars;
+  const roll = random();
+  if (stars <= 1) return 2 + Math.floor(roll * 2);
+  if (stars === 2) return 2;
+  if (stars === 3) return 1 + Math.floor(roll * 2);
+  return 1;
+};
+
+// Each animal gets at most one fish request per day (Manila date). About
+// half the animals ask for fish on a given day; the rest keep their crop
+// requests. Unfulfilled requests expire at the next day rollover.
+export const refreshFishingRequests = (
+  progress: FishingProgressState,
+  now: Date | number = Date.now(),
+  random: () => number = Math.random,
+): FishingProgressState => {
+  const dateKey = getManilaDateKey(now);
+  if (progress.fishingRequests?.dateKey === dateKey) return progress;
+  const byAnimal: Record<FishingRequestAnimalId, FishingRequest | null> = {
+    bunny: null,
+    duck: null,
+  };
+  for (const animal of FISHING_REQUEST_ANIMALS) {
+    if (random() >= 0.5) continue;
+    const species = pickFishingRequestSpecies(random);
+    const quantity = fishingRequestQuantity(species, random);
+    byAnimal[animal] = {
+      species,
+      quantity,
+      rewardCoins: getFishingRequestRewardCoins(species, quantity),
+    };
+  }
+  return { ...progress, fishingRequests: { dateKey, byAnimal } };
+};
+
+export type FishingRequestDeliveryResult =
+  | {
+      status: 'delivered';
+      progress: FishingProgressState;
+      species: FishingSpeciesId;
+      quantity: number;
+      rewardCoins: number;
+    }
+  | { status: 'insufficient'; species: FishingSpeciesId; quantity: number }
+  | { status: 'waiting' };
+
+export const completeFishingRequest = (
+  progress: FishingProgressState,
+  animal: FishingRequestAnimalId,
+  now: Date | number = Date.now(),
+): FishingRequestDeliveryResult => {
+  const requests = progress.fishingRequests;
+  if (!requests || requests.dateKey !== getManilaDateKey(now)) {
+    return { status: 'waiting' };
+  }
+  const request = requests.byAnimal[animal];
+  const quantity = request ? safeFishingRequestQuantity(request.quantity) : 0;
+  if (!request || quantity === 0 || !isFishingSpeciesId(request.species)) {
+    return { status: 'waiting' };
+  }
+  // Hand over the oldest fish of the species first.
+  const ownedIndexes = progress.inventory
+    .map((record, index) => ({ record, index }))
+    .filter(({ record }) => record.id === request.species)
+    .sort((a, b) => a.record.caughtAt - b.record.caughtAt)
+    .map(({ index }) => index);
+  if (ownedIndexes.length < quantity) {
+    return { status: 'insufficient', species: request.species, quantity };
+  }
+  const deliveredIndexes = new Set(ownedIndexes.slice(0, quantity));
+  return {
+    status: 'delivered',
+    progress: {
+      ...progress,
+      inventory: progress.inventory.filter(
+        (_, index) => !deliveredIndexes.has(index),
+      ),
+      fishingRequests: {
+        ...requests,
+        byAnimal: { ...requests.byAnimal, [animal]: null },
+      },
+    },
+    species: request.species,
+    quantity,
+    // Recomputed from the species table so a tampered stored reward cannot mint coins.
+    rewardCoins: getFishingRequestRewardCoins(request.species, quantity),
+  };
+};
+
+const sanitizeFishingRequestState = (value: unknown): FishingRequestState => {
+  const record =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Partial<FishingRequestState>)
+      : null;
+  const dateKey =
+    typeof record?.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.dateKey)
+      ? record.dateKey
+      : '';
+  const sanitizeOne = (entry: unknown): FishingRequest | null => {
+    if (!entry || typeof entry !== 'object') return null;
+    const candidate = entry as Partial<FishingRequest>;
+    if (!isFishingSpeciesId(candidate.species)) return null;
+    const quantity = safeFishingRequestQuantity(candidate.quantity);
+    if (quantity === 0) return null;
+    return {
+      species: candidate.species,
+      quantity,
+      rewardCoins: getFishingRequestRewardCoins(candidate.species, quantity),
+    };
+  };
+  const byAnimal = (record?.byAnimal ?? {}) as Partial<
+    Record<FishingRequestAnimalId, unknown>
+  >;
+  return {
+    dateKey,
+    byAnimal: {
+      bunny: sanitizeOne(byAnimal.bunny),
+      duck: sanitizeOne(byAnimal.duck),
+    },
+  };
+};
+
 export const createFishingProgressState = (now: Date | number = Date.now()): FishingProgressState => ({
   ownedRods: ['bamboo'],
   equippedRod: 'bamboo',
@@ -146,6 +335,7 @@ export const createFishingProgressState = (now: Date | number = Date.now()): Fis
   inventory: [],
   biggestBySpecies: {},
   discoveredSpecies: [],
+  fishingRequests: createFishingRequestState(),
 });
 
 const roundSize = (value: number) => Math.round(value * 10) / 10;
@@ -554,5 +744,6 @@ export const normalizeFishingProgress = (
     discoveredSpecies: FISHING_SPECIES_ORDER.filter((species) =>
       discovered.has(species),
     ),
+    fishingRequests: sanitizeFishingRequestState(record.fishingRequests),
   };
 };

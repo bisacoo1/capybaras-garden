@@ -81,8 +81,12 @@ const repairedAnimalRequests = (
   saved: GameSaveSnapshot['animalRequests'] | undefined,
 ): GameSaveSnapshot['animalRequests'] => {
   const one = (entry: unknown): GameSaveSnapshot['animalRequests']['bunny'] => {
-    if (!isRecord(entry)) return { quantity: null, nextRequestAt: null };
-    const { quantity, nextRequestAt } = entry;
+    if (!isRecord(entry)) return { quantity: null, nextRequestAt: null, deliveries: 0 };
+    const { quantity, nextRequestAt, deliveries } = entry;
+    const safeDeliveries =
+      typeof deliveries === 'number' && Number.isSafeInteger(deliveries) && deliveries >= 0
+        ? deliveries
+        : 0;
     const hasValidRequest =
       typeof quantity === 'number' &&
       Number.isSafeInteger(quantity) &&
@@ -93,8 +97,8 @@ const repairedAnimalRequests = (
       (typeof nextRequestAt === 'number' && Number.isFinite(nextRequestAt) && nextRequestAt >= 0)
         ? (nextRequestAt as number | null)
         : null;
-    if (hasValidRequest) return { quantity, nextRequestAt: null };
-    return { quantity: null, nextRequestAt: validNext };
+    if (hasValidRequest) return { quantity, nextRequestAt: null, deliveries: safeDeliveries };
+    return { quantity: null, nextRequestAt: validNext, deliveries: safeDeliveries };
   };
   return {
     bunny: one(saved?.bunny),

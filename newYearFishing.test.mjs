@@ -41,7 +41,9 @@ import {
   getFishingInventoryCounts,
   getFishingMoodBoost,
   getFishingReelDifficulty,
+  completeFishingRequest,
   getFishingStruggle,
+  refreshFishingRequests,
   getRandomFishingReelZoneStart,
   isFishingMarkerInZone,
   normalizeFishingProgress,
@@ -323,4 +325,88 @@ test('heavy fish require a tap struggle, light fish and junk do not', () => {
   // Junk never struggles, even at max size.
   assert.equal(getFishingStruggle({ id: 'old_boot', sizeCm: 30 }), null);
   assert.equal(getFishingStruggle({ id: 'treasure_chest', sizeCm: 45 }), null);
+});
+
+test('daily fish requests roll per animal and refresh on the next Manila day', () => {
+  const now = new Date(2027, 0, 2, 12);
+  const progress = createFishingProgressState(now);
+  // Random 0: both animals ask for fish; lightest fish, 2 wanted.
+  const day1 = refreshFishingRequests(progress, now, () => 0);
+  assert.equal(day1.fishingRequests.dateKey, getManilaDateKey(now));
+  assert.deepEqual(day1.fishingRequests.byAnimal.bunny, {
+    species: 'minnow',
+    quantity: 2,
+    rewardCoins: 16,
+  });
+  assert.deepEqual(day1.fishingRequests.byAnimal.duck, {
+    species: 'minnow',
+    quantity: 2,
+    rewardCoins: 16,
+  });
+  // Same Manila day: unchanged, whatever the rolls.
+  assert.equal(
+    refreshFishingRequests(day1, new Date(now.getTime() + 30 * 60 * 1000), () => 0.99),
+    day1,
+  );
+  // Next day with high rolls: no fish requests, fresh date key.
+  const nextDay = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const day2 = refreshFishingRequests(day1, nextDay, () => 0.99);
+  assert.equal(day2.fishingRequests.dateKey, getManilaDateKey(nextDay));
+  assert.equal(day2.fishingRequests.byAnimal.bunny, null);
+  assert.equal(day2.fishingRequests.byAnimal.duck, null);
+});
+
+test('delivering a fish request removes the oldest fish and pays the recomputed reward', () => {
+  const now = new Date(2027, 0, 2, 12);
+  const progress = {
+    ...createFishingProgressState(now),
+    inventory: [
+      { id: 'tilapia', sizeCm: 20, caughtAt: 300 },
+      { id: 'tilapia', sizeCm: 15, caughtAt: 100 },
+      { id: 'minnow', sizeCm: 8, caughtAt: 200 },
+    ],
+    fishingRequests: {
+      dateKey: getManilaDateKey(now),
+      byAnimal: {
+        bunny: { species: 'tilapia', quantity: 2, rewardCoins: 99999 },
+        duck: null,
+      },
+    },
+  };
+  const delivered = completeFishingRequest(progress, 'bunny', now);
+  assert.equal(delivered.status, 'delivered');
+  if (delivered.status !== 'delivered') return;
+  // Ceil(10 * 1.5) * 2 = 30; the tampered stored reward is ignored.
+  assert.equal(delivered.rewardCoins, 30);
+  assert.deepEqual(delivered.progress.inventory, [
+    { id: 'minnow', sizeCm: 8, caughtAt: 200 },
+  ]);
+  assert.equal(delivered.progress.fishingRequests.byAnimal.bunny, null);
+
+  assert.equal(completeFishingRequest(progress, 'duck', now).status, 'waiting');
+  const short = { ...progress, inventory: progress.inventory.slice(0, 1) };
+  assert.equal(completeFishingRequest(short, 'bunny', now).status, 'insufficient');
+  assert.equal(
+    completeFishingRequest(progress, 'bunny', new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000)).status,
+    'waiting',
+  );
+});
+
+test('normalizeFishingProgress sanitizes fish requests and recomputes rewards', () => {
+  const normalized = normalizeFishingProgress({
+    fishingRequests: {
+      dateKey: '2027-01-02',
+      byAnimal: {
+        bunny: { species: 'koi', quantity: 2, rewardCoins: 99999 },
+        duck: { species: 'shark', quantity: 1, rewardCoins: 1 },
+      },
+    },
+  });
+  assert.deepEqual(normalized.fishingRequests.byAnimal.bunny, {
+    species: 'koi',
+    quantity: 2,
+    rewardCoins: 180,
+  });
+  assert.equal(normalized.fishingRequests.byAnimal.duck, null);
+  assert.equal(normalized.fishingRequests.dateKey, '2027-01-02');
 });

@@ -59,6 +59,7 @@ import {
   findPlayerPathToFishingPond,
   facingPlotKey,
   getAnimalRequestReward,
+  getAnimalFriendshipHearts,
   getCropGrowthProgress,
   GOLDEN_CARROT_SELL_PRICE,
   DEFAULT_STALL_POSITIONS,
@@ -100,6 +101,7 @@ import FishingScreen from './FishingScreen';
 import MusicVolumeControl from './MusicVolumeControl';
 import {
   getLocalNewYearKey,
+  getManilaDateKey,
   getNewYearCountdownParts,
   isChristmasSeason,
   isFishingUpdateUnlocked,
@@ -298,6 +300,14 @@ const DAILY_TASK_IDS: DailyTaskId[] = ['water', 'harvest', 'care'];
 const ANIMAL_ART: Record<AnimalId, number> = {
   bunny: require('./assets_new/characters/bunny.png'),
   duck: require('./assets_new/characters/duck.png'),
+};
+const ANIMAL_PORTRAITS: Record<AnimalId, number> = {
+  bunny: require('./assets_new/characters/bunny_profile.png'),
+  duck: require('./assets_new/characters/duck_profile.png'),
+};
+const ANIMAL_PORTRAITS_HAPPY: Record<AnimalId, number> = {
+  bunny: require('./assets_new/characters/bunny_profile_happy.png'),
+  duck: require('./assets_new/characters/duck_profile_happy.png'),
 };
 const DOG_ART = {
   house: require('./assets_new/guard_dog/scenery/dog_house.png'),
@@ -1239,6 +1249,8 @@ export default function GardenScreen({
   const [panel, setPanel] = useState<Panel>(null);
   const [pendingFriendGiftCount, setPendingFriendGiftCount] = useState(0);
   const [selectedAnimal, setSelectedAnimal] = useState<AnimalId>('bunny');
+  const [profileAnimal, setProfileAnimal] = useState<AnimalId | null>(null);
+  const [happyAnimal, setHappyAnimal] = useState<AnimalId | null>(null);
   const [shopTab, setShopTab] = useState<ShopTab>('seeds');
   const [gardenPlacementMode, setGardenPlacementMode] = useState<GardenPlacementMode>(null);
   const [placementCell, setPlacementCell] = useState<GardenCell | null>(null);
@@ -1536,6 +1548,8 @@ export default function GardenScreen({
   const removeGirlOutfit = useGameStore((state) => state.removeGirlOutfit);
   const refreshAnimalRequests = useGameStore((state) => state.refreshAnimalRequests);
   const submitAnimalRequest = useGameStore((state) => state.submitAnimalRequest);
+  const refreshFishingRequests = useGameStore((state) => state.refreshFishingRequests);
+  const submitFishingRequest = useGameStore((state) => state.submitFishingRequest);
   const sellHarvestBatch = useGameStore((state) => state.sellHarvestBatch);
   const fishing = useGameStore((state) => state.fishing);
   const newYearProgress = useGameStore((state) => state.newYear);
@@ -1560,9 +1574,20 @@ export default function GardenScreen({
   const xpLimit = level * 50;
   const panelWidth = Math.min(width * 0.9, 520);
   const dailyGiftReady = !daily.giftClaimed;
-  const animalRequestReady = ANIMAL_IDS.some(
-    (animal) => animalRequests[animal].quantity !== null,
-  );
+  const fishingCounts = getFishingInventoryCounts(fishing);
+  const todaysFishRequest = (animal: AnimalId) =>
+    fishing.fishingRequests?.dateKey === getManilaDateKey()
+      ? fishing.fishingRequests.byAnimal[animal]
+      : null;
+  const animalRequestReady =
+    ANIMAL_IDS.some((animal) => animalRequests[animal].quantity !== null) ||
+    ANIMAL_IDS.some((animal) => {
+      const fishRequest = todaysFishRequest(animal);
+      return (
+        fishRequest !== null &&
+        fishingCounts[fishRequest.species] >= fishRequest.quantity
+      );
+    });
   const isGirlCapybara = selectedCapybara === 'girl';
   const activeWardrobeItems = isGirlCapybara
     ? GIRL_WARDROBE_OUTFITS.filter(
@@ -1836,6 +1861,7 @@ export default function GardenScreen({
     const timer = setInterval(() => {
       const now = Date.now();
       tickGrowth(now);
+      refreshFishingRequests(now);
       refreshAnimalRequests(now);
       tickPetCare(now);
       refreshDailyProgress(now);
@@ -1853,6 +1879,7 @@ export default function GardenScreen({
         refreshDailyProgress(now);
       } else finishPathRef.current();
     });
+    refreshFishingRequests(Date.now());
     tickGrowth(Date.now());
     tickPetCare(Date.now());
     refreshDailyProgress(Date.now());
@@ -1869,7 +1896,7 @@ export default function GardenScreen({
       if (farmHappyTimeout.current) clearTimeout(farmHappyTimeout.current);
       stopSoundEffect('water');
     };
-  }, [refreshAnimalRequests, tickGrowth, tickPetCare, refreshDailyProgress]);
+  }, [refreshFishingRequests, refreshAnimalRequests, tickGrowth, tickPetCare, refreshDailyProgress]);
 
   useEffect(
     () => () => commitPlayerPosition(playerPositionRef.current, facingRef.current),
@@ -2732,6 +2759,21 @@ export default function GardenScreen({
     setPanel('requests');
   };
 
+  useEffect(() => {
+    if (!happyAnimal) return;
+    const timer = setTimeout(() => setHappyAnimal(null), 4000);
+    return () => clearTimeout(timer);
+  }, [happyAnimal]);
+
+  const openAnimalProfile = (
+    animal: AnimalId,
+    sound: 'animal_request' | 'wave_hello' = 'wave_hello',
+  ) => {
+    playSoundEffect(sound);
+    setSelectedAnimal(animal);
+    setProfileAnimal(animal);
+  };
+
   const deliverRequest = (animal: AnimalId) => {
     const result = submitAnimalRequest(animal);
     if (result.status !== 'delivered') {
@@ -2744,9 +2786,26 @@ export default function GardenScreen({
       return;
     }
     playSoundEffect('request_complete');
+    setHappyAnimal(animal);
     showHint(
       `${ANIMAL_REQUESTS[animal].label}: +${result.coins} coins, +${result.xp} XP. Next request in ${ANIMAL_REQUEST_DELAY_MS / 60000} minutes.`,
     );
+  };
+
+  const deliverFishRequest = (animal: AnimalId) => {
+    const result = submitFishingRequest(animal);
+    if (result.status !== 'delivered') {
+      playSoundEffect('error');
+      showHint(
+        result.status === 'insufficient'
+          ? `Catch ${Math.max(0, result.quantity - fishingCounts[result.species])} more ${FISHING_CATCHES[result.species].label} at the pond first.`
+          : `${ANIMAL_REQUESTS[animal].label} is preparing its next request.`,
+      );
+      return;
+    }
+    playSoundEffect('request_complete');
+    setHappyAnimal(animal);
+    showHint(`${ANIMAL_REQUESTS[animal].label}: +${result.rewardCoins} coins!`);
   };
 
   const resetGame = () => {
@@ -3296,13 +3355,13 @@ export default function GardenScreen({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Talk to the duck about its request"
-        onPress={() => openAnimalRequests('duck', 'wave_hello')}
+        onPress={() => openAnimalProfile('duck', 'wave_hello')}
         style={worldPosition(39, 88, 42, 42)}
       />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Talk to the bunny about its request"
-        onPress={() => openAnimalRequests('bunny', 'wave_hello')}
+        onPress={() => openAnimalProfile('bunny', 'wave_hello')}
         style={worldPosition(rabbitCell.col * TILE_SIZE - 4, rabbitCell.row * TILE_SIZE - 4, 44, 44)}
       />
 
@@ -4651,7 +4710,7 @@ export default function GardenScreen({
             {panel === 'requests' && (
               <>
                 <Text style={styles.requestIntro}>
-                  Deliver harvested crops for a 25% coin bonus and extra XP.
+                  Deliver crops (25% bonus + XP) or today's fish request (50% bonus coins). Wen and Jen alternate what they ask for.
                 </Text>
                 {ANIMAL_IDS.map((animal) => {
                   const animalInfo = ANIMAL_REQUESTS[animal];
@@ -4672,6 +4731,12 @@ export default function GardenScreen({
                   const waitTime = `${Math.floor(secondsRemaining / 60)}:${String(
                     secondsRemaining % 60,
                   ).padStart(2, '0')}`;
+                  const fishRequest = todaysFishRequest(animal);
+                  const fishAvailable = !available && fishRequest !== null;
+                  const fishCanDeliver =
+                    fishRequest !== null &&
+                    fishingCounts[fishRequest.species] >= fishRequest.quantity;
+                  const hearts = getAnimalFriendshipHearts(request.deliveries);
                   return (
                     <View
                       key={animal}
@@ -4680,9 +4745,23 @@ export default function GardenScreen({
                         selectedAnimal === animal && styles.selectedRequestCard,
                       ]}
                     >
-                      <Image source={ANIMAL_ART[animal]} style={styles.requestAnimalArt} resizeMode="contain" />
+                      <Image
+                        source={
+                          happyAnimal === animal
+                            ? ANIMAL_PORTRAITS_HAPPY[animal]
+                            : ANIMAL_PORTRAITS[animal]
+                        }
+                        style={styles.requestAnimalArt}
+                        resizeMode="contain"
+                      />
                       <View style={styles.requestCopy}>
                         <Text style={styles.shopName}>{animalInfo.label}</Text>
+                        <Text style={styles.requestTrait}>{animalInfo.trait}</Text>
+                        <Text style={styles.requestHearts}>
+                          {'♥'.repeat(hearts)}
+                          {'♡'.repeat(5 - hearts)}
+                          <Text style={styles.requestDeliveries}> {request.deliveries} deliveries</Text>
+                        </Text>
                         {available ? (
                           <>
                             <Text style={styles.shopDetail}>
@@ -4697,6 +4776,27 @@ export default function GardenScreen({
                               </Text>
                             )}
                           </>
+                        ) : fishAvailable && fishRequest ? (
+                          <>
+                            <View style={styles.requestFishRow}>
+                              <Image
+                                source={FISHING_FISH_ASSETS[fishRequest.species]}
+                                style={styles.requestFishArt}
+                                resizeMode="contain"
+                              />
+                              <Text style={styles.shopDetail}>
+                                “I really want {fishRequest.quantity}{' '}
+                                {FISHING_CATCHES[fishRequest.species].label}
+                                {fishRequest.quantity > 1 ? 's' : ''} today!”
+                              </Text>
+                            </View>
+                            <Text style={styles.requestInventory}>
+                              In bag: {fishingCounts[fishRequest.species]} / {fishRequest.quantity}
+                            </Text>
+                            <Text style={styles.requestReward}>
+                              Reward: {fishRequest.rewardCoins} coins
+                            </Text>
+                          </>
                         ) : (
                           <Text style={styles.shopDetail}>Next request in {waitTime}</Text>
                         )}
@@ -4708,18 +4808,32 @@ export default function GardenScreen({
                             ? canDeliver
                               ? `Deliver ${quantity} ${cropLabel(crop, quantity)} to ${animalInfo.label}`
                               : `Need ${quantity} ${cropLabel(crop, quantity)}`
-                            : `${animalInfo.label} request coming soon`
+                            : fishAvailable && fishRequest
+                              ? fishCanDeliver
+                                ? `Deliver ${fishRequest.quantity} ${FISHING_CATCHES[fishRequest.species].label} to ${animalInfo.label}`
+                                : `Need ${fishRequest.quantity} ${FISHING_CATCHES[fishRequest.species].label}`
+                              : `${animalInfo.label} request coming soon`
                         }
-                        accessibilityState={{ disabled: !canDeliver }}
-                        disabled={!canDeliver}
-                        onPress={() => deliverRequest(animal)}
+                        accessibilityState={{ disabled: !(available ? canDeliver : fishCanDeliver) }}
+                        disabled={!(available ? canDeliver : fishCanDeliver)}
+                        onPress={() =>
+                          available ? deliverRequest(animal) : deliverFishRequest(animal)
+                        }
                         style={[
                           styles.requestDeliverButton,
-                          !canDeliver && styles.disabledButton,
+                          !(available ? canDeliver : fishCanDeliver) && styles.disabledButton,
                         ]}
                       >
                         <Text style={styles.requestDeliverText}>
-                          {!available ? 'Wait' : canDeliver ? 'Deliver' : 'Need crops'}
+                          {!available && !fishAvailable
+                            ? 'Wait'
+                            : available
+                              ? canDeliver
+                                ? 'Deliver'
+                                : 'Need crops'
+                              : fishCanDeliver
+                                ? 'Deliver'
+                                : 'Need fish'}
                         </Text>
                       </Pressable>
                     </View>
@@ -4821,6 +4935,137 @@ export default function GardenScreen({
           onDismiss={() => setCelebrationDismissed(true)}
         />
       )}
+      {profileAnimal &&
+        (() => {
+          const animal = profileAnimal;
+          const animalInfo = ANIMAL_REQUESTS[animal];
+          const request = animalRequests[animal];
+          const crop = animalInfo.crop;
+          const cropQuantity = request.quantity;
+          const fishRequest = todaysFishRequest(animal);
+          const hearts = getAnimalFriendshipHearts(request.deliveries);
+          const happy = happyAnimal === animal;
+          return (
+            <View style={styles.profileOverlay}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Close ${animalInfo.label}'s profile`}
+                style={StyleSheet.absoluteFill}
+                onPress={() => setProfileAnimal(null)}
+              />
+              <View style={styles.profileCard}>
+                <Image
+                  source={
+                    happy ? ANIMAL_PORTRAITS_HAPPY[animal] : ANIMAL_PORTRAITS[animal]
+                  }
+                  style={styles.profilePortrait}
+                  resizeMode="contain"
+                />
+                <Text style={styles.profileName}>{animalInfo.label}</Text>
+                <Text style={styles.profileTrait}>{animalInfo.trait}</Text>
+                <Text style={styles.profileHearts}>
+                  {'♥'.repeat(hearts)}
+                  {'♡'.repeat(5 - hearts)}
+                  <Text style={styles.profileDeliveries}> {request.deliveries} deliveries</Text>
+                </Text>
+                {happy ? (
+                  <Text style={styles.profileBubble}>“Thank you! You are the best!”</Text>
+                ) : cropQuantity !== null ? (
+                  <>
+                    <Text style={styles.profileBubble}>
+                      “I really want {cropQuantity} {cropLabel(crop, cropQuantity)}!”
+                    </Text>
+                    <Text style={styles.requestInventory}>
+                      Harvested: {harvests[crop]} / {cropQuantity}
+                    </Text>
+                    <Text style={styles.requestReward}>
+                      Reward: {getAnimalRequestReward(animal, cropQuantity).coins} coins +{' '}
+                      {getAnimalRequestReward(animal, cropQuantity).xp} XP
+                    </Text>
+                  </>
+                ) : fishRequest ? (
+                  <>
+                    <Image
+                      source={FISHING_FISH_ASSETS[fishRequest.species]}
+                      style={styles.profileFishArt}
+                      resizeMode="contain"
+                    />
+                    <Text style={styles.profileBubble}>
+                      “I really want {fishRequest.quantity}{' '}
+                      {FISHING_CATCHES[fishRequest.species].label}
+                      {fishRequest.quantity > 1 ? 's' : ''} today!”
+                    </Text>
+                    <Text style={styles.requestInventory}>
+                      In bag: {fishingCounts[fishRequest.species]} / {fishRequest.quantity}
+                    </Text>
+                    <Text style={styles.requestReward}>
+                      Reward: {fishRequest.rewardCoins} coins
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={styles.profileBubble}>
+                    “Come back soon — I will have a new request for you!”
+                  </Text>
+                )}
+                <View style={styles.profileActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close profile"
+                    onPress={() => setProfileAnimal(null)}
+                    style={styles.profileSecondaryButton}
+                  >
+                    <Text style={styles.requestDeliverText}>Close</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="See all requests"
+                    onPress={() => {
+                      setProfileAnimal(null);
+                      openAnimalRequests(animal);
+                    }}
+                    style={styles.profileSecondaryButton}
+                  >
+                    <Text style={styles.requestDeliverText}>All requests</Text>
+                  </Pressable>
+                  {cropQuantity !== null ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Deliver ${cropQuantity} ${cropLabel(crop, cropQuantity)} to ${animalInfo.label}`}
+                      disabled={harvests[crop] < cropQuantity}
+                      onPress={() => deliverRequest(animal)}
+                      style={[
+                        styles.requestDeliverButton,
+                        harvests[crop] < cropQuantity && styles.disabledButton,
+                      ]}
+                    >
+                      <Text style={styles.requestDeliverText}>
+                        {harvests[crop] >= cropQuantity ? 'Deliver' : 'Need crops'}
+                      </Text>
+                    </Pressable>
+                  ) : fishRequest ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Deliver ${fishRequest.quantity} ${FISHING_CATCHES[fishRequest.species].label} to ${animalInfo.label}`}
+                      disabled={fishingCounts[fishRequest.species] < fishRequest.quantity}
+                      onPress={() => deliverFishRequest(animal)}
+                      style={[
+                        styles.requestDeliverButton,
+                        fishingCounts[fishRequest.species] < fishRequest.quantity &&
+                          styles.disabledButton,
+                      ]}
+                    >
+                      <Text style={styles.requestDeliverText}>
+                        {fishingCounts[fishRequest.species] >= fishRequest.quantity
+                          ? 'Deliver'
+                          : 'Need fish'}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          );
+        })()}
       {newYearPanelOpen && (
         <View style={styles.newYearPanelOverlay}>
           <Pressable
@@ -6155,7 +6400,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffe7c7',
   },
   selectedRequestCard: { borderColor: '#9bbc70' },
-  requestAnimalArt: { width: 46, height: 46 },
+  requestAnimalArt: { width: 68, height: 68 },
   requestCopy: { flex: 1 },
   requestInventory: { marginTop: 3, color: '#68452f', fontSize: 10, fontWeight: '700' },
   requestReward: { marginTop: 3, color: '#567e35', fontSize: 10, fontWeight: '900' },
@@ -6171,6 +6416,60 @@ const styles = StyleSheet.create({
     backgroundColor: '#a5d978',
   },
   requestDeliverText: { color: '#3f552e', fontSize: 10, fontWeight: '900', textAlign: 'center' },
+  requestTrait: { fontSize: 11, color: '#8a6a4f', fontWeight: '700' },
+  requestHearts: { fontSize: 13, color: '#e75480', fontWeight: '800', marginTop: 2 },
+  requestDeliveries: { fontSize: 11, color: '#8a6a4f', fontWeight: '700' },
+  requestFishRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  requestFishArt: { width: 56, height: 42 },
+  profileOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(20, 32, 24, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 70,
+  },
+  profileCard: {
+    width: '88%',
+    maxWidth: 420,
+    backgroundColor: '#fff7e8',
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#d8b48d',
+    padding: 20,
+    alignItems: 'center',
+  },
+  profilePortrait: { width: 170, height: 170 },
+  profileName: { fontSize: 26, fontWeight: '900', color: '#68452f', marginTop: 6 },
+  profileTrait: { fontSize: 13, color: '#8a6a4f', fontWeight: '700', marginTop: 2 },
+  profileHearts: { fontSize: 19, color: '#e75480', fontWeight: '800', marginTop: 6 },
+  profileDeliveries: { fontSize: 11, color: '#8a6a4f', fontWeight: '700' },
+  profileBubble: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#4a3421',
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  profileFishArt: { width: 110, height: 84, marginTop: 8 },
+  profileActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+  },
+  profileSecondaryButton: {
+    backgroundColor: '#e8dcc3',
+    borderWidth: 2,
+    borderColor: '#d8b48d',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   wardrobePreview: {
     minHeight: 104,
     flexDirection: 'row',
