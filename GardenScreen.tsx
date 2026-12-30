@@ -48,12 +48,15 @@ import {
   GARDEN_SOIL_PRICE,
   GARDEN_COLS,
   GARDEN_ROWS,
+  FISHING_POND_RECT,
+  isFishingPondCell,
   isGardenCell,
   GUARD_DOG_POSITION,
   canPlaceGardenCell,
   canPlayerOccupy,
   findPlayerPath,
   findPlayerPathToAdjacentCell,
+  findPlayerPathToFishingPond,
   facingPlotKey,
   getAnimalRequestReward,
   getCropGrowthProgress,
@@ -829,17 +832,17 @@ function GardenCanvas({
           sampling={SAMPLING}
         />
       )}
-      {drawImage(pondTopLeft, TILE_SIZE, 3 * TILE_SIZE, 1, 1, 'pond-top-left')}
-      {drawImage(pondTop, 2 * TILE_SIZE, 3 * TILE_SIZE, 1, 1, 'pond-top')}
-      {drawImage(pondTopRight, 3 * TILE_SIZE, 3 * TILE_SIZE, 1, 1, 'pond-top-right')}
-      {drawImage(pondLeft, TILE_SIZE, 4 * TILE_SIZE, 1, 1, 'pond-left')}
-      {drawImage(waterFrame === 0 ? water1 : water2, 2 * TILE_SIZE, 4 * TILE_SIZE, 1, 1, 'pond-water')}
-      {drawImage(pondRight, 3 * TILE_SIZE, 4 * TILE_SIZE, 1, 1, 'pond-right')}
-      {drawImage(pondBottomLeft, TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom-left')}
-      {drawImage(pondBottom, 2 * TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom')}
-      {drawImage(pondBottomRight, 3 * TILE_SIZE, 5 * TILE_SIZE, 1, 1, 'pond-bottom-right')}
+      {drawImage(pondTopLeft, FISHING_POND_RECT.minCol * TILE_SIZE, FISHING_POND_RECT.minRow * TILE_SIZE, 1, 1, 'pond-top-left')}
+      {drawImage(pondTop, (FISHING_POND_RECT.minCol + 1) * TILE_SIZE, FISHING_POND_RECT.minRow * TILE_SIZE, 1, 1, 'pond-top')}
+      {drawImage(pondTopRight, FISHING_POND_RECT.maxCol * TILE_SIZE, FISHING_POND_RECT.minRow * TILE_SIZE, 1, 1, 'pond-top-right')}
+      {drawImage(pondLeft, FISHING_POND_RECT.minCol * TILE_SIZE, (FISHING_POND_RECT.minRow + 1) * TILE_SIZE, 1, 1, 'pond-left')}
+      {drawImage(waterFrame === 0 ? water1 : water2, (FISHING_POND_RECT.minCol + 1) * TILE_SIZE, (FISHING_POND_RECT.minRow + 1) * TILE_SIZE, 1, 1, 'pond-water')}
+      {drawImage(pondRight, FISHING_POND_RECT.maxCol * TILE_SIZE, (FISHING_POND_RECT.minRow + 1) * TILE_SIZE, 1, 1, 'pond-right')}
+      {drawImage(pondBottomLeft, FISHING_POND_RECT.minCol * TILE_SIZE, FISHING_POND_RECT.maxRow * TILE_SIZE, 1, 1, 'pond-bottom-left')}
+      {drawImage(pondBottom, (FISHING_POND_RECT.minCol + 1) * TILE_SIZE, FISHING_POND_RECT.maxRow * TILE_SIZE, 1, 1, 'pond-bottom')}
+      {drawImage(pondBottomRight, FISHING_POND_RECT.maxCol * TILE_SIZE, FISHING_POND_RECT.maxRow * TILE_SIZE, 1, 1, 'pond-bottom-right')}
       {fishingUnlocked &&
-        drawImage(fishingPond, TILE_SIZE, 3.75 * TILE_SIZE, 3, 1.5, 'fishing-pond')}
+        drawImage(fishingPond, FISHING_POND_RECT.minCol * TILE_SIZE, (FISHING_POND_RECT.minRow + 0.75) * TILE_SIZE, 3, 1.5, 'fishing-pond')}
       {soilDry && (
         <Atlas
           image={soilDry}
@@ -896,7 +899,7 @@ function GardenCanvas({
       {!removedObstacles.includes('sunflower-right') && drawImage(sunflower, 216, 168, 1, 1, 'garden-sunflower-right')}
       {!removedObstacles.includes('daisy-left') && drawImage(daisy, 96, 144, 1, 1, 'garden-flower-left')}
       {!removedObstacles.includes('daisy-right') && drawImage(daisy, 216, 192, 1, 1, 'garden-flower-right')}
-      {drawImage(duck, 45, 95, 1.25, 1.25, 'pond-duck')}
+      {drawImage(duck, FISHING_POND_RECT.minCol * TILE_SIZE + 21, FISHING_POND_RECT.minRow * TILE_SIZE + 23, 1.25, 1.25, 'pond-duck')}
       {drawImage(bunny, rabbitCell.col * TILE_SIZE, rabbitCell.row * TILE_SIZE, 1.5, 1.5, 'request-bunny')}
       {drawImage(dogHouse, 10, 148, 2, 2, 'guard-dog-house')}
       {drawImage(
@@ -2219,10 +2222,9 @@ export default function GardenScreen({
     if (fishingUnlocked) {
       const tappedCol = Math.floor(worldX / TILE_SIZE);
       const tappedRow = Math.floor(worldY / TILE_SIZE);
-      if (tappedCol >= 1 && tappedCol <= 3 && tappedRow >= 3 && tappedRow <= 5) {
-        const pondPath = findPlayerPathToAdjacentCell(
+      if (isFishingPondCell(tappedCol, tappedRow)) {
+        const pondPath = findPlayerPathToFishingPond(
           playerPositionRef.current,
-          { col: 2, row: 4 },
           placedGardenFences,
           unlockedCells,
         );
@@ -6283,7 +6285,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#f4e6c8',
   },
   helpText: { color: '#573722', fontSize: 16, fontWeight: '800' },
-  friendGardenVisit: { flex: 1, overflow: 'hidden', backgroundColor: '#78c6e7' },
+  friendGardenVisit: { flex: 1, overflow: 'hidden', backgroundColor: '#eff8ff' },
   friendGardenLoading: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   friendGardenHeader: {
     position: 'absolute',

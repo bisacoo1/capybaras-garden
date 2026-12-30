@@ -142,6 +142,29 @@ function AppContent() {
     }
     BackHandler.exitApp();
   };
+  // On mobile web, hide the browser bars when entering the garden so the game
+  // truly fills the screen. Best-effort: iOS Safari and denied requests just
+  // keep the normal viewport (the CSS/theme fixes above avoid the blue bar).
+  const requestWebFullscreen = () => {
+    if (
+      Platform.OS !== 'web' ||
+      typeof document === 'undefined' ||
+      typeof window === 'undefined' ||
+      document.fullscreenElement ||
+      !window.matchMedia('(pointer: coarse)').matches
+    ) {
+      return;
+    }
+    const element = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      const request = element.requestFullscreen?.() ?? element.webkitRequestFullscreen?.();
+      if (request instanceof Promise) void request.catch(() => undefined);
+    } catch {
+      // Fullscreen is optional; ignore browsers that refuse it.
+    }
+  };
   const [panel, setPanel] = useState<MenuPanel>(null);
   const [showInstallPrompt, setShowInstallPrompt] = useState(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
@@ -689,6 +712,7 @@ function AppContent() {
                         setMaintenanceDismissed(false);
                         return;
                       }
+                      requestWebFullscreen();
                       playSoundEffect('button_tap');
                       setPanel(null);
                       setScreen('garden');
@@ -699,6 +723,7 @@ function AppContent() {
                         setMaintenanceDismissed(false);
                         return;
                       }
+                      requestWebFullscreen();
                       playSoundEffect('button_tap');
                       setPanel(null);
                       setScreen('garden');
@@ -829,7 +854,7 @@ function SettingRow({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, overflow: 'hidden', backgroundColor: '#78c6e7' },
+  screen: { flex: 1, overflow: 'hidden', backgroundColor: '#eff8ff' },
   loadingScreen: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff0d6' },
   loadingText: { color: '#573722', fontSize: 20, fontWeight: '800' },
   menuHitTarget: { position: 'absolute' },
