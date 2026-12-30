@@ -127,18 +127,24 @@ import {
 import { clearFriendCollectedPlot } from './guardDog';
 import {
   buyFishingRod as buyFishingRodRule,
+  completeFishingRequest as completeFishingRequestRule,
   createFishingProgressState,
   equipFishingRod as equipFishingRodRule,
+  FISHING_REQUEST_ANIMALS,
   getFishingMoodBoost,
   normalizeFishingProgress,
   recordFishingCatch,
+  refreshFishingRequests as refreshFishingRequestsRule,
   sellFishingCatchBatch as sellFishingCatchBatchRule,
   startFishingCast as startFishingCastRule,
   type FishingCatchId,
   type FishingPendingCatch,
   type FishingProgressState,
+  type FishingRequestAnimalId,
+  type FishingRequestDeliveryResult,
   type FishingRodId,
 } from './fishingRules';
+import { getManilaDateKey } from './seasonalTheme';
 import {
   claimNewYearReward as claimNewYearRewardRule,
   createNewYearProgressState,
@@ -306,6 +312,11 @@ type GameState = {
   sellFishingCatch: (
     selection: Partial<Record<FishingCatchId, number>>,
   ) => { coinsEarned: number; totalSold: number };
+  refreshFishingRequests: (now?: number) => void;
+  submitFishingRequest: (
+    animal: FishingRequestAnimalId,
+    now?: number,
+  ) => FishingRequestDeliveryResult;
   claimNewYearReward: (now?: number) => 'claimed' | 'already-claimed' | 'not-available';
   markNewYearCelebrationSeen: (yearKey: string) => void;
   payFriendGift: (contents: FriendGiftContents) => 'paid' | 'insufficient' | 'invalid';
@@ -600,7 +611,11 @@ const sanitizeAnimalRequests = (
     fallback: GameSaveSnapshot['animalRequests']['bunny'],
   ): GameSaveSnapshot['animalRequests']['bunny'] => {
     if (typeof entry !== 'object' || entry === null) return fallback;
-    const { quantity, nextRequestAt } = entry as Record<string, unknown>;
+    const { quantity, nextRequestAt, deliveries } = entry as Record<string, unknown>;
+    const safeDeliveries =
+      typeof deliveries === 'number' && Number.isSafeInteger(deliveries) && deliveries >= 0
+        ? deliveries
+        : 0;
     const validNext =
       nextRequestAt === null ||
       (typeof nextRequestAt === 'number' && Number.isFinite(nextRequestAt) && nextRequestAt >= 0)
@@ -612,10 +627,16 @@ const sanitizeAnimalRequests = (
       quantity >= 1 &&
       quantity <= 5
     ) {
-      return { quantity, nextRequestAt: null };
+      return { quantity, nextRequestAt: null, deliveries: safeDeliveries };
     }
-    if (quantity === null) return { quantity: null, nextRequestAt: validNext };
-    return { quantity: null, nextRequestAt: validNext ?? Date.now() + ANIMAL_REQUEST_DELAY_MS };
+    if (quantity === null) {
+      return { quantity: null, nextRequestAt: validNext, deliveries: safeDeliveries };
+    }
+    return {
+      quantity: null,
+      nextRequestAt: validNext ?? Date.now() + ANIMAL_REQUEST_DELAY_MS,
+      deliveries: safeDeliveries,
+    };
   };
   return {
     bunny: sanitizeOne(saved?.bunny, current.bunny),
@@ -1410,9 +1431,22 @@ export const useGameStore = create<GameState>()(
         return 'placed';
       },
       refreshAnimalRequests: (now = Date.now()) => {
-        const current = get().animalRequests;
-        const animalRequests = refreshAnimalRequestState(current, now);
-        if (animalRequests !== current) set({ animalRequests });
+        const state = get();
+        let animalRequests = refreshAnimalRequestState(state.animalRequests, now);
+        // An active fish request owns the animal's slot for the day: keep a
+        // waiting crop entry waiting instead of rolling a crop request.
+        const fishRequests = state.fishing.fishingRequests;
+        if (fishRequests?.dateKey === getManilaDateKey(now)) {
+          for (const animal of FISHING_REQUEST_ANIMALS) {
+            if (fishRequests.byAnimal[animal] && animalRequests[animal].quantity !== null) {
+              animalRequests = {
+                ...animalRequests,
+                [animal]: state.animalRequests[animal],
+              };
+            }
+          }
+        }
+        if (animalRequests !== state.animalRequests) set({ animalRequests });
       },
       submitAnimalRequest: (animal, now = Date.now()) => {
         const state = get();
@@ -1537,6 +1571,28 @@ export const useGameStore = create<GameState>()(
         const state = get();
         const fishing = equipFishingRodRule(state.fishing, rodId);
         if (fishing !== state.fishing) set({ fishing });
+      },
+      refreshFishingRequests: (now = Date.now()) => {
+        const state = get();
+        const fishing = refreshFishingRequestsRule(state.fishing, now);
+        if (fishing !== state.fishing) set({ fishing });
+      },
+      submitFishingRequest: (animal, now = Date.now()) => {
+        const state = get();
+        const delivery = completeFishingRequestRule(state.fishing, animal, now);
+        if (delivery.status !== 'delivered') return delivery;
+        set({
+          fishing: delivery.progress,
+          animalRequests: {
+            ...state.animalRequests,
+            [animal]: {
+              ...state.animalRequests[animal],
+              deliveries: (state.animalRequests[animal].deliveries ?? 0) + 1,
+            },
+          },
+          coins: state.coins + delivery.rewardCoins,
+        });
+        return delivery;
       },
       sellFishingCatch: (selection) => {
         const state = get();

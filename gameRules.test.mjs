@@ -8,6 +8,7 @@ import {
   calculateGoldenCarrotSale,
   claimDailyGift,
   completeAnimalRequest,
+  getAnimalFriendshipHearts,
   applyFertilizer,
   applyWatering,
   canPlaceGardenCell,
@@ -749,6 +750,7 @@ test('delivering an animal request consumes harvests and starts a five-minute co
   assert.equal(delivered.harvests.strawberry, 6);
   assert.equal(delivered.requests.bunny.quantity, null);
   assert.equal(delivered.requests.bunny.nextRequestAt, 1000 + ANIMAL_REQUEST_DELAY_MS);
+  assert.equal(delivered.requests.bunny.deliveries, 1);
 
   assert.equal(refreshAnimalRequests(delivered.requests, 1000 + ANIMAL_REQUEST_DELAY_MS - 1), delivered.requests);
   const refreshed = refreshAnimalRequests(
@@ -759,6 +761,18 @@ test('delivering an animal request consumes harvests and starts a five-minute co
   assert.equal(refreshed.bunny.quantity, 5);
   assert.equal(refreshed.bunny.nextRequestAt, null);
   assert.equal(refreshed.duck.quantity, 3);
+  assert.equal(refreshed.bunny.deliveries, 1);
+});
+
+test('friendship hearts grow every three deliveries, capped at five', () => {
+  assert.equal(getAnimalFriendshipHearts(0), 0);
+  assert.equal(getAnimalFriendshipHearts(2), 0);
+  assert.equal(getAnimalFriendshipHearts(3), 1);
+  assert.equal(getAnimalFriendshipHearts(14), 4);
+  assert.equal(getAnimalFriendshipHearts(15), 5);
+  assert.equal(getAnimalFriendshipHearts(999), 5);
+  assert.equal(getAnimalFriendshipHearts(-4), 0);
+  assert.equal(getAnimalFriendshipHearts(Number.NaN), 0);
 });
 
 test('animal requests cannot be turned in without enough harvests and XP levels correctly', () => {

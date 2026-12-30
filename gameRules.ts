@@ -5,7 +5,7 @@ export type PlayerPosition = { col: number; row: number };
 export type MovementVector = { x: number; y: number };
 export type AnimalRequestState = Record<
   AnimalId,
-  { quantity: number | null; nextRequestAt: number | null }
+  { quantity: number | null; nextRequestAt: number | null; deliveries: number }
 >;
 export type PetCareState = {
   hunger: number;
@@ -323,9 +323,12 @@ export const calculateGoldenCarrotSale = (inventory: number, requested: number) 
   };
 };
 
-export const ANIMAL_REQUESTS: Record<AnimalId, { label: string; crop: 'carrot' | 'strawberry' }> = {
-  bunny: { label: 'Bunny', crop: 'carrot' },
-  duck: { label: 'Duck', crop: 'strawberry' },
+export const ANIMAL_REQUESTS: Record<
+  AnimalId,
+  { label: string; trait: string; crop: 'carrot' | 'strawberry' }
+> = {
+  bunny: { label: 'Wen', trait: 'Loves carrots and shiny fish', crop: 'carrot' },
+  duck: { label: 'Jen', trait: 'Loves strawberries and quiet ponds', crop: 'strawberry' },
 };
 export const ANIMAL_REQUEST_DELAY_MS = 5 * 60 * 1000;
 export const PET_CARE_HOUR_MS = 60 * 60 * 1000;
@@ -550,9 +553,16 @@ export const advanceDailyTask = (
 const requestQuantity = (random: () => number) =>
   Math.max(1, Math.min(5, Math.floor(random() * 5) + 1));
 
+const safeDeliveryCount = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+
+// One friendship heart per three completed deliveries, up to five.
+export const getAnimalFriendshipHearts = (deliveries: number) =>
+  Math.max(0, Math.min(5, Math.floor(safeDeliveryCount(deliveries) / 3)));
+
 export const createAnimalRequests = (random: () => number = Math.random): AnimalRequestState => ({
-  bunny: { quantity: requestQuantity(random), nextRequestAt: null },
-  duck: { quantity: requestQuantity(random), nextRequestAt: null },
+  bunny: { quantity: requestQuantity(random), nextRequestAt: null, deliveries: 0 },
+  duck: { quantity: requestQuantity(random), nextRequestAt: null, deliveries: 0 },
 });
 
 export const refreshAnimalRequests = (
@@ -567,7 +577,11 @@ export const refreshAnimalRequests = (
       continue;
     }
     updated ??= { ...requests };
-    updated[animal] = { quantity: requestQuantity(random), nextRequestAt: null };
+    updated[animal] = {
+      quantity: requestQuantity(random),
+      nextRequestAt: null,
+      deliveries: safeDeliveryCount(request.deliveries),
+    };
   }
   return updated ?? requests;
 };
@@ -608,7 +622,11 @@ export const completeAnimalRequest = (
     status: 'delivered',
     requests: {
       ...requests,
-      [animal]: { quantity: null, nextRequestAt: now + ANIMAL_REQUEST_DELAY_MS },
+      [animal]: {
+        quantity: null,
+        nextRequestAt: now + ANIMAL_REQUEST_DELAY_MS,
+        deliveries: safeDeliveryCount(requests[animal].deliveries) + 1,
+      },
     },
     harvests: { ...harvests, [crop]: harvests[crop] - quantity },
     crop,
