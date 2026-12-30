@@ -56,10 +56,13 @@ type Phase =
 type RodPose = 'rod_cast_1' | 'rod_cast_2' | 'rod_idle' | 'rod_bite' | 'rod_reel';
 
 const CAPY_X = 1500;
-const CAPY_Y = 600;
+// The pond background's grassy bank ends at the shoreline around y=512.
+// The capybara sprite's feet sit at 360/384 of its canvas, so this puts the
+// feet on the grass at the water's edge instead of standing in the water.
+const CAPY_Y = 160;
 const CAPY_SIZE = 380;
-const BOBBER_X = 1060;
-const BOBBER_Y = 820;
+const BOBBER_X = 1185;
+const BOBBER_Y = 525;
 const REEL_BAR_X = 620;
 const REEL_BAR_W = 1060;
 const REEL_BAR_Y = 1140;
@@ -691,9 +694,12 @@ function CatchCard({
   const definition = FISHING_CATCHES[caught.id];
   const range = Math.max(1, definition.maxSizeCm - definition.minSizeCm);
   const sizeScale = 0.8 + ((caught.sizeCm - definition.minSizeCm) / range) * 0.45;
-  const fishSize = 330 * sizeScale;
+  const fishBoxWidth = Math.min(500, 430 * sizeScale);
+  const fishBoxHeight = fishBoxWidth * 0.72;
   const isFish = definition.kind === 'fish';
 
+  // The catch_card art (560x700 design space) has a blue oval centred around
+  // (280, 278). Layout around it: title above, fish inside, size/stars below.
   return (
     <Pressable
       accessibilityRole="button"
@@ -702,37 +708,82 @@ function CatchCard({
       style={styles.cardOverlay}
     >
       <View style={[styles.catchCard, { width: X(560), height: X(700) }]}>
-        <Image source={FISHING_UI_ASSETS.catchCard} style={StyleSheet.absoluteFill} resizeMode="stretch" />
-        <View style={styles.cardContent}>
-          <Text style={[styles.cardTitle, { fontSize: X(46) }]}>{definition.label}!</Text>
-          <Image
-            source={FISHING_FISH_ASSETS[caught.id]}
-            style={{ width: X(fishSize), height: X(fishSize * 0.8) }}
-            resizeMode="contain"
-          />
-          <Text style={[styles.cardSize, { fontSize: X(44) }]}>{caught.sizeCm} cm</Text>
-          {isFish ? (
-            <View style={styles.starRow}>
-              {Array.from({ length: 5 }, (_, index) => (
-                <Image
-                  key={index}
-                  source={index < definition.stars ? FISHING_UI_ASSETS.starFull : FISHING_UI_ASSETS.starEmpty}
-                  style={{ width: X(52), height: X(52) }}
-                  resizeMode="contain"
-                />
-              ))}
-            </View>
-          ) : (
-            <Text style={[styles.cardSize, { fontSize: X(34) }]}>
-              {caught.id === 'treasure_chest'
-                ? `Worth ${definition.sellPrice} coins!`
-                : definition.sellPrice > 0
-                  ? `Worth ${definition.sellPrice} coins`
-                  : 'Sell it to the cat… or keep it as a souvenir.'}
-            </Text>
-          )}
-          <Text style={[styles.cardTap, { fontSize: X(30) }]}>Tap to continue</Text>
-        </View>
+        <Image
+          source={FISHING_UI_ASSETS.catchCard}
+          style={[StyleSheet.absoluteFill, styles.fill]}
+          resizeMode="stretch"
+        />
+        <Text
+          style={[
+            styles.cardTitle,
+            { fontSize: X(44), position: 'absolute', top: X(16), left: 0, right: 0 },
+          ]}
+        >
+          {definition.label}!
+        </Text>
+        <Image
+          source={FISHING_FISH_ASSETS[caught.id]}
+          style={{
+            position: 'absolute',
+            left: X(280 - fishBoxWidth / 2),
+            top: X(278 - fishBoxHeight / 2),
+            width: X(fishBoxWidth),
+            height: X(fishBoxHeight),
+          }}
+          resizeMode="contain"
+        />
+        <Text
+          style={[
+            styles.cardSize,
+            { fontSize: X(44), position: 'absolute', top: X(492), left: X(24), right: X(24) },
+          ]}
+        >
+          {caught.sizeCm} cm
+        </Text>
+        {isFish ? (
+          <View
+            style={[
+              styles.starRow,
+              { position: 'absolute', top: X(552), left: 0, right: 0 },
+            ]}
+          >
+            {Array.from({ length: 5 }, (_, index) => (
+              <Image
+                key={index}
+                source={index < definition.stars ? FISHING_UI_ASSETS.starFull : FISHING_UI_ASSETS.starEmpty}
+                style={{ width: X(52), height: X(52) }}
+                resizeMode="contain"
+              />
+            ))}
+          </View>
+        ) : (
+          <Text
+            style={[
+              styles.cardSize,
+              {
+                fontSize: X(30),
+                position: 'absolute',
+                top: X(548),
+                left: X(40),
+                right: X(40),
+              },
+            ]}
+          >
+            {caught.id === 'treasure_chest'
+              ? `Worth ${definition.sellPrice} coins!`
+              : definition.sellPrice > 0
+                ? `Worth ${definition.sellPrice} coins`
+                : 'Sell it to the cat… or keep it as a souvenir.'}
+          </Text>
+        )}
+        <Text
+          style={[
+            styles.cardTap,
+            { fontSize: X(30), position: 'absolute', top: X(636), left: 0, right: 0 },
+          ]}
+        >
+          Tap to continue
+        </Text>
       </View>
     </Pressable>
   );
@@ -762,12 +813,16 @@ function AlbumModal({
             const seen = discovered.includes(species);
             const definition = FISHING_CATCHES[species];
             return (
-              <View key={species} style={[styles.albumSlot, { width: X(390), height: X(430) }]}>
-                <Image source={FISHING_UI_ASSETS.albumSlot} style={StyleSheet.absoluteFill} resizeMode="stretch" />
+              <View key={species} style={[styles.albumSlot, { width: X(390), height: X(390) }]}>
+                <Image
+                  source={FISHING_UI_ASSETS.albumSlot}
+                  style={[StyleSheet.absoluteFill, styles.fill]}
+                  resizeMode="stretch"
+                />
                 <View style={styles.albumSlotContent}>
                   <Image
                     source={seen ? FISHING_FISH_ASSETS[species] : FISHING_SILHOUETTE_ASSETS[species]}
-                    style={{ width: X(230), height: X(190), opacity: seen ? 1 : 0.85 }}
+                    style={{ width: X(270), height: X(200), opacity: seen ? 1 : 0.85 }}
                     resizeMode="contain"
                   />
                   <Text style={[styles.albumName, { fontSize: X(36) }]}>
@@ -832,21 +887,40 @@ function UpgradeModal({
             const odds = definition.odds;
             return (
               <View key={rodId} style={[styles.rodRow, { height: X(210) }]}>
-                <View style={{ width: X(190), height: X(190) }}>
+                <View
+                  style={{
+                    width: X(190),
+                    height: X(190),
+                    overflow: 'hidden',
+                    borderRadius: X(24),
+                  }}
+                >
                   <Image
                     source={equipped ? FISHING_UI_ASSETS.rodSlotEquipped : FISHING_UI_ASSETS.rodSlot}
-                    style={StyleSheet.absoluteFill}
-                    resizeMode="contain"
+                    style={[StyleSheet.absoluteFill, styles.fill]}
+                    resizeMode="stretch"
                   />
                   <Image
                     source={FISHING_ROD_ICON_ASSETS[rodId]}
-                    style={{ width: X(150), height: X(150), alignSelf: 'center', marginTop: X(18) }}
+                    style={{
+                      width: X(150),
+                      height: X(150),
+                      position: 'absolute',
+                      left: X(20),
+                      top: X(20),
+                    }}
                     resizeMode="contain"
                   />
                   {locked && (
                     <Image
                       source={FISHING_UI_ASSETS.lock}
-                      style={{ width: X(64), height: X(64), position: 'absolute', right: 4, top: 4 }}
+                      style={{
+                        width: X(64),
+                        height: X(64),
+                        position: 'absolute',
+                        right: X(8),
+                        top: X(8),
+                      }}
                       resizeMode="contain"
                     />
                   )}
@@ -975,6 +1049,7 @@ const styles = StyleSheet.create({
   catchCard: {
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   cardContent: {
     alignItems: 'center',
@@ -985,17 +1060,21 @@ const styles = StyleSheet.create({
   cardTitle: {
     color: '#5a3b12',
     fontWeight: '900',
+    textAlign: 'center',
   },
   cardSize: {
     color: '#7a5219',
     fontWeight: '800',
+    textAlign: 'center',
   },
   cardTap: {
     color: '#9a7b4f',
     fontWeight: '700',
+    textAlign: 'center',
   },
   starRow: {
     flexDirection: 'row',
+    justifyContent: 'center',
     gap: 6,
   },
   modalRoot: {
@@ -1026,6 +1105,7 @@ const styles = StyleSheet.create({
   albumSlot: {
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   albumSlotContent: {
     alignItems: 'center',
@@ -1054,6 +1134,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     paddingHorizontal: 18,
     width: '100%',
+    overflow: 'hidden',
   },
   rodCopy: {
     flex: 1,
