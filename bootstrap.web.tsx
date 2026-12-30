@@ -109,6 +109,24 @@ if (typeof document !== 'undefined') {
     }
   });
 
+  // Keyboard handling: on iOS the keyboard shrinks the visual viewport but
+  // not the layout viewport, so bottom-anchored UI (the chat input) ends up
+  // hidden under the keyboard. Shift the app up by the covered amount so
+  // its bottom sits right above the keyboard; clear it when the keyboard
+  // closes. (Android Chrome resizes the layout viewport itself, so the
+  // covered amount computes to ~0 there and this stays a no-op.)
+  const syncRootForKeyboard = () => {
+    const vv = window.visualViewport;
+    const rootEl = document.getElementById('root');
+    if (!vv || !rootEl) return;
+    const coveredPx = window.innerHeight - (vv.offsetTop + vv.height);
+    rootEl.style.transform =
+      coveredPx > 80 ? `translateY(${-coveredPx}px)` : '';
+  };
+  window.visualViewport?.addEventListener('resize', syncRootForKeyboard);
+  window.visualViewport?.addEventListener('scroll', syncRootForKeyboard);
+  window.addEventListener('orientationchange', syncRootForKeyboard);
+
   const manifestLink = document.createElement('link');
   manifestLink.rel = 'manifest';
   manifestLink.href = '/manifest.json';
