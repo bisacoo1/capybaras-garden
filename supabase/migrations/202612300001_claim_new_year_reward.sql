@@ -21,6 +21,7 @@ declare
   claimed_years jsonb;
   new_claimed_years jsonb;
   owned_outfits jsonb;
+  girl_owned_outfits jsonb;
 begin
   if auth.uid() is null then
     raise exception 'Authentication is required.';
@@ -66,10 +67,19 @@ begin
   end if;
 
   new_claimed_years := claimed_years || to_jsonb(event_year);
+  -- The reward ids are registered in both character catalogs, so grant them
+  -- to both owned lists regardless of the active capybara; the reward
+  -- belongs to the player, not to one character.
   select coalesce(jsonb_agg(distinct elem), '[]'::jsonb)
     into owned_outfits
     from jsonb_array_elements(
       coalesce(current_save -> 'ownedOutfits', '[]'::jsonb)
+      || '["gold_crown_2027", "party_hat_blue"]'::jsonb
+    ) as elem;
+  select coalesce(jsonb_agg(distinct elem), '[]'::jsonb)
+    into girl_owned_outfits
+    from jsonb_array_elements(
+      coalesce(current_save -> 'girlOwnedOutfits', '[]'::jsonb)
       || '["gold_crown_2027", "party_hat_blue"]'::jsonb
     ) as elem;
 
@@ -79,6 +89,7 @@ begin
       coalesce((current_save ->> 'coins')::bigint, 0) + 500
     )
     || jsonb_build_object('ownedOutfits', owned_outfits)
+    || jsonb_build_object('girlOwnedOutfits', girl_owned_outfits)
     || jsonb_build_object(
       'newYear',
       coalesce(current_save -> 'newYear', '{}'::jsonb)

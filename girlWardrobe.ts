@@ -1,4 +1,5 @@
 import type { WardrobePose } from './wardrobe';
+import { isNewYearSeason } from './seasonalTheme';
 
 export const GIRL_WARDROBE_SLOTS = ['dress', 'accessory', 'head'] as const;
 
@@ -9,7 +10,7 @@ export type GirlWardrobeItem = {
   slot: GirlWardrobeSlot;
   price: number;
   currency: 'coins';
-  seasonal?: 'christmas';
+  seasonal?: 'christmas' | 'newyear';
 };
 export type GirlEquippedOutfits = Record<GirlWardrobeSlot, string | null>;
 
@@ -27,6 +28,7 @@ export const GIRL_WARDROBE_OUTFITS: GirlWardrobeItem[] = [
   { id: 'handbag', slot: 'accessory', price: 150, currency: 'coins' },
   { id: 'heart_glasses', slot: 'accessory', price: 150, currency: 'coins' },
   { id: 'pearl_necklace', slot: 'accessory', price: 150, currency: 'coins' },
+  { id: 'star_glasses', slot: 'accessory', price: 300, currency: 'coins', seasonal: 'newyear' },
   { id: 'blue_bow', slot: 'head', price: 100, currency: 'coins' },
   { id: 'flower_crown', slot: 'head', price: 200, currency: 'coins' },
   { id: 'hair_clips', slot: 'head', price: 100, currency: 'coins' },
@@ -34,6 +36,10 @@ export const GIRL_WARDROBE_OUTFITS: GirlWardrobeItem[] = [
   { id: 'ribbon_sunhat', slot: 'head', price: 200, currency: 'coins' },
   { id: 'tiara', slot: 'head', price: 200, currency: 'coins' },
   { id: 'xmas_bow_hat', slot: 'head', price: 200, currency: 'coins', seasonal: 'christmas' },
+  { id: 'party_hat_red', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
+  { id: 'party_hat_blue', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
+  { id: 'party_hat_purple', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
+  { id: 'gold_crown_2027', slot: 'head', price: 1500, currency: 'coins', seasonal: 'newyear' },
 ];
 
 const girlWardrobeItemsById = new Map(
@@ -64,6 +70,9 @@ export const isGirlWardrobeItemOnSale = (
   item: GirlWardrobeItem,
   date: Date = new Date(),
 ) => {
+  // New Year items follow the Manila-time event window (Dec 30 8 PM - Jan 3),
+  // mirroring the boy catalog. Owned items stay wearable all year.
+  if (item.seasonal === 'newyear') return isNewYearSeason(date);
   if (item.seasonal !== 'christmas') return true;
   const month = date.getMonth();
   return month === 11 || (month === 0 && date.getDate() <= 6);
@@ -83,9 +92,11 @@ export const purchaseGirlWardrobeItem = (
   coins: number,
   item: GirlWardrobeItem,
   date: Date = new Date(),
+  // Tester preview (BRAD001) can buy seasonal items before the public launch.
+  bypassSeasonalGate = false,
 ): { result: 'bought' | 'owned' | 'poor' | 'unavailable'; ownedItems: string[]; coins: number } => {
   if (ownedItems.includes(item.id)) return { result: 'owned', ownedItems: [...ownedItems], coins };
-  if (!isGirlWardrobeItemOnSale(item, date)) {
+  if (!bypassSeasonalGate && !isGirlWardrobeItemOnSale(item, date)) {
     return { result: 'unavailable', ownedItems: [...ownedItems], coins };
   }
   if (coins < item.price) return { result: 'poor', ownedItems: [...ownedItems], coins };

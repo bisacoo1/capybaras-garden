@@ -93,6 +93,30 @@ test('Christmas girl items are sold only from December 1 through January 6', () 
   );
 });
 
+test('New Year girl items mirror the boy catalog and sell only during the event', () => {
+  const hat = getGirlWardrobeItem('party_hat_blue');
+  const glasses = getGirlWardrobeItem('star_glasses');
+  const crown = getGirlWardrobeItem('gold_crown_2027');
+  assert.ok(hat && glasses && crown);
+  assert.equal(hat.slot, 'head');
+  assert.equal(hat.price, 250);
+  assert.equal(hat.seasonal, 'newyear');
+  assert.equal(glasses.slot, 'accessory');
+  assert.equal(crown.slot, 'head');
+  assert.equal(crown.price, 1500);
+  // Manila window: opens Dec 30 8 PM PH (12:00 UTC), closes Jan 3 4 PM PH (16:00 UTC).
+  const inEvent = new Date(Date.UTC(2026, 11, 31, 8, 0));
+  const beforeLaunch = new Date(Date.UTC(2026, 11, 30, 11, 0));
+  const afterEvent = new Date(Date.UTC(2027, 0, 3, 17, 0));
+  assert.equal(isGirlWardrobeItemOnSale(hat, inEvent), true);
+  assert.equal(isGirlWardrobeItemOnSale(hat, beforeLaunch), false);
+  assert.equal(isGirlWardrobeItemOnSale(hat, afterEvent), false);
+  assert.equal(purchaseGirlWardrobeItem([], 1000, hat, beforeLaunch).result, 'unavailable');
+  assert.equal(purchaseGirlWardrobeItem([], 1000, hat, inEvent).result, 'bought');
+  // Tester preview bypass can buy out of season.
+  assert.equal(purchaseGirlWardrobeItem([], 1000, hat, beforeLaunch, true).result, 'bought');
+});
+
 test('girl outfit state is sanitized and equipped by slot without touching boy data', () => {
   const dress = getGirlWardrobeItem('pink_dress');
   const head = getGirlWardrobeItem('tiara');

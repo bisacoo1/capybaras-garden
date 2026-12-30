@@ -23,12 +23,14 @@ import {
   getFishingCastsRemaining,
   getFishingInventoryCounts,
   getFishingReelDifficulty,
+  getFishingStruggle,
   getRandomFishingReelZoneStart,
   isFishingMarkerInZone,
   type FishingCatchId,
   type FishingPendingCatch,
   type FishingRodId,
   type FishingSpeciesId,
+  type FishingStruggle,
 } from './fishingRules';
 import {
   FISHING_EFFECT_ASSETS,
@@ -49,6 +51,7 @@ type Phase =
   | 'casting2'
   | 'waiting'
   | 'bite'
+  | 'struggling'
   | 'reeling'
   | 'caught'
   | 'escaped';
@@ -99,6 +102,9 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   const [zoneStart, setZoneStart] = useState(0.4);
   const [hits, setHits] = useState(0);
   const [misses, setMisses] = useState(0);
+  const [struggle, setStruggle] = useState<FishingStruggle | null>(null);
+  const [struggleTaps, setStruggleTaps] = useState(0);
+  const [struggleTimeLeft, setStruggleTimeLeft] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
   const [shadowTick, setShadowTick] = useState(0);
 
@@ -109,6 +115,9 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   const zoneRef = useRef({ start: 0.4, fraction: 0.3 });
   const hitsRef = useRef(0);
   const missesRef = useRef(0);
+  const struggleTapsRef = useRef(0);
+  const struggleDeadlineRef = useRef(0);
+  const struggleFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reelFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -138,9 +147,16 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
       timersRef.current.forEach(clearTimeout);
       if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
       if (reelFlashTimerRef.current) clearTimeout(reelFlashTimerRef.current);
+      if (struggleFlashTimerRef.current) clearTimeout(struggleFlashTimerRef.current);
     },
     [],
   );
+
+  // Keep the displayed rod in step if the equipped rod changes while this
+  // screen is mounted (e.g. a cloud save installs a newer equipped rod).
+  useEffect(() => {
+    rodRef.current = fishing.equippedRod;
+  }, [fishing.equippedRod]);
 
   // Drifting fish shadows while the scene is waiting for a bite.
   useEffect(() => {
@@ -154,6 +170,10 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     setPending(null);
     setRodPose(null);
     setCaughtRecord(null);
+    setStruggle(null);
+    struggleTapsRef.current = 0;
+    setStruggleTaps(0);
+    setStruggleTimeLeft(1);
     setPhaseBoth('idle');
   }, [setPhaseBoth]);
 
@@ -196,6 +216,55 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     setRodPose('rod_idle');
     setPhaseBoth('reeling');
   }, [setPhaseBoth]);
+
+  // Heavy fish first fight the tap struggle; light fish go straight to reeling.
+  const beginStruggleOrReel = useCallback(() => {
+    const current = pendingRef.current;
+    const struggleConfig = current ? getFishingStruggle(current) : null;
+    if (!struggleConfig) {
+      startReeling();
+      return;
+    }
+    struggleTapsRef.current = 0;
+    struggleDeadlineRef.current = Date.now() + struggleConfig.timeLimitMs;
+    setStruggle(struggleConfig);
+    setStruggleTaps(0);
+    setStruggleTimeLeft(1);
+    setRodPose('rod_bite');
+    setPhaseBoth('struggling');
+    playSoundEffect('fishing_splash');
+  }, [setPhaseBoth, startReeling]);
+
+  const handleStruggleTap = useCallback(() => {
+    if (phaseRef.current !== 'struggling' || !struggle) return;
+    struggleTapsRef.current += 1;
+    setStruggleTaps(struggleTapsRef.current);
+    playSoundEffect('fishing_splash');
+    setRodPose('rod_reel');
+    if (struggleFlashTimerRef.current) clearTimeout(struggleFlashTimerRef.current);
+    struggleFlashTimerRef.current = setTimeout(() => {
+      if (phaseRef.current === 'struggling') setRodPose('rod_bite');
+    }, 260);
+    if (struggleTapsRef.current >= struggle.requiredTaps) {
+      setStruggle(null);
+      playSoundEffect('fishing_reel');
+      startReeling();
+    }
+  }, [startReeling, struggle]);
+
+  // Struggle countdown: run out of time and the heavy fish slips away.
+  useEffect(() => {
+    if (phase !== 'struggling' || !struggle) return;
+    const timer = setInterval(() => {
+      const remaining = struggleDeadlineRef.current - Date.now();
+      if (remaining <= 0) {
+        escapeCatch();
+        return;
+      }
+      setStruggleTimeLeft(remaining / struggle.timeLimitMs);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [escapeCatch, phase, struggle]);
 
   // Marker sweep while reeling.
   useEffect(() => {
@@ -296,8 +365,9 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   }, [escapeCatch, finishCatch]);
 
   const handleSceneTap = useCallback(() => {
-    if (phaseRef.current === 'bite') startReeling();
-  }, [startReeling]);
+    if (phaseRef.current === 'bite') beginStruggleOrReel();
+    else if (phaseRef.current === 'struggling') handleStruggleTap();
+  }, [beginStruggleOrReel, handleStruggleTap]);
 
   const castsRemaining = getFishingCastsRemaining(fishing);
   const equippedRod = fishing.ownedRods.includes(fishing.equippedRod)
@@ -356,13 +426,17 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
       >
         <Image
           source={FISHING_SCENE_ASSETS.background}
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, styles.fill]}
           resizeMode="cover"
         />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
-            phase === 'bite' ? 'The fish is biting! Tap to reel in' : 'Fishing pond'
+            phase === 'bite'
+              ? 'The fish is biting! Tap now!'
+              : phase === 'struggling'
+                ? 'The fish is heavy! Tap fast to tire it out!'
+                : 'Fishing pond'
           }
           onPress={handleSceneTap}
           style={StyleSheet.absoluteFill}
@@ -502,6 +576,59 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
           </>
         )}
 
+        {phase === 'struggling' && struggle && (
+          <View style={styles.absolute} pointerEvents="none">
+            <Image
+              source={FISHING_EFFECT_ASSETS.bobberDip}
+              style={[
+                styles.absolute,
+                { left: X(BOBBER_X - 50), top: X(BOBBER_Y - 30), width: X(100), height: X(130) },
+              ]}
+              resizeMode="contain"
+            />
+            <Image
+              source={
+                struggleTaps % 2 === 0
+                  ? FISHING_EFFECT_ASSETS.splash1
+                  : FISHING_EFFECT_ASSETS.splash2
+              }
+              style={[
+                styles.absolute,
+                { left: X(BOBBER_X - 120), top: X(BOBBER_Y - 90), width: X(240), height: X(200) },
+              ]}
+              resizeMode="contain"
+            />
+            <View style={[styles.struggleCue, pressableBox(752, 400, 800, 270)]}>
+              <Text style={[styles.hintText, { fontSize: X(58) }]}>HEAVY FISH!</Text>
+              <Text style={[styles.hintText, { fontSize: X(44) }]}>
+                TAP FAST! {struggleTaps}/{struggle.requiredTaps}
+              </Text>
+              <View style={[styles.struggleBarOuter, { width: X(560), height: X(36) }]}>
+                <View
+                  style={[
+                    styles.struggleBarFill,
+                    {
+                      width: `${Math.min(100, (struggleTaps / struggle.requiredTaps) * 100)}%`,
+                      backgroundColor: '#ffd93c',
+                    },
+                  ]}
+                />
+              </View>
+              <View style={[styles.struggleBarOuter, { width: X(560), height: X(20) }]}>
+                <View
+                  style={[
+                    styles.struggleBarFill,
+                    {
+                      width: `${Math.max(0, struggleTimeLeft * 100)}%`,
+                      backgroundColor: struggleTimeLeft < 0.3 ? '#ff5a5a' : '#6ee7ff',
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          </View>
+        )}
+
         {phase === 'reeling' && (
           <View style={styles.absolute} pointerEvents="none">
             <Image
@@ -625,8 +752,8 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
           </Pressable>
         )}
         {phase === 'bite' && (
-          <View style={[styles.biteCue, pressableBox(1960, 1040, 280, 90)]} pointerEvents="none">
-            <Text style={[styles.hintText, { fontSize: X(44) }]}>TAP NOW!</Text>
+          <View style={[styles.biteCue, pressableBox(872, 588, 560, 120)]} pointerEvents="none">
+            <Text style={[styles.hintText, { fontSize: X(56) }]}>TAP NOW!</Text>
           </View>
         )}
 
@@ -1024,6 +1151,22 @@ const styles = StyleSheet.create({
   biteCue: {
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(20, 48, 66, 0.78)',
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  struggleCue: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  struggleBarOuter: {
+    borderRadius: 18,
+    backgroundColor: 'rgba(20, 48, 66, 0.8)',
+    overflow: 'hidden',
+  },
+  struggleBarFill: {
+    height: '100%',
   },
   absoluteFillCenter: {
     ...StyleSheet.absoluteFill,

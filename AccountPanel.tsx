@@ -247,42 +247,9 @@ export default function AccountPanel({
     [syncPendingSave],
   );
 
-  useEffect(() => {
-    if (!userId) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = useGameStore.subscribe(() => {
-      if (!cloudReadyRef.current) return;
-      if (timer) clearTimeout(timer);
-      updateSyncStatus('pending');
-      setSyncMessage('Saving account progress…');
-      timer = setTimeout(() => {
-        cloudReadyRef.current = false;
-        void getLastSyncedSave(userId)
-          .then((baseline) => {
-            if (!baseline) throw new Error('The cloud sync baseline is missing.');
-            return syncCurrentGameSave(userId, baseline);
-          })
-          .then((result) => {
-            cloudReadyRef.current = true;
-            updateSyncStatus('synced');
-            setSyncMessage(describeSyncResult(result));
-          })
-          .catch((error: unknown) => {
-            const message = errorMessage(error);
-            updateSyncStatus(onlineRef.current ? 'error' : 'offline');
-            setSyncMessage(
-              onlineRef.current
-                ? `Account progress could not sync: ${message}`
-                : 'Offline. Progress remains saved on this device.',
-            );
-          });
-      }, 900);
-    });
-    return () => {
-      if (timer) clearTimeout(timer);
-      unsubscribe();
-    };
-  }, [userId]);
+  // Gameplay autosync lives at the app root (useAccountSaveAutosync): this
+  // panel unmounts while the garden is open, so a subscription here would
+  // miss every change made during play.
 
   const submitAuth = async () => {
     setBusy(true);

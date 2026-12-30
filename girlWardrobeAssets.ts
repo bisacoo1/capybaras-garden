@@ -146,6 +146,37 @@ const GIRL_ITEM_POSES: Record<string, PoseImages> = {
     require('./assets_new/girl_capybara/head/xmas_bow_hat/walk_1.png'), require('./assets_new/girl_capybara/head/xmas_bow_hat/walk_2.png'), require('./assets_new/girl_capybara/head/xmas_bow_hat/walk_3.png'), require('./assets_new/girl_capybara/head/xmas_bow_hat/walk_4.png'),
     require('./assets_new/girl_capybara/head/xmas_bow_hat/sitting.png'), require('./assets_new/girl_capybara/head/xmas_bow_hat/watering.png'),
   ],
+  // New Year items reuse the boy pose art (same 384x384 canvas, alignment verified on the girl body).
+  party_hat_red: [
+    require('./assets_new/capybara_newyear/wear/party_hat_red/back_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/back_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/back_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/back_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_red/front_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/front_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/front_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/front_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_red/walk_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/walk_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/walk_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/walk_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_red/sitting.png'), require('./assets_new/capybara_newyear/wear/party_hat_red/watering.png'),
+  ],
+  party_hat_blue: [
+    require('./assets_new/capybara_newyear/wear/party_hat_blue/back_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/back_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/back_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/back_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_blue/front_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/front_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/front_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/front_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_blue/walk_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/walk_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/walk_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/walk_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_blue/sitting.png'), require('./assets_new/capybara_newyear/wear/party_hat_blue/watering.png'),
+  ],
+  party_hat_purple: [
+    require('./assets_new/capybara_newyear/wear/party_hat_purple/back_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/back_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/back_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/back_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_purple/front_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/front_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/front_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/front_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_purple/walk_1.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/walk_2.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/walk_3.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/walk_4.png'),
+    require('./assets_new/capybara_newyear/wear/party_hat_purple/sitting.png'), require('./assets_new/capybara_newyear/wear/party_hat_purple/watering.png'),
+  ],
+  star_glasses: [
+    require('./assets_new/capybara_newyear/wear/star_glasses/back_1.png'), require('./assets_new/capybara_newyear/wear/star_glasses/back_2.png'), require('./assets_new/capybara_newyear/wear/star_glasses/back_3.png'), require('./assets_new/capybara_newyear/wear/star_glasses/back_4.png'),
+    require('./assets_new/capybara_newyear/wear/star_glasses/front_1.png'), require('./assets_new/capybara_newyear/wear/star_glasses/front_2.png'), require('./assets_new/capybara_newyear/wear/star_glasses/front_3.png'), require('./assets_new/capybara_newyear/wear/star_glasses/front_4.png'),
+    require('./assets_new/capybara_newyear/wear/star_glasses/walk_1.png'), require('./assets_new/capybara_newyear/wear/star_glasses/walk_2.png'), require('./assets_new/capybara_newyear/wear/star_glasses/walk_3.png'), require('./assets_new/capybara_newyear/wear/star_glasses/walk_4.png'),
+    require('./assets_new/capybara_newyear/wear/star_glasses/sitting.png'), require('./assets_new/capybara_newyear/wear/star_glasses/watering.png'),
+  ],
+  gold_crown_2027: [
+    require('./assets_new/capybara_newyear/wear/gold_crown_2027/back_1.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/back_2.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/back_3.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/back_4.png'),
+    require('./assets_new/capybara_newyear/wear/gold_crown_2027/front_1.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/front_2.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/front_3.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/front_4.png'),
+    require('./assets_new/capybara_newyear/wear/gold_crown_2027/walk_1.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/walk_2.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/walk_3.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/walk_4.png'),
+    require('./assets_new/capybara_newyear/wear/gold_crown_2027/sitting.png'), require('./assets_new/capybara_newyear/wear/gold_crown_2027/watering.png'),
+  ],
 };
 
 export const GIRL_WARDROBE_ITEM_ASSETS: GirlWardrobeAssets = Object.fromEntries(
@@ -173,4 +204,9 @@ export const GIRL_WARDROBE_ICON_ASSETS: Record<string, number> = {
   ribbon_sunhat: require('./assets_new/girl_capybara/shop_icons/ribbon_sunhat.png'),
   tiara: require('./assets_new/girl_capybara/shop_icons/tiara.png'),
   xmas_bow_hat: require('./assets_new/girl_capybara/shop_icons/xmas_bow_hat.png'),
+  party_hat_red: require('./assets_new/wardrobe/icons/newyear_party_hat_red.png'),
+  party_hat_blue: require('./assets_new/wardrobe/icons/newyear_party_hat_blue.png'),
+  party_hat_purple: require('./assets_new/wardrobe/icons/newyear_party_hat_purple.png'),
+  star_glasses: require('./assets_new/wardrobe/icons/newyear_star_glasses.png'),
+  gold_crown_2027: require('./assets_new/wardrobe/icons/newyear_gold_crown_2027.png'),
 };

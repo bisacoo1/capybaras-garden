@@ -381,6 +381,39 @@ export const getFishingReelDifficulty = (catchId: FishingCatchId): FishingReelDi
   return byStars[stars] ?? byStars[1];
 };
 
+export type FishingStruggle = {
+  requiredTaps: number;
+  timeLimitMs: number;
+};
+
+// A fish in the top ~35% of its size range is "heavy": after the bite the
+// player must tap rapidly to tire it out before the reel mini-game starts.
+// Returns null for light fish and junk, which go straight to reeling.
+// Bigger/heavier fish (by stars and size percentile) need more taps and
+// give a little more time, scaling at 300ms per required tap.
+export const getFishingStruggle = (
+  pending: FishingPendingCatch,
+): FishingStruggle | null => {
+  const definition = FISHING_CATCHES[pending.id];
+  if (definition.kind !== 'fish') return null;
+  const range = Math.max(1, definition.maxSizeCm - definition.minSizeCm);
+  const sizePercentile = Math.max(
+    0,
+    Math.min(1, (pending.sizeCm - definition.minSizeCm) / range),
+  );
+  if (sizePercentile < 0.65) return null;
+  const baseTapsByStars: Record<number, number> = {
+    1: 6,
+    2: 8,
+    3: 10,
+    4: 12,
+    5: 14,
+  };
+  const requiredTaps =
+    (baseTapsByStars[definition.stars] ?? 6) + Math.round(sizePercentile * 4);
+  return { requiredTaps, timeLimitMs: 4000 + requiredTaps * 300 };
+};
+
 export const getRandomFishingReelZoneStart = (
   zoneFraction: number,
   random: () => number = Math.random,

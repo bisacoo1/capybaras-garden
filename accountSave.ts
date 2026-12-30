@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getActiveSaveAccountId,
@@ -494,6 +495,39 @@ export const getSyncedCloudSave = async (userId: string): Promise<Json> => {
   }
   const syncResult = await syncCurrentGameSave(userId, baselineSave);
   return syncResult.snapshot;
+};
+
+// Debounced cloud autosync for gameplay changes. This must run from the app
+// root: the menu's AccountPanel unmounts while the garden is open, and a
+// subscription tied to it never pushes progress made during play (rod
+// purchases, catches, coins, crops) until the player returns to the menu or
+// relaunches. Switching devices in between installs the older cloud save on
+// the new device, so the unsynced progress appears to have vanished.
+export const useAccountSaveAutosync = (userId: string | null | undefined) => {
+  useEffect(() => {
+    if (!userId) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = useGameStore.subscribe(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void (async () => {
+          // No baseline yet: prepareAccountSave (sign-in / menu mount) owns
+          // the first sync and decides local-vs-cloud. Never push blindly.
+          const baseline = await getLastSyncedSave(userId);
+          if (!baseline) return;
+          try {
+            await syncCurrentGameSave(userId, baseline);
+          } catch (error) {
+            console.warn('Account progress autosync failed; will retry on the next change.', error);
+          }
+        })();
+      }, 900);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [userId]);
 };
 
 export const prepareGuestSave = async () => {

@@ -142,6 +142,7 @@ import {
 import {
   claimNewYearReward as claimNewYearRewardRule,
   createNewYearProgressState,
+  NEW_YEAR_REWARD_OUTFIT_IDS,
   markNewYearCelebrationSeen as markNewYearCelebrationSeenRule,
   sanitizeNewYearProgress,
   type NewYearProgressState,
@@ -279,7 +280,7 @@ type GameState = {
   buyOutfit: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
   equipOutfit: (id: string) => 'equipped' | 'not-owned' | 'missing';
   removeOutfit: (id: string) => 'removed' | 'not-equipped' | 'missing';
-  buyGirlOutfit: (id: string) => 'bought' | 'owned' | 'poor' | 'unavailable' | 'missing';
+  buyGirlOutfit: (id: string, bypassSeasonalGate?: boolean) => 'bought' | 'owned' | 'poor' | 'unavailable' | 'missing';
   equipGirlOutfit: (id: string) => 'equipped' | 'not-owned' | 'missing';
   removeGirlOutfit: (id: string) => 'removed' | 'not-equipped' | 'missing';
   selectCapybara: (type: CapybaraType) => void;
@@ -1341,7 +1342,7 @@ export const useGameStore = create<GameState>()(
         set({ equippedOutfits });
         return 'removed';
       },
-      buyGirlOutfit: (id) => {
+      buyGirlOutfit: (id, bypassSeasonalGate = false) => {
         const item = getGirlWardrobeItem(id);
         if (!item) return 'missing';
         const state = get();
@@ -1349,6 +1350,8 @@ export const useGameStore = create<GameState>()(
           state.girlOwnedOutfits,
           state.coins,
           item,
+          new Date(),
+          bypassSeasonalGate,
         );
         if (purchase.result === 'bought') {
           set({ coins: purchase.coins, girlOwnedOutfits: purchase.ownedItems });
@@ -1545,16 +1548,24 @@ export const useGameStore = create<GameState>()(
       },
       claimNewYearReward: (now = Date.now()) => {
         const state = get();
+        const isGirl = state.selectedCapybara === 'girl';
         const outcome = claimNewYearRewardRule(
           state.newYear,
-          state.ownedOutfits,
+          isGirl ? state.girlOwnedOutfits : state.ownedOutfits,
           state.coins,
           now,
         );
         if (outcome.result === 'claimed') {
+          // The reward ids are registered in both character catalogs, so
+          // grant them to both owned lists — the reward belongs to the
+          // player, and switching capybara keeps it wearable.
+          const withReward = (owned: readonly string[]) => [
+            ...new Set([...owned, ...NEW_YEAR_REWARD_OUTFIT_IDS]),
+          ];
           set({
             newYear: outcome.progress,
-            ownedOutfits: outcome.ownedOutfits,
+            ownedOutfits: withReward(state.ownedOutfits),
+            girlOwnedOutfits: withReward(state.girlOwnedOutfits),
             coins: outcome.coins,
           });
         }

@@ -24,6 +24,11 @@ import {
   sanitizeNewYearProgress,
 } from './newYearRules.ts';
 import {
+  createEmptyGirlEquippedOutfits,
+  equipGirlWardrobeItem,
+  getGirlWardrobeItem,
+} from './girlWardrobe.ts';
+import {
   FISHING_CATCHES,
   FISHING_CATCH_ORDER,
   FISHING_RODS,
@@ -36,6 +41,7 @@ import {
   getFishingInventoryCounts,
   getFishingMoodBoost,
   getFishingReelDifficulty,
+  getFishingStruggle,
   getRandomFishingReelZoneStart,
   isFishingMarkerInZone,
   normalizeFishingProgress,
@@ -276,4 +282,45 @@ test('New Year wardrobe items exist and only sell during the event', () => {
   assert.equal(isWardrobeItemOnSale(hat, inEvent), true);
   assert.equal(isWardrobeItemOnSale(hat, offSeason), false);
   assert.equal(isWardrobeItemOnSale(getWardrobeItem('straw_hat'), offSeason), true);
+});
+
+test('New Year reward outfits can be equipped by girl capybaras', () => {
+  const claimed = claimNewYearReward(createNewYearProgressState(), [], 0, JAN_1_2027_LOCAL);
+  assert.equal(claimed.result, 'claimed');
+  const crown = getGirlWardrobeItem('gold_crown_2027');
+  const hat = getGirlWardrobeItem('party_hat_blue');
+  assert.ok(crown && hat);
+  const equippedCrown = equipGirlWardrobeItem(
+    claimed.ownedOutfits,
+    createEmptyGirlEquippedOutfits(),
+    crown,
+  );
+  assert.equal(equippedCrown?.head, 'gold_crown_2027');
+  const equippedHat = equipGirlWardrobeItem(
+    claimed.ownedOutfits,
+    createEmptyGirlEquippedOutfits(),
+    hat,
+  );
+  assert.equal(equippedHat?.head, 'party_hat_blue');
+});
+
+test('heavy fish require a tap struggle, light fish and junk do not', () => {
+  // Tilapia range is 12-25cm; below 65% of the range goes straight to reeling.
+  assert.equal(getFishingStruggle({ id: 'tilapia', sizeCm: 15 }), null);
+  assert.equal(getFishingStruggle({ id: 'tilapia', sizeCm: 20 }), null);
+  // At the 65% threshold (20.5cm) and at max size the fish fights back.
+  assert.ok(getFishingStruggle({ id: 'tilapia', sizeCm: 20.5 }));
+  // 1-star base 6 taps + round(1 * 4) size bonus = 10 taps, 4000 + 10*300 ms.
+  assert.deepEqual(getFishingStruggle({ id: 'tilapia', sizeCm: 25 }), {
+    requiredTaps: 10,
+    timeLimitMs: 7000,
+  });
+  // Golden fish is 5 stars: 14 + 4 = 18 taps.
+  assert.deepEqual(getFishingStruggle({ id: 'golden_fish', sizeCm: 30 }), {
+    requiredTaps: 18,
+    timeLimitMs: 9400,
+  });
+  // Junk never struggles, even at max size.
+  assert.equal(getFishingStruggle({ id: 'old_boot', sizeCm: 30 }), null);
+  assert.equal(getFishingStruggle({ id: 'treasure_chest', sizeCm: 45 }), null);
 });
