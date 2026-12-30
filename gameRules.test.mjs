@@ -21,6 +21,9 @@ import {
   facingPlotKey,
   findPlayerPath,
   findPlayerPathToAdjacentCell,
+  findPlayerPathToFishingPond,
+  FISHING_POND_RECT,
+  isFishingPondCell,
   isBlocked,
   movePlayerByVector,
   resolvePlayerPosition,
@@ -218,7 +221,7 @@ test('map blocks edges, scenery and garden fences while leaving paths walkable',
   assert.equal(isBlocked(2, 1), false);
   assert.equal(isBlocked(5, 1), true);
   assert.equal(isBlocked(7, 1), true);
-  assert.equal(isBlocked(2, 4), true);
+  assert.equal(isBlocked(17, 5), true);
   assert.equal(isBlocked(2, 7), false);
   assert.equal(isBlocked(4, 4), true);
   assert.equal(isBlocked(9, 5), true);
@@ -229,6 +232,7 @@ test('map blocks edges, scenery and garden fences while leaving paths walkable',
   assert.equal(isBlocked(12, 5), true);
   assert.equal(isBlocked(14, 6), true);
   assert.equal(isBlocked(15, 6), false);
+  assert.equal(isBlocked(16, 6), true);
   assert.equal(canPlayerOccupy({ col: 11, row: 5 }), false);
   assert.equal(canPlayerOccupy({ col: 10, row: 5 }), true);
 });
@@ -332,7 +336,7 @@ test('garden additions can only be placed on empty grass and fences block moveme
   assert.equal(canPlaceGardenCell(clearCell, plots, []), true);
   assert.equal(canPlaceGardenCell({ col: 5, row: 4 }, plots, []), false);
   assert.equal(canPlaceGardenCell({ col: 7, row: 3 }, plots, []), false);
-  assert.equal(canPlaceGardenCell({ col: 2, row: 4 }, plots, []), false);
+  assert.equal(canPlaceGardenCell({ col: 17, row: 5 }, plots, []), false);
   assert.equal(canPlaceGardenCell({ col: 4, row: 3 }, plots, []), false);
   assert.equal(canPlaceGardenCell({ col: 12, row: 6 }, plots, []), false);
   assert.equal(
@@ -488,6 +492,37 @@ test('tapping a plot finds a walk-up path that faces the tapped plot', () => {
   assert.ok(result.path.length > 0);
 });
 
+test('fishing pond sits beside the farm sign and is reachable on foot', () => {
+  assert.deepEqual(FISHING_POND_RECT, { minCol: 16, maxCol: 18, minRow: 4, maxRow: 6 });
+  assert.equal(isFishingPondCell(16, 4), true);
+  assert.equal(isFishingPondCell(17, 5), true);
+  assert.equal(isFishingPondCell(18, 6), true);
+  assert.equal(isFishingPondCell(15, 5), false);
+  assert.equal(isFishingPondCell(19, 5), false);
+  assert.equal(isFishingPondCell(17, 3), false);
+  assert.equal(isFishingPondCell(17, 7), false);
+  assert.equal(isBlocked(2, 4), false);
+
+  const result = findPlayerPathToFishingPond({ col: 7, row: 6 });
+  assert.ok(result);
+  assert.ok(result.path.length > 0);
+  assert.equal(canPlayerOccupy(result.destination), true);
+  const endpoint = result.path[result.path.length - 1];
+  assert.ok(Math.hypot(endpoint.col - result.destination.col, endpoint.row - result.destination.row) <= 0.18);
+  const destinationCell = {
+    col: Math.floor(result.destination.col + 0.75),
+    row: Math.floor(result.destination.row + 0.75),
+  };
+  const distanceToPond = Math.max(
+    FISHING_POND_RECT.minCol - destinationCell.col,
+    destinationCell.col - FISHING_POND_RECT.maxCol,
+    FISHING_POND_RECT.minRow - destinationCell.row,
+    destinationCell.row - FISHING_POND_RECT.maxRow,
+    0,
+  );
+  assert.equal(distanceToPond, 2);
+});
+
 test('tapping an adjacent plot turns toward it without moving', () => {
   const result = findPlayerPathToAdjacentCell(
     { col: 6.75, row: 3.75 },
@@ -633,7 +668,7 @@ test('winter props and gift stay off garden paths and crop plots', () => {
       }
     }
   }
-  assert.equal(isBlocked(2, 4), true);
+  assert.equal(isBlocked(17, 5), true);
 });
 
 test('account nicknames are trimmed and limited to safe 2–20 character names', () => {

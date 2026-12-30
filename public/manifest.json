@@ -6,8 +6,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "landscape",
-  "background_color": "#78c6e7",
-  "theme_color": "#78c6e7",
+  "background_color": "#eff8ff",
+  "theme_color": "#eff8ff",
   "icons": [
     {
       "src": "/capybara-icon-192.png",

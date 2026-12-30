@@ -128,6 +128,16 @@ export const GARDEN_SCENERY_CELLS: readonly GardenCell[] = [
   { col: 12, row: 7 },
   { col: 13, row: 7 },
 ];
+// The fishing pond sits in the open expansion grass immediately east of the
+// farm sign/market stall (the sign itself is at col 15, row 4).
+export const FISHING_POND_RECT = { minCol: 16, maxCol: 18, minRow: 4, maxRow: 6 } as const;
+
+export const isFishingPondCell = (col: number, row: number) =>
+  col >= FISHING_POND_RECT.minCol &&
+  col <= FISHING_POND_RECT.maxCol &&
+  row >= FISHING_POND_RECT.minRow &&
+  row <= FISHING_POND_RECT.maxRow;
+
 export const MARKET_STALL_CELLS: readonly GardenCell[] = Array.from(
   { length: 2 },
   (_, row) => Array.from({ length: 3 }, (_, col) => ({ col: col + 12, row: row + 5 })),
@@ -736,7 +746,7 @@ export const isBlocked = (
   const cleared = unlockedCells.some((cell) => cell.col === col && cell.row === row);
   const atHouseDoorway = col >= 11 && col <= 13 && row === 2;
   const inHouse = col >= 11 && col <= 14 && row <= 2 && !atHouseDoorway;
-  const inPond = col >= 1 && col <= 3 && row >= 3 && row <= 5;
+  const inPond = isFishingPondCell(col, row);
   const atWell = !cleared && col >= 5 && col <= 7 && row <= 2;
   const atLeftTree = !cleared && col === 0 && row >= 2 && row <= 3;
   const atRightTree =
@@ -1042,21 +1052,17 @@ export const findPlayerPath = (
   return waypoints;
 };
 
-export const findPlayerPathToAdjacentCell = (
+type PlayerPathCandidate = {
+  cell: GardenCell;
+  facing: Direction;
+};
+
+const findBestPathToCandidateCells = (
   start: PlayerPosition,
-  target: GardenCell,
-  placedFences: readonly GardenFencePlacement[] = [],
-  unlockedCells: readonly GardenCell[] = [],
+  candidates: readonly PlayerPathCandidate[],
+  placedFences: readonly GardenFencePlacement[],
+  unlockedCells: readonly GardenCell[],
 ): { path: PlayerPosition[]; destination: PlayerPosition; facing: Direction } | null => {
-  const candidates: {
-    cell: GardenCell;
-    facing: Direction;
-  }[] = [
-    { cell: { col: target.col - 1, row: target.row }, facing: 'right' },
-    { cell: { col: target.col + 1, row: target.row }, facing: 'left' },
-    { cell: { col: target.col, row: target.row - 1 }, facing: 'down' },
-    { cell: { col: target.col, row: target.row + 1 }, facing: 'up' },
-  ];
   let best: { path: PlayerPosition[]; destination: PlayerPosition; facing: Direction } | null = null;
   let bestDistance = Infinity;
 
@@ -1086,6 +1092,48 @@ export const findPlayerPathToAdjacentCell = (
   }
 
   return best;
+};
+
+export const findPlayerPathToAdjacentCell = (
+  start: PlayerPosition,
+  target: GardenCell,
+  placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
+): { path: PlayerPosition[]; destination: PlayerPosition; facing: Direction } | null =>
+  findBestPathToCandidateCells(
+    start,
+    [
+      { cell: { col: target.col - 1, row: target.row }, facing: 'right' },
+      { cell: { col: target.col + 1, row: target.row }, facing: 'left' },
+      { cell: { col: target.col, row: target.row - 1 }, facing: 'down' },
+      { cell: { col: target.col, row: target.row + 1 }, facing: 'up' },
+    ],
+    placedFences,
+    unlockedCells,
+  );
+
+// Pond cells are impassable, and the player's collision radius overlaps the
+// tile next to a pond edge, so the capybara cannot stand immediately beside
+// the water. Path to the first ring the player can safely occupy (one empty
+// bank tile between the capybara and the pond), facing the water.
+export const findPlayerPathToFishingPond = (
+  start: PlayerPosition,
+  placedFences: readonly GardenFencePlacement[] = [],
+  unlockedCells: readonly GardenCell[] = [],
+): { path: PlayerPosition[]; destination: PlayerPosition; facing: Direction } | null => {
+  const { minCol, maxCol, minRow, maxRow } = FISHING_POND_RECT;
+  const candidates: PlayerPathCandidate[] = [];
+
+  for (let col = minCol; col <= maxCol; col += 1) {
+    candidates.push({ cell: { col, row: minRow - 2 }, facing: 'down' });
+    candidates.push({ cell: { col, row: maxRow + 2 }, facing: 'up' });
+  }
+  for (let row = minRow; row <= maxRow; row += 1) {
+    candidates.push({ cell: { col: minCol - 2, row }, facing: 'right' });
+    candidates.push({ cell: { col: maxCol + 2, row }, facing: 'left' });
+  }
+
+  return findBestPathToCandidateCells(start, candidates, placedFences, unlockedCells);
 };
 
 export const applyWatering = (plot: GardenPlot, now: number): GardenPlot | null => {

@@ -28,8 +28,8 @@
       "display": "standalone",
       "startUrl": "/",
       "orientation": "landscape",
-      "themeColor": "#78c6e7",
-      "backgroundColor": "#78c6e7"
+      "themeColor": "#eff8ff",
+      "backgroundColor": "#eff8ff"
     },
     "plugins": [
       "expo-notifications",
