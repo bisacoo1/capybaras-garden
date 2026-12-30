@@ -1,13 +1,79 @@
+import { useEffect, useState } from 'react';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
-import { isValidUsername, normalizeUsername } from './accountRules';
-import { getSupabaseClient } from './supabaseClient';
+import {
+  isTestingAccountUsername,
+  isValidUsername,
+  normalizeUsername,
+} from './accountRules';
+import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
 WebBrowser.maybeCompleteAuthSession();
 
 export type OAuthProvider = 'google' | 'apple';
+
+// Resolves true only after Supabase reports a signed-in session whose
+// player_profiles.username is the testing account (BRAD001). Signing out, a
+// different account, or a failed profile load always resolves false.
+export function useIsTestingAccount(): boolean {
+  const [isTestingAccount, setIsTestingAccount] = useState(false);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) {
+      setIsTestingAccount(false);
+      return undefined;
+    }
+
+    const client = getSupabaseClient();
+    let mounted = true;
+    let currentUserId: string | null = null;
+
+    const resolveUser = async (userId: string | null) => {
+      if (!userId) {
+        if (mounted && currentUserId === null) setIsTestingAccount(false);
+        return;
+      }
+      try {
+        const { data, error } = await client
+          .from('player_profiles')
+          .select('username')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (!mounted || currentUserId !== userId) return;
+        setIsTestingAccount(!error && isTestingAccountUsername(data?.username));
+      } catch {
+        if (mounted && currentUserId === userId) setIsTestingAccount(false);
+      }
+    };
+
+    const handleUser = (userId: string | null) => {
+      currentUserId = userId;
+      setIsTestingAccount(false);
+      void resolveUser(userId);
+    };
+
+    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
+      handleUser(session?.user.id ?? null);
+    });
+    void client.auth
+      .getSession()
+      .then(({ data }) => {
+        if (mounted) handleUser(data.session?.user.id ?? null);
+      })
+      .catch(() => {
+        if (mounted) setIsTestingAccount(false);
+      });
+
+    return () => {
+      mounted = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  return isTestingAccount;
+}
 
 export const signUpWithEmail = async (
   email: string,

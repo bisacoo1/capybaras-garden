@@ -64,6 +64,7 @@ import {
 import { isChristmasSeason } from './seasonalTheme.ts';
 import { WINTER_SCENERY_PLACEMENTS } from './winterGarden.ts';
 import {
+  isTestingAccountUsername,
   isValidUsername,
   isValidNickname,
   normalizeUsername,
@@ -649,6 +650,10 @@ test('account usernames are trimmed and limited to the supported login format', 
   assert.equal(isValidUsername('AB'), false);
   assert.equal(isValidUsername('_garden'), false);
   assert.equal(isValidUsername('Garden Capy'), false);
+  assert.equal(isTestingAccountUsername(' BRAD001 '), true);
+  assert.equal(isTestingAccountUsername('brad001'), true);
+  assert.equal(isTestingAccountUsername('BRAD002'), false);
+  assert.equal(isTestingAccountUsername(null), false);
 });
 
 test('account save sync keeps local progress when cloud is still at the last sync point', () => {

@@ -47,7 +47,13 @@ import {
   getDeferredInstallPrompt,
   INSTALL_PROMPT_CHANGE_EVENT,
 } from './webInstall';
-import { isChristmasSeason, isMaintenanceNoteWindow, isNewYearSeason } from './seasonalTheme';
+import {
+  isChristmasSeason,
+  isMaintenanceNoteWindow,
+  isNewYearSeason,
+  NEW_YEAR_2027_START_MS,
+} from './seasonalTheme';
+import { useIsTestingAccount } from './accountAuth';
 import {
   disposeSoundEffects,
   playSoundEffect,
@@ -94,8 +100,13 @@ function AppContent() {
   const musicPlayerRef = useRef<AudioPlayer | null>(null);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const christmasTheme = isChristmasSeason(new Date());
-  const newYearTheme = isNewYearSeason(new Date());
+  const isTestingAccount = useIsTestingAccount();
+  const now = new Date();
+  const christmasTheme = isChristmasSeason(now);
+  // BRAD001 can preview the New Year menu before the public 8 PM launch.
+  const newYearTheme =
+    isNewYearSeason(now) ||
+    (isTestingAccount && now.getTime() < NEW_YEAR_2027_START_MS);
   const [holidayMusicSeason, setHolidayMusicSeason] = useState(() =>
     isChristmasSeason(new Date()),
   );
@@ -111,8 +122,9 @@ function AppContent() {
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
   const [screen, setScreen] = useState<'menu' | 'garden' | 'events'>('menu');
   const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
-  const showMaintenanceNote =
-    isMaintenanceNoteWindow(new Date()) && !maintenanceDismissed;
+  const maintenanceBlocksEntry =
+    isMaintenanceNoteWindow(new Date()) && !isTestingAccount;
+  const showMaintenanceNote = maintenanceBlocksEntry && !maintenanceDismissed;
   // Fit the 1920x1080 maintenance art inside any screen (never crop the panel):
   // scale to the tighter dimension and center it on a matching navy backdrop.
   const maintenanceFitScale = Math.min(width / 1920, height / 1080);
@@ -379,7 +391,7 @@ function AppContent() {
       playSoundEffect('button_tap');
       BackHandler.exitApp();
     } else if (button === 'play') {
-      if (isMaintenanceNoteWindow(new Date())) {
+      if (maintenanceBlocksEntry) {
         playSoundEffect('error');
         setMaintenanceDismissed(false);
         return;
@@ -387,7 +399,7 @@ function AppContent() {
       playSoundEffect('button_tap');
       setPanel('play');
     } else {
-      if (isMaintenanceNoteWindow(new Date())) {
+      if (maintenanceBlocksEntry) {
         playSoundEffect('error');
         setMaintenanceDismissed(false);
         return;
@@ -576,6 +588,18 @@ function AppContent() {
               >
                 <Text style={styles.maintenanceButtonText}>Got it</Text>
               </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tester sign-in"
+                onPress={() => {
+                  playSoundEffect('button_tap');
+                  setMaintenanceDismissed(true);
+                  setPanel('settings');
+                }}
+                style={styles.maintenanceTesterButton}
+              >
+                <Text style={styles.maintenanceTesterButtonText}>Tester sign-in</Text>
+              </Pressable>
             </View>
           </View>
         )}
@@ -660,7 +684,7 @@ function AppContent() {
                 >
                   <AccountPanel
                     onContinue={() => {
-                      if (isMaintenanceNoteWindow(new Date())) {
+                      if (maintenanceBlocksEntry) {
                         setPanel(null);
                         setMaintenanceDismissed(false);
                         return;
@@ -670,7 +694,7 @@ function AppContent() {
                       setScreen('garden');
                     }}
                     onContinueAsGuest={() => {
-                      if (isMaintenanceNoteWindow(new Date())) {
+                      if (maintenanceBlocksEntry) {
                         setPanel(null);
                         setMaintenanceDismissed(false);
                         return;
@@ -832,7 +856,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 14,
-    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
   },
   maintenancePanel: {
     backgroundColor: '#fff0d6',
@@ -865,6 +891,19 @@ const styles = StyleSheet.create({
   maintenanceButtonText: {
     color: '#ffffff',
     fontSize: 16,
+    fontWeight: '900',
+  },
+  maintenanceTesterButton: {
+    backgroundColor: 'rgba(32, 38, 78, 0.88)',
+    borderWidth: 2,
+    borderColor: '#fff0d6',
+    borderRadius: 999,
+    paddingHorizontal: 24,
+    paddingVertical: 9,
+  },
+  maintenanceTesterButtonText: {
+    color: '#fff0d6',
+    fontSize: 15,
     fontWeight: '900',
   },
   panel: {
