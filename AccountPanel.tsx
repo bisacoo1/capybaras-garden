@@ -22,7 +22,11 @@ import {
   signOutAccount,
   signUpWithEmail,
 } from './accountAuth';
-import { isValidUsername, normalizeUsername } from './accountRules';
+import {
+  isTestingAccountUsername,
+  isValidUsername,
+  normalizeUsername,
+} from './accountRules';
 import { useGameStore } from './gameStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
@@ -205,7 +209,7 @@ export default function AccountPanel({
     userId && accountProfile?.userId === userId ? accountProfile : null;
   const accountUsername = accountProfileForSession?.username ?? null;
   // Testing grant for the BRAD001 account. It changes only the signed-in save, which syncs as usual.
-  const isTestingAccount = accountUsername?.toLowerCase() === 'brad001';
+  const isTestingAccount = isTestingAccountUsername(accountUsername);
   const grantTestingCurrency = useGameStore((state) => state.grantTestingCurrency);
 
   useEffect(() => {

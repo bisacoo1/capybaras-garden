@@ -102,6 +102,7 @@ import {
   isFishingUpdateUnlocked,
   isNewYearRewardWindow,
   isNewYearSeason,
+  NEW_YEAR_2027_START_MS,
   isNightTime,
   shouldShowNewYearCelebration,
 } from './seasonalTheme';
@@ -130,6 +131,7 @@ import { FARM_LOT_PRICE } from './farmLotRules';
 import { useGardenCamera } from './useGardenCamera';
 import { getGardenCellAtScreen, getVisibleTileRange } from './gardenCameraRules';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
+import { useIsTestingAccount } from './accountAuth';
 import {
   applyGuardDogCollectionToSyncedSave,
   getSyncedCloudSave,
@@ -1213,15 +1215,21 @@ export default function GardenScreen({
   const farmOwned = farmLot.owned;
   const buyFarmLot = useGameStore((state) => state.buyFarmLot);
   const toggleChristmasTheme = useGameStore((state) => state.toggleChristmasTheme);
+  const isTestingAccount = useIsTestingAccount();
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setClockNow(Date.now()), 500);
     return () => clearInterval(timer);
   }, []);
-  const newYearTheme = isNewYearSeason(clockNow) && settings.christmasThemeEnabled;
+  // BRAD001 can preview the update before the public 8 PM launch.
+  const testingPreviewActive =
+    isTestingAccount && clockNow < NEW_YEAR_2027_START_MS;
+  const newYearTheme =
+    (isNewYearSeason(clockNow) || testingPreviewActive) &&
+    settings.christmasThemeEnabled;
   const winterTheme =
     !newYearTheme && isChristmasSeason(clockNow) && settings.christmasThemeEnabled;
-  const fishingUnlocked = isFishingUpdateUnlocked(clockNow);
+  const fishingUnlocked = isFishingUpdateUnlocked(clockNow) || testingPreviewActive;
   const savedPlayer = useGameStore((state) => state.player);
   const savedFacing = useGameStore((state) => state.facing);
   const commitPlayerPosition = useGameStore((state) => state.commitPlayerPosition);
@@ -1559,7 +1567,10 @@ export default function GardenScreen({
           girlOwnedOutfits.includes(item.id) || isGirlWardrobeItemOnSale(item),
       )
     : WARDROBE_OUTFITS.filter(
-        (item) => ownedOutfits.includes(item.id) || isWardrobeItemOnSale(item),
+        (item) =>
+          ownedOutfits.includes(item.id) ||
+          testingPreviewActive ||
+          isWardrobeItemOnSale(item),
       );
   const selectedOutfit = isGirlCapybara
     ? activeWardrobeItems.find((item) => item.id === selectedWardrobeItem) ??
@@ -2773,7 +2784,7 @@ export default function GardenScreen({
         );
     if (!owned && !isGirlCapybara) {
       const boyItem = getWardrobeItem(id);
-      if (boyItem && !isWardrobeItemOnSale(boyItem)) {
+      if (boyItem && !testingPreviewActive && !isWardrobeItemOnSale(boyItem)) {
         playSoundEffect('error');
         showHint('New Year outfits are sold during the New Year event (Dec 30 – Jan 3).');
         return;
