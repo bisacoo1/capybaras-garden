@@ -1067,16 +1067,6 @@ function GardenCanvas({
               style="stroke"
               strokeWidth={strokeWidth}
             />
-            {progress === 1 && (
-              <Circle
-                cx={centerX}
-                cy={centerY}
-                r={radius}
-                color={progressColor}
-                style="stroke"
-                strokeWidth={strokeWidth}
-              />
-            )}
             {arc && (
               <Path
                 path={arc}
