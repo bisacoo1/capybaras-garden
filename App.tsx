@@ -48,6 +48,7 @@ import {
   getDeferredInstallPrompt,
   INSTALL_PROMPT_CHANGE_EVENT,
 } from './webInstall';
+import { setWebChromeColor } from './webChrome';
 import {
   isChristmasSeason,
   isMaintenanceNoteWindow,
@@ -122,6 +123,14 @@ function AppContent() {
   const snowEnabled = snowPreference ?? (christmasTheme || newYearTheme);
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
   const [screen, setScreen] = useState<'menu' | 'garden' | 'events'>('menu');
+  // Tint the mobile browser chrome to match the top of the menu art so no
+  // pale band shows above the scene on phones.
+  useEffect(() => {
+    if (screen !== 'menu') return;
+    setWebChromeColor(
+      newYearTheme ? '#2e3462' : christmasTheme ? '#92bae4' : '#aaddf5',
+    );
+  }, [screen, newYearTheme, christmasTheme]);
   const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
   const maintenanceBlocksEntry =
     isMaintenanceNoteWindow(new Date()) && !isTestingAccount;

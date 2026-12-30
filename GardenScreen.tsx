@@ -91,6 +91,7 @@ import {
   useGameStore,
   type GameSaveSnapshot,
 } from './gameStore';
+import { setWebChromeColor } from './webChrome';
 import SeatPickerModal from './SeatPickerModal';
 import { fetchMySeats } from './eventTickets';
 import { LAND_PARCELS, OBSTACLES } from './landRules';
@@ -504,6 +505,13 @@ function GardenCanvas({
   dogBarking: boolean;
   dogHappy: boolean;
 }) {
+  // Match the mobile browser chrome to the garden's top edge (grass/snow).
+  useEffect(() => {
+    setWebChromeColor(
+      newYearTheme ? '#a5adc3' : winterTheme ? '#f0f7ff' : '#98cc5c',
+    );
+  }, [newYearTheme, winterTheme]);
+
   const grass = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.grass

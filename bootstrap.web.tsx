@@ -23,6 +23,29 @@ if (typeof document !== 'undefined') {
   }
   statusBarMeta.setAttribute('content', 'black-translucent');
 
+  // Tint the browser chrome + page background to the current screen's top
+  // edge color (set via setWebChromeColor) so phones show no pale band
+  // above the scene.
+  const applyChromeColor = (color: string) => {
+    let themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (!themeMeta) {
+      themeMeta = document.createElement('meta');
+      themeMeta.setAttribute('name', 'theme-color');
+      document.head.appendChild(themeMeta);
+    }
+    themeMeta.setAttribute('content', color);
+    document.documentElement.style.backgroundColor = color;
+    document.body.style.backgroundColor = color;
+  };
+  const initialChromeColor = (
+    window as unknown as { __capyChromeColor?: string }
+  ).__capyChromeColor;
+  applyChromeColor(initialChromeColor ?? '#eff8ff');
+  window.addEventListener('capy:chrome-color', (event) => {
+    const detail = (event as CustomEvent<string>).detail;
+    if (typeof detail === 'string' && detail) applyChromeColor(detail);
+  });
+
   if (!document.getElementById('game-viewport-styles')) {
     const viewportStyles = document.createElement('style');
     viewportStyles.id = 'game-viewport-styles';
@@ -35,6 +58,7 @@ if (typeof document !== 'undefined') {
         overflow: hidden;
         overscroll-behavior: none;
         background: #eff8ff;
+        transition: background-color 0.35s ease;
       }
       #root {
         position: fixed;
