@@ -131,6 +131,16 @@ function AppContent() {
       newYearTheme ? '#2e3462' : christmasTheme ? '#92bae4' : '#aaddf5',
     );
   }, [screen, newYearTheme, christmasTheme]);
+  // The garden wants true fullscreen on mobile web (hides browser bars so
+  // the scene fills the screen). The bootstrap shell requests it on tap.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    (window as unknown as { __capyWantFullscreen?: boolean }).__capyWantFullscreen =
+      screen === 'garden';
+    if (screen === 'garden') {
+      window.dispatchEvent(new CustomEvent('capy:want-fullscreen'));
+    }
+  }, [screen]);
   const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
   const maintenanceBlocksEntry =
     isMaintenanceNoteWindow(new Date()) && !isTestingAccount;
@@ -156,6 +166,9 @@ function AppContent() {
   // truly fills the screen. Best-effort: iOS Safari and denied requests just
   // keep the normal viewport (the CSS/theme fixes above avoid the blue bar).
   const requestWebFullscreen = () => {
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __capyWantFullscreen?: boolean }).__capyWantFullscreen = true;
+    }
     if (
       Platform.OS !== 'web' ||
       typeof document === 'undefined' ||

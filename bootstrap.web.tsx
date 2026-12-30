@@ -53,7 +53,7 @@ if (typeof document !== 'undefined') {
       html, body {
         width: 100%;
         height: 100%;
-        height: 100dvh;
+        height: 100lvh;
         margin: 0;
         overflow: hidden;
         overscroll-behavior: none;
@@ -70,6 +70,44 @@ if (typeof document !== 'undefined') {
     `;
     document.head.appendChild(viewportStyles);
   }
+
+  // True fullscreen on phones: browsers only allow requestFullscreen
+  // during a user gesture, so request it on taps whenever the app is in
+  // the garden (window.__capyWantFullscreen) and not already fullscreen.
+  // This also re-enters fullscreen on the next tap after the player exits.
+  const chromeWindow = window as unknown as { __capyWantFullscreen?: boolean };
+  const tryRequestFullscreen = () => {
+    if (document.fullscreenElement || !chromeWindow.__capyWantFullscreen) return;
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+      requestFullscreen?: (options?: { navigationUI?: 'hide' }) => Promise<void> | void;
+    };
+    try {
+      const request =
+        el.requestFullscreen?.({ navigationUI: 'hide' }) ??
+        el.webkitRequestFullscreen?.();
+      if (request instanceof Promise) void request.catch(() => undefined);
+    } catch {
+      // Fullscreen is best-effort (e.g. iOS Safari refuses on iPhone).
+    }
+  };
+  window.addEventListener('pointerdown', tryRequestFullscreen, { capture: true });
+  window.addEventListener('capy:want-fullscreen', tryRequestFullscreen);
+  document.addEventListener('fullscreenchange', () => {
+    // The garden is landscape; lock orientation where allowed.
+    if (!document.fullscreenElement || !chromeWindow.__capyWantFullscreen) return;
+    try {
+      const orientation = window.screen?.orientation as
+        | { lock?: (orientation: string) => Promise<void> }
+        | undefined;
+      const lockPromise = orientation?.lock?.call(orientation, 'landscape') as
+        | Promise<void>
+        | undefined;
+      void lockPromise?.catch(() => undefined);
+    } catch {
+      // Orientation lock is best-effort.
+    }
+  });
 
   const manifestLink = document.createElement('link');
   manifestLink.rel = 'manifest';
