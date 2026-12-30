@@ -1,0 +1,32 @@
+Add a Pond Fishing mini-game with upgradable rods to Capybara's Garden using the files in assets/pond_fishing/. Don't break existing save data.
+
+ENTRY
+1. Put garden/pond in the main garden. Tapping it makes the capybara walk over, then opens a landscape screen with scene/pond_background, btn_exit, btn_album and btn_upgrade.
+
+SCREEN
+2. Sit the capybara on the pier with capybara/fishing_idle. Draw its outfit with the existing "sitting" layers on the same canvas and position.
+3. Rod layers are in rods/<equipped rod>/ and are twice as wide as the capybara. Line up their right half with the capybara canvas and draw them last.
+
+PLAY
+4. Tap btn_cast: rod_cast_1, rod_cast_2, then rod_idle with the bobber. Fish shadows drift by.
+5. After 2-8 seconds, show bobber_dip, bite_alert and rod_bite. The player has 1 second to tap.
+6. Reeling (btn_reel): reel_marker moves back and forth on reel_bar. Tap while it is inside reel_zone 3 times to catch, showing rod_reel. After 2 misses the fish escapes. Rarer fish have a smaller zone and a faster marker.
+7. On a catch, show catch_card with the fish, its size and stars, and use fishing_happy. Use the effects in effects/ and the sounds in sfx/.
+
+FISH (sell price in coins, stars)
+minnow 5, 1 | tilapia 10, 1 | goldfish 20, 2 | catfish 30, 2 | koi 60, 3 | puffer 80, 3 | rainbow_trout 120, 4 | golden_fish 500, 5
+old_boot 0 | seaweed 0 | treasure_chest 200
+
+RODS
+8. bamboo (free), sturdy (1500 coins), golden (4000), legendary (10000). Buy in order. Upgrades are permanent.
+9. btn_upgrade opens the rod screen using rod_icons/, rod_slot, rod_slot_equipped and lock. Show each rod's price and odds. Play sfx/upgrade when bought.
+10. Catch chances in percent, in this order: minnow, tilapia, goldfish, catfish, koi, puffer, rainbow_trout, golden_fish, old_boot, seaweed, treasure_chest.
+bamboo:    25 20 14 10  7  6  4 1 6 6 1
+sturdy:    21 18 15 11 10  8  6 2 4 4 1
+golden:    16 15 15 12 13 11  9 4 2 2 1
+legendary: 11 11 14 12 16 14 12 7 1 1 1
+11. Roll the catch with the rod equipped when the player casts.
+
+PROGRESS
+12. The album shows fish_silhouette until a fish is first caught, and records the biggest size.
+13. Fish go to the inventory and can be sold to the cat. Allow 20 casts a day; each catch also raises mood.
