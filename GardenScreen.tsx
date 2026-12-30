@@ -3112,7 +3112,13 @@ export default function GardenScreen({
       {newYearTheme && (
         <View
           pointerEvents="none"
-          style={styles.dayNightIndicator}
+          style={[
+            styles.dayNightIndicator,
+            {
+              left: insets.left + topHudMargin + 122 * topHudScale + 4 * topHudScale,
+              top: insets.top + topHudMargin,
+            },
+          ]}
           accessibilityLabel={
             isGardenNight
               ? `Night time in the garden, ${dayNightClockLabel}`
@@ -6744,8 +6750,6 @@ const styles = StyleSheet.create({
   newYearNightTint: { backgroundColor: 'rgba(18, 31, 78, 0.34)', zIndex: 1 },
   dayNightIndicator: {
     position: 'absolute',
-    top: 8,
-    right: 8,
     alignItems: 'center',
     zIndex: 6,
   },
