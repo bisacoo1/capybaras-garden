@@ -29,6 +29,8 @@ import {
 } from '@shopify/react-native-skia';
 import GardenScreen from './GardenScreen';
 import Snowfall from './Snowfall';
+import SnowConfettiOverlay from './SnowConfettiOverlay';
+import { NEW_YEAR_MENU_ASSETS } from './newYearAssets';
 import FireworksEvent from './FireworksEvent';
 import { useSupabaseSession } from './eventTickets';
 import MusicVolumeControl from './MusicVolumeControl';
@@ -45,7 +47,7 @@ import {
   getDeferredInstallPrompt,
   INSTALL_PROMPT_CHANGE_EVENT,
 } from './webInstall';
-import { isChristmasSeason } from './seasonalTheme';
+import { isChristmasSeason, isMaintenanceNoteWindow, isNewYearSeason } from './seasonalTheme';
 import {
   disposeSoundEffects,
   playSoundEffect,
@@ -93,6 +95,7 @@ function AppContent() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const christmasTheme = isChristmasSeason(new Date());
+  const newYearTheme = isNewYearSeason(new Date());
   const [holidayMusicSeason, setHolidayMusicSeason] = useState(() =>
     isChristmasSeason(new Date()),
   );
@@ -104,9 +107,12 @@ function AppContent() {
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const tutorialCheckedRef = useRef(false);
-  const snowEnabled = snowPreference ?? christmasTheme;
+  const snowEnabled = snowPreference ?? (christmasTheme || newYearTheme);
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
   const [screen, setScreen] = useState<'menu' | 'garden' | 'events'>('menu');
+  const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
+  const showMaintenanceNote =
+    isMaintenanceNoteWindow(new Date()) && !maintenanceDismissed;
   const [panel, setPanel] = useState<MenuPanel>(null);
   const [showInstallPrompt, setShowInstallPrompt] = useState(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
@@ -260,14 +266,18 @@ function AppContent() {
   }, []);
 
   const background = useImage(
-    christmasTheme
-      ? require('./assets_new/xmas/menu/menu_background_xmas.png')
-      : require('./assets_new/menu/menu_background.png'),
+    newYearTheme
+      ? NEW_YEAR_MENU_ASSETS.background
+      : christmasTheme
+        ? require('./assets_new/xmas/menu/menu_background_xmas.png')
+        : require('./assets_new/menu/menu_background.png'),
   );
   const logo = useImage(
-    christmasTheme
-      ? require('./assets_new/xmas/menu/logo_xmas.png')
-      : require('./assets_new/ui/logo.png'),
+    newYearTheme
+      ? NEW_YEAR_MENU_ASSETS.logo
+      : christmasTheme
+        ? require('./assets_new/xmas/menu/logo_xmas.png')
+        : require('./assets_new/ui/logo.png'),
   );
   const close = useImage(require('./assets_new/ui/btn_close.png'));
   const play = useImage(BUTTON_ASSETS.play);
@@ -352,9 +362,19 @@ function AppContent() {
       playSoundEffect('button_tap');
       BackHandler.exitApp();
     } else if (button === 'play') {
+      if (isMaintenanceNoteWindow(new Date())) {
+        playSoundEffect('error');
+        setMaintenanceDismissed(false);
+        return;
+      }
       playSoundEffect('button_tap');
       setPanel('play');
     } else {
+      if (isMaintenanceNoteWindow(new Date())) {
+        playSoundEffect('error');
+        setMaintenanceDismissed(false);
+        return;
+      }
       playSoundEffect('panel_open');
       setPanel(button);
     }
@@ -451,7 +471,11 @@ function AppContent() {
               )}
             </Canvas>
 
-            {snowEnabled && <Snowfall width={width} height={height} />}
+            {newYearTheme ? (
+              <SnowConfettiOverlay width={width} height={height} />
+            ) : (
+              snowEnabled && <Snowfall width={width} height={height} />
+            )}
 
             <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
               {logo && (
@@ -515,6 +539,29 @@ function AppContent() {
               );
             })}
           </>
+        )}
+
+        {screen === 'menu' && showMaintenanceNote && (
+          <View style={styles.maintenanceOverlay}>
+            <Image
+              source={require('./assets_new/capybara_newyear/maintenance_screen.png')}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+            <View style={styles.maintenanceGotItWrap}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Got it"
+                onPress={() => {
+                  playSoundEffect('button_tap');
+                  setMaintenanceDismissed(true);
+                }}
+                style={styles.maintenanceButton}
+              >
+                <Text style={styles.maintenanceButtonText}>Got it</Text>
+              </Pressable>
+            </View>
+          </View>
         )}
 
         <Modal
@@ -597,11 +644,21 @@ function AppContent() {
                 >
                   <AccountPanel
                     onContinue={() => {
+                      if (isMaintenanceNoteWindow(new Date())) {
+                        setPanel(null);
+                        setMaintenanceDismissed(false);
+                        return;
+                      }
                       playSoundEffect('button_tap');
                       setPanel(null);
                       setScreen('garden');
                     }}
                     onContinueAsGuest={() => {
+                      if (isMaintenanceNoteWindow(new Date())) {
+                        setPanel(null);
+                        setMaintenanceDismissed(false);
+                        return;
+                      }
                       playSoundEffect('button_tap');
                       setPanel(null);
                       setScreen('garden');
@@ -742,6 +799,54 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
     backgroundColor: 'rgba(42, 43, 35, 0.48)',
+  },
+  maintenanceOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 50,
+  },
+  maintenanceGotItWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 14,
+    alignItems: 'center',
+  },
+  maintenancePanel: {
+    backgroundColor: '#fff0d6',
+    borderWidth: 4,
+    borderColor: '#8b5135',
+    borderRadius: 24,
+    padding: 24,
+    alignItems: 'center',
+    gap: 14,
+  },
+  maintenanceTitle: {
+    color: '#573722',
+    fontSize: 24,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  maintenanceBody: {
+    color: '#7a5a3a',
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 23,
+    textAlign: 'center',
+  },
+  maintenanceButton: {
+    backgroundColor: '#f2a541',
+    borderRadius: 999,
+    paddingHorizontal: 34,
+    paddingVertical: 10,
+  },
+  maintenanceButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '900',
   },
   panel: {
     padding: 20,

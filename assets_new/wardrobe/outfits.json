@@ -130,5 +130,40 @@
   "slot": "neck",
   "price": 150,
   "currency": "coins"
+ },
+ {
+  "id": "party_hat_red",
+  "slot": "head",
+  "price": 250,
+  "currency": "coins",
+  "seasonal": "newyear"
+ },
+ {
+  "id": "party_hat_blue",
+  "slot": "head",
+  "price": 250,
+  "currency": "coins",
+  "seasonal": "newyear"
+ },
+ {
+  "id": "party_hat_purple",
+  "slot": "head",
+  "price": 250,
+  "currency": "coins",
+  "seasonal": "newyear"
+ },
+ {
+  "id": "star_glasses",
+  "slot": "face",
+  "price": 300,
+  "currency": "coins",
+  "seasonal": "newyear"
+ },
+ {
+  "id": "gold_crown_2027",
+  "slot": "head",
+  "price": 1500,
+  "currency": "coins",
+  "seasonal": "newyear"
  }
 ]
