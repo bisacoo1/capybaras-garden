@@ -65,6 +65,27 @@ export function preloadSoundEffects() {
   }
 }
 
+// Resolves true once every preloaded player reports loaded, false on timeout
+// (used by the opening sequence's progress bar; playback itself is best-effort).
+export function whenSoundEffectsLoaded(timeoutMs = 8000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + timeoutMs;
+    const check = () => {
+      const all = Object.values(players);
+      if (all.length > 0 && all.every((player) => player?.isLoaded)) {
+        resolve(true);
+        return;
+      }
+      if (Date.now() >= deadline) {
+        resolve(false);
+        return;
+      }
+      setTimeout(check, 100);
+    };
+    check();
+  });
+}
+
 export function stopSoundEffect(name: SoundEffectName) {
   const player = players[name];
   if (!player) return;

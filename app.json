@@ -5,6 +5,7 @@
     "version": "1.0.0",
     "scheme": "capybaragarden",
     "orientation": "landscape",
+    "newArchEnabled": true,
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
@@ -43,7 +44,13 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FBE3BD"
+        }
+      ]
     ]
   }
 }

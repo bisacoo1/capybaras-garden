@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -16,6 +16,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import OpeningSequence from './OpeningSequence';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -63,6 +65,13 @@ import {
   stopAllSoundEffects,
 } from './soundEffects';
 
+// Hold the plain native splash (#FBE3BD, configured in app.json) until the
+// opening sequence reports the intro images and voice are ready.
+if (Platform.OS !== 'web') {
+  SplashScreen.setOptions({ duration: 300, fade: true });
+  SplashScreen.preventAutoHideAsync().catch(() => {});
+}
+
 type MenuPanel = 'play' | 'settings' | 'about' | null;
 type MenuButton = 'play' | 'settings' | 'about' | 'quit';
 
@@ -93,12 +102,28 @@ const SAMPLING = { filter: FilterMode.Nearest, mipmap: MipmapMode.None };
 export default function App() {
   return (
     <SafeAreaProvider>
-      <AppContent />
+      <OpeningSequence>
+        {({ maintenance, serverOffsetMs }) => (
+          <MemoAppContent
+            bootComplete
+            serverMaintenance={maintenance}
+            serverOffsetMs={serverOffsetMs}
+          />
+        )}
+      </OpeningSequence>
     </SafeAreaProvider>
   );
 }
 
-function AppContent() {
+function AppContent({
+  bootComplete,
+  serverMaintenance,
+  serverOffsetMs,
+}: {
+  bootComplete: boolean;
+  serverMaintenance: boolean;
+  serverOffsetMs: number;
+}) {
   const musicPlayerRef = useRef<AudioPlayer | null>(null);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -111,7 +136,9 @@ function AppContent() {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const now = new Date(nowMs);
+  // Seasonal and maintenance gates run on server time when the opening
+  // sequence learned it (offset from the server check), else device time.
+  const now = new Date(nowMs + serverOffsetMs);
   const christmasTheme = isChristmasSeason(now);
   // BRAD001 can preview the New Year menu before the public 8 PM launch.
   const newYearTheme =
@@ -151,7 +178,7 @@ function AppContent() {
   }, [screen]);
   const [maintenanceDismissed, setMaintenanceDismissed] = useState(false);
   const maintenanceBlocksEntry =
-    isMaintenanceNoteWindow(nowMs) && !isTestingAccount;
+    (serverMaintenance || isMaintenanceNoteWindow(now.getTime())) && !isTestingAccount;
   const showMaintenanceNote = maintenanceBlocksEntry && !maintenanceDismissed;
   // Fit the 1920x1080 maintenance art inside any screen (never crop the panel):
   // scale to the tighter dimension and center it on a matching navy backdrop.
@@ -309,20 +336,33 @@ function AppContent() {
     const player = musicPlayerRef.current;
     if (!player) return;
     player.volume = settings.musicVolume;
-    if (
+    const shouldPlay =
+      bootComplete &&
       saveLoaded &&
       audioModeReady &&
       settings.musicEnabled &&
       holidayMusicSeason &&
-      appIsActive
-    ) {
-      player.play();
-    } else {
+      appIsActive;
+    if (!shouldPlay) {
       player.pause();
+      return;
     }
+    if (player.isLoaded) {
+      player.play();
+      return;
+    }
+    // The title screen mounts right after the loading fade, possibly before
+    // the music player has finished loading — start as soon as it can.
+    const subscription = player.addListener('playbackStatusUpdate', (status) => {
+      if (!status.isLoaded) return;
+      subscription.remove();
+      player.play();
+    });
+    return () => subscription.remove();
   }, [
     appIsActive,
     audioModeReady,
+    bootComplete,
     holidayMusicSeason,
     saveLoaded,
     settings.musicEnabled,
@@ -765,9 +805,15 @@ function AppContent() {
               )}
 
               {panel === 'about' && (
-                <Text style={styles.bodyText}>
-                  Welcome to Capybara&apos;s Garden, a cozy little place to grow, explore, and relax.
-                </Text>
+                <View>
+                  <Text style={styles.bodyText}>
+                    Welcome to Capybara&apos;s Garden, a cozy little place to grow, explore, and relax.
+                  </Text>
+                  <Text style={styles.bodyLegal}>
+                    Announcer voice generated with Piper, trained on LibriTTS (openslr.org/60), CC BY
+                    4.0.
+                  </Text>
+                </View>
               )}
 
             </View>
@@ -862,6 +908,10 @@ function AppContent() {
   );
 }
 
+// The loading screen re-renders as progress ticks; the title screen beneath
+// the fade should not re-render with it.
+const MemoAppContent = memo(AppContent);
+
 function SettingRow({
   label,
   enabled,
@@ -887,7 +937,7 @@ function SettingRow({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, overflow: 'hidden', backgroundColor: '#eff8ff' },
-  loadingScreen: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff0d6' },
+  loadingScreen: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FBE3BD' },
   loadingText: { color: '#573722', fontSize: 20, fontWeight: '800' },
   menuHitTarget: { position: 'absolute' },
   modalScrim: {
@@ -1024,6 +1074,7 @@ const styles = StyleSheet.create({
   },
   resetText: { color: '#573722', fontSize: 16, fontWeight: '800' },
   bodyText: { marginVertical: 8, color: '#63452f', fontSize: 17, lineHeight: 25, textAlign: 'center' },
+  bodyLegal: { marginTop: 14, color: '#8b6f52', fontSize: 13, lineHeight: 19, textAlign: 'center' },
   installScrim: {
     flex: 1,
     alignItems: 'center',

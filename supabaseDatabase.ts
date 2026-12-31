@@ -34,6 +34,23 @@ export type Database = {
         };
         Relationships: [];
       };
+      app_config: {
+        Row: {
+          id: boolean;
+          maintenance: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          id?: boolean;
+          maintenance?: boolean;
+          updated_at?: string;
+        };
+        Update: {
+          maintenance?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       friend_requests: {
         Row: {
           id: string;
@@ -582,6 +599,10 @@ export type Database = {
       admin_unban_user: {
         Args: { p_user_id: string };
         Returns: boolean;
+      };
+      get_server_status: {
+        Args: Record<PropertyKey, never>;
+        Returns: { server_time: string; maintenance: boolean }[];
       };
     };
     Enums: Record<string, never>;

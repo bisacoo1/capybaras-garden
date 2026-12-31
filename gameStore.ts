@@ -685,6 +685,12 @@ const sanitizeDaily = (
   ) as DailyProgressState['taskProgress'],
 });
 
+// Set whenever zustand reports a hydration failure, so the opening sequence
+// can refuse to boot (and never overwrite the save) instead of silently
+// falling back to a fresh garden.
+let saveLoadError: unknown = null;
+export const getSaveLoadError = () => saveLoadError;
+
 export const useGameStore = create<GameState>()(
   persist(
     (set, get) => ({
@@ -1844,13 +1850,14 @@ export const useGameStore = create<GameState>()(
       },
       partialize: selectPersistedGameState,
       onRehydrateStorage: () => (_state, error) => {
+        saveLoadError = error ?? null;
         if (error) console.error('Unable to load the garden save.', error);
       },
     },
   ),
 );
 
-const GAME_SAVE_STORAGE_KEY = 'capybaras-garden-save';
+export const GAME_SAVE_STORAGE_KEY = 'capybaras-garden-save';
 const DEVICE_ID_STORAGE_KEY = 'capybaras-garden-device-id';
 const DEVICE_SAVE_STORAGE_PREFIX = 'capybaras-garden-device-save:';
 const ACTIVE_ACCOUNT_STORAGE_KEY = 'capybaras-garden-active-account';
