@@ -23,6 +23,7 @@ import {
   CROPS,
   decayPetCare,
   purchaseFertilizer,
+  purchaseFertilizerWithGems,
   facingPlotKey,
   GARDEN_FENCE_PRICE,
   GARDEN_SOIL_PRICE,
@@ -258,6 +259,7 @@ type GameState = {
   selectSeed: (crop: CropType) => void;
   buySeed: (crop: CropType, quantity?: number) => 'bought' | 'locked' | 'poor' | 'invalid';
   buyFertilizer: (fertilizer: FertilizerType) => 'bought' | 'locked' | 'poor';
+  buyFertilizerWithGems: (fertilizer: FertilizerType) => 'bought' | 'locked' | 'poor';
   buySoilTile: () => 'bought' | 'poor';
   buyFenceSegment: () => 'bought' | 'poor';
   buyEventTicket: () => 'bought' | 'poor' | 'invalid';
@@ -842,6 +844,25 @@ export const useGameStore = create<GameState>()(
         }
         return purchase.result;
       },
+      buyFertilizerWithGems: (fertilizer) => {
+        const state = get();
+        const purchase = purchaseFertilizerWithGems(
+          state.gems,
+          state.fertilizerInventory[fertilizer],
+          fertilizer,
+          state.level,
+        );
+        if (purchase.result === 'bought') {
+          set({
+            gems: purchase.gems,
+            fertilizerInventory: {
+              ...state.fertilizerInventory,
+              [fertilizer]: purchase.inventory,
+            },
+          });
+        }
+        return purchase.result;
+      },
       buySoilTile: () => {
         const state = get();
         const purchase = purchaseGardenItem(
@@ -1346,9 +1367,9 @@ export const useGameStore = create<GameState>()(
         const item = getWardrobeItem(id);
         if (!item) return 'missing';
         const state = get();
-        const purchase = purchaseWardrobeItem(state.ownedOutfits, state.coins, item);
+        const purchase = purchaseWardrobeItem(state.ownedOutfits, state.coins, state.gems, item);
         if (purchase.result === 'bought') {
-          set({ coins: purchase.coins, ownedOutfits: purchase.ownedItems });
+          set({ coins: purchase.coins, gems: purchase.gems, ownedOutfits: purchase.ownedItems });
         }
         return purchase.result;
       },
@@ -1376,12 +1397,17 @@ export const useGameStore = create<GameState>()(
         const purchase = purchaseGirlWardrobeItem(
           state.girlOwnedOutfits,
           state.coins,
+          state.gems,
           item,
           new Date(),
           bypassSeasonalGate,
         );
         if (purchase.result === 'bought') {
-          set({ coins: purchase.coins, girlOwnedOutfits: purchase.ownedItems });
+          set({
+            coins: purchase.coins,
+            gems: purchase.gems,
+            girlOwnedOutfits: purchase.ownedItems,
+          });
         }
         return purchase.result;
       },
@@ -1615,6 +1641,7 @@ export const useGameStore = create<GameState>()(
           state.newYear,
           isGirl ? state.girlOwnedOutfits : state.ownedOutfits,
           state.coins,
+          state.gems,
           now,
         );
         if (outcome.result === 'claimed') {
@@ -1629,6 +1656,7 @@ export const useGameStore = create<GameState>()(
             ownedOutfits: withReward(state.ownedOutfits),
             girlOwnedOutfits: withReward(state.girlOwnedOutfits),
             coins: outcome.coins,
+            gems: outcome.gems,
           });
         }
         return outcome.result;

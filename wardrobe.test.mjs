@@ -59,12 +59,14 @@ test('girl wardrobe prices and slots match their category', () => {
   assert.equal(items.blue_bow.price, 100);
   assert.equal(items.pink_bow.price, 100);
   assert.equal(items.hair_clips.price, 100);
-  assert.equal(items.flower_crown.price, 200);
+  assert.equal(items.flower_crown.price, 20);
+  assert.equal(items.flower_crown.currency, 'gems');
   assert.equal(items.handbag.price, 150);
   assert.equal(items.pink_dress.price, 300);
   assert.equal(items.xmas_dress.price, 300);
   assert.equal(items.xmas_bow_hat.price, 200);
-  assert.equal(items.princess_gown.price, 800);
+  assert.equal(items.princess_gown.price, 80);
+  assert.equal(items.princess_gown.currency, 'gems');
   assert.equal(
     new Set(GIRL_WARDROBE_OUTFITS.map((item) => item.id)).size,
     GIRL_WARDROBE_OUTFITS.length,
@@ -86,9 +88,9 @@ test('Christmas girl items are sold only from December 1 through January 6', () 
   assert.equal(isGirlWardrobeItemOnSale(hat, new Date(2027, 0, 6)), true);
   assert.equal(isGirlWardrobeItemOnSale(hat, new Date(2027, 0, 7)), false);
   assert.equal(isGirlWardrobeItemOnSale(regularItem, new Date(2027, 5, 1)), true);
-  assert.equal(purchaseGirlWardrobeItem([], 1000, dress, new Date(2026, 10, 30)).result, 'unavailable');
+  assert.equal(purchaseGirlWardrobeItem([], 1000, 0, dress, new Date(2026, 10, 30)).result, 'unavailable');
   assert.equal(
-    purchaseGirlWardrobeItem(['xmas_dress'], 0, dress, new Date(2026, 10, 30)).result,
+    purchaseGirlWardrobeItem(['xmas_dress'], 0, 0, dress, new Date(2026, 10, 30)).result,
     'owned',
   );
 });
@@ -103,7 +105,8 @@ test('New Year girl items mirror the boy catalog and sell only during the event'
   assert.equal(hat.seasonal, 'newyear');
   assert.equal(glasses.slot, 'accessory');
   assert.equal(crown.slot, 'head');
-  assert.equal(crown.price, 1500);
+  assert.equal(crown.price, 150);
+  assert.equal(crown.currency, 'gems');
   // Manila window: opens Dec 30 8 PM PH (12:00 UTC), closes Jan 3 4 PM PH (16:00 UTC).
   const inEvent = new Date(Date.UTC(2026, 11, 31, 8, 0));
   const beforeLaunch = new Date(Date.UTC(2026, 11, 30, 11, 0));
@@ -111,10 +114,23 @@ test('New Year girl items mirror the boy catalog and sell only during the event'
   assert.equal(isGirlWardrobeItemOnSale(hat, inEvent), true);
   assert.equal(isGirlWardrobeItemOnSale(hat, beforeLaunch), false);
   assert.equal(isGirlWardrobeItemOnSale(hat, afterEvent), false);
-  assert.equal(purchaseGirlWardrobeItem([], 1000, hat, beforeLaunch).result, 'unavailable');
-  assert.equal(purchaseGirlWardrobeItem([], 1000, hat, inEvent).result, 'bought');
+  assert.equal(purchaseGirlWardrobeItem([], 1000, 0, hat, beforeLaunch).result, 'unavailable');
+  assert.equal(purchaseGirlWardrobeItem([], 1000, 0, hat, inEvent).result, 'bought');
   // Tester preview bypass can buy out of season.
-  assert.equal(purchaseGirlWardrobeItem([], 1000, hat, beforeLaunch, true).result, 'bought');
+  assert.equal(purchaseGirlWardrobeItem([], 1000, 0, hat, beforeLaunch, true).result, 'bought');
+});
+
+test('premium girl outfits are priced in gems and spent from the gem balance', () => {
+  const gown = getGirlWardrobeItem('princess_gown');
+  assert.ok(gown);
+  const poor = purchaseGirlWardrobeItem([], 99999, 79, gown, new Date(2027, 5, 1));
+  assert.equal(poor.result, 'poor');
+  assert.equal(poor.gems, 79);
+  const bought = purchaseGirlWardrobeItem([], 99999, 80, gown, new Date(2027, 5, 1));
+  assert.equal(bought.result, 'bought');
+  assert.equal(bought.gems, 0);
+  assert.equal(bought.coins, 99999, 'coins are untouched by gem purchases');
+  assert.deepEqual(bought.ownedItems, ['princess_gown']);
 });
 
 test('girl outfit state is sanitized and equipped by slot without touching boy data', () => {

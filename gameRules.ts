@@ -415,10 +415,10 @@ export const GARDEN_SOIL_PRICE = 50;
 export const GARDEN_FENCE_PRICE = 25;
 export const FERTILIZERS: Record<
   FertilizerType,
-  { label: string; price: number; unlockLevel: number; growthReduction: number }
+  { label: string; price: number; gemPrice: number; unlockLevel: number; growthReduction: number }
 > = {
-  basic: { label: 'Basic fertilizer', price: 80, unlockLevel: 1, growthReduction: 0.25 },
-  super: { label: 'Super fertilizer', price: 250, unlockLevel: 3, growthReduction: 0.5 },
+  basic: { label: 'Basic fertilizer', price: 80, gemPrice: 8, unlockLevel: 1, growthReduction: 0.25 },
+  super: { label: 'Super fertilizer', price: 250, gemPrice: 25, unlockLevel: 3, growthReduction: 0.5 },
 };
 export const createEmptyFertilizerInventory = () => ({ basic: 0, super: 0 });
 // The frog at the Seed Stall sells tickets to the Fireworks Night show.
@@ -460,6 +460,27 @@ export const purchaseFertilizer = (
   const item = FERTILIZERS[fertilizer];
   if (!item || !(level >= item.unlockLevel)) return { result: 'locked' as const, coins, inventory };
   return purchaseGardenItem(coins, inventory, item.price);
+};
+// Same fertilizer, priced in gems at the Seed Stall (roughly 10 coins per gem).
+export const purchaseFertilizerWithGems = (
+  gems: number,
+  inventory: number,
+  fertilizer: FertilizerType,
+  level: number,
+) => {
+  const item = FERTILIZERS[fertilizer];
+  if (!item || !(level >= item.unlockLevel)) return { result: 'locked' as const, gems, inventory };
+  if (
+    !Number.isSafeInteger(gems) ||
+    gems < 0 ||
+    !Number.isSafeInteger(inventory) ||
+    inventory < 0
+  ) {
+    return { result: 'poor' as const, gems, inventory };
+  }
+  return gems < item.gemPrice
+    ? { result: 'poor' as const, gems, inventory }
+    : { result: 'bought' as const, gems: gems - item.gemPrice, inventory: inventory + 1 };
 };
 export const purchaseSeeds = (
   coins: number,

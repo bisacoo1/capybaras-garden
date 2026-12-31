@@ -8,7 +8,8 @@ export type NewYearProgressState = {
   celebrationSeenYears: string[];
 };
 
-export const NEW_YEAR_REWARD_COINS = 500;
+export const NEW_YEAR_REWARD_COINS = 5000;
+export const NEW_YEAR_REWARD_GEMS = 2027;
 export const NEW_YEAR_REWARD_OUTFIT_IDS = ['gold_crown_2027', 'party_hat_blue'] as const;
 
 export const createNewYearProgressState = (): NewYearProgressState => ({
@@ -58,17 +59,20 @@ export const claimNewYearReward = (
   progress: NewYearProgressState,
   ownedOutfits: readonly string[],
   coins: number,
+  gems: number,
   now: Date | number = new Date(),
 ): {
   result: 'claimed' | 'already-claimed' | 'not-available';
   progress: NewYearProgressState;
   ownedOutfits: string[];
   coins: number;
+  gems: number;
 } => {
   const unchanged = {
     progress,
     ownedOutfits: [...ownedOutfits],
     coins,
+    gems,
   };
   if (!isNewYearRewardWindow(now)) return { result: 'not-available', ...unchanged };
   const yearKey = getLocalNewYearKey(now);
@@ -85,6 +89,7 @@ export const claimNewYearReward = (
       ...new Set([...ownedOutfits, ...NEW_YEAR_REWARD_OUTFIT_IDS]),
     ],
     coins: coins + NEW_YEAR_REWARD_COINS,
+    gems: gems + NEW_YEAR_REWARD_GEMS,
   };
 };
 

@@ -9,7 +9,7 @@ export type GirlWardrobeItem = {
   id: string;
   slot: GirlWardrobeSlot;
   price: number;
-  currency: 'coins';
+  currency: 'coins' | 'gems';
   seasonal?: 'christmas' | 'newyear';
 };
 export type GirlEquippedOutfits = Record<GirlWardrobeSlot, string | null>;
@@ -18,7 +18,7 @@ export const GIRL_WARDROBE_OUTFITS: GirlWardrobeItem[] = [
   { id: 'denim_overall_skirt', slot: 'dress', price: 300, currency: 'coins' },
   { id: 'mint_blouse_skirt', slot: 'dress', price: 300, currency: 'coins' },
   { id: 'pink_dress', slot: 'dress', price: 300, currency: 'coins' },
-  { id: 'princess_gown', slot: 'dress', price: 800, currency: 'coins' },
+  { id: 'princess_gown', slot: 'dress', price: 80, currency: 'gems' },
   { id: 'sailor_dress', slot: 'dress', price: 300, currency: 'coins' },
   { id: 'strawberry_dress', slot: 'dress', price: 300, currency: 'coins' },
   { id: 'sunflower_sundress', slot: 'dress', price: 300, currency: 'coins' },
@@ -27,19 +27,19 @@ export const GIRL_WARDROBE_OUTFITS: GirlWardrobeItem[] = [
   { id: 'yellow_raincoat', slot: 'dress', price: 300, currency: 'coins' },
   { id: 'handbag', slot: 'accessory', price: 150, currency: 'coins' },
   { id: 'heart_glasses', slot: 'accessory', price: 150, currency: 'coins' },
-  { id: 'pearl_necklace', slot: 'accessory', price: 150, currency: 'coins' },
-  { id: 'star_glasses', slot: 'accessory', price: 300, currency: 'coins', seasonal: 'newyear' },
+  { id: 'pearl_necklace', slot: 'accessory', price: 15, currency: 'gems' },
+  { id: 'star_glasses', slot: 'accessory', price: 30, currency: 'gems', seasonal: 'newyear' },
   { id: 'blue_bow', slot: 'head', price: 100, currency: 'coins' },
-  { id: 'flower_crown', slot: 'head', price: 200, currency: 'coins' },
+  { id: 'flower_crown', slot: 'head', price: 20, currency: 'gems' },
   { id: 'hair_clips', slot: 'head', price: 100, currency: 'coins' },
   { id: 'pink_bow', slot: 'head', price: 100, currency: 'coins' },
   { id: 'ribbon_sunhat', slot: 'head', price: 200, currency: 'coins' },
-  { id: 'tiara', slot: 'head', price: 200, currency: 'coins' },
+  { id: 'tiara', slot: 'head', price: 20, currency: 'gems' },
   { id: 'xmas_bow_hat', slot: 'head', price: 200, currency: 'coins', seasonal: 'christmas' },
   { id: 'party_hat_red', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
   { id: 'party_hat_blue', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
   { id: 'party_hat_purple', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
-  { id: 'gold_crown_2027', slot: 'head', price: 1500, currency: 'coins', seasonal: 'newyear' },
+  { id: 'gold_crown_2027', slot: 'head', price: 150, currency: 'gems', seasonal: 'newyear' },
 ];
 
 const girlWardrobeItemsById = new Map(
@@ -90,20 +90,32 @@ export const normalizeSavedCapybaraType = (
 export const purchaseGirlWardrobeItem = (
   ownedItems: readonly string[],
   coins: number,
+  gems: number,
   item: GirlWardrobeItem,
   date: Date = new Date(),
   // Tester preview (BRAD001) can buy seasonal items before the public launch.
   bypassSeasonalGate = false,
-): { result: 'bought' | 'owned' | 'poor' | 'unavailable'; ownedItems: string[]; coins: number } => {
-  if (ownedItems.includes(item.id)) return { result: 'owned', ownedItems: [...ownedItems], coins };
-  if (!bypassSeasonalGate && !isGirlWardrobeItemOnSale(item, date)) {
-    return { result: 'unavailable', ownedItems: [...ownedItems], coins };
+): {
+  result: 'bought' | 'owned' | 'poor' | 'unavailable';
+  ownedItems: string[];
+  coins: number;
+  gems: number;
+} => {
+  if (ownedItems.includes(item.id)) {
+    return { result: 'owned', ownedItems: [...ownedItems], coins, gems };
   }
-  if (coins < item.price) return { result: 'poor', ownedItems: [...ownedItems], coins };
+  if (!bypassSeasonalGate && !isGirlWardrobeItemOnSale(item, date)) {
+    return { result: 'unavailable', ownedItems: [...ownedItems], coins, gems };
+  }
+  const balance = item.currency === 'gems' ? gems : coins;
+  if (!Number.isSafeInteger(balance) || balance < item.price) {
+    return { result: 'poor', ownedItems: [...ownedItems], coins, gems };
+  }
   return {
     result: 'bought',
     ownedItems: [...ownedItems, item.id],
-    coins: coins - item.price,
+    coins: item.currency === 'gems' ? coins : coins - item.price,
+    gems: item.currency === 'gems' ? gems - item.price : gems,
   };
 };
 
