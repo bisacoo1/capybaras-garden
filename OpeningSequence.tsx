@@ -229,9 +229,14 @@ export default function OpeningSequence({
         bumpTarget();
       });
 
-      // The native splash hides only once the intro's images and voice are
-      // ready — never on a blank frame.
-      await Promise.all([introImagesReady, introSoundReady]);
+      // The native splash hides once the intro's images and voice are
+      // ready — but never stall on a slow asset: after 3.5s the intro plays
+      // with whatever is ready and stragglers pop in when they land (the
+      // voice starts as soon as its player finishes loading).
+      await Promise.race([
+        Promise.all([introImagesReady, introSoundReady]),
+        new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+      ]);
       if (cancelled) return;
       hideNativeSplash();
       setPhase('intro');
@@ -344,11 +349,12 @@ export default function OpeningSequence({
   return <>{children(info)}</>;
 }
 
-// Canvas fit for the actual area the sequence is rendered into. Starts from
-// the window size, then tracks the container's measured layout on every
-// resize/rotation so the stage always scales to the space it really has.
+// Size of the actual area the sequence is rendered into, plus the contain
+// scale (min of width/1920, height/1080) used to size UI elements. Starts
+// from the window size, then tracks the container's measured layout on
+// every resize/rotation so the stage always fills the space it really has.
 function useCanvasFit() {
-  const { width, height } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout;
@@ -361,39 +367,32 @@ function useCanvasFit() {
         : { width: nextWidth, height: nextHeight },
     );
   }, []);
-  const fit = fitCanvas(measured?.width ?? width, measured?.height ?? height);
-  return { fit, onLayout };
+  const width = measured?.width ?? windowWidth;
+  const height = measured?.height ?? windowHeight;
+  const scale = fitCanvas(width, height).scale;
+  return { width, height, scale, onLayout };
 }
 
-// Centers the 1920x1080 canvas on screen (contain) over the same art scaled
-// to cover, so letterbox bands continue the picture instead of going blank.
-function CanvasStage({
+// Full-bleed stage: the art covers the whole screen (no letterbox bands or
+// seams at any aspect ratio) and children position themselves against the
+// real screen size using the contain scale for element sizes. At exactly
+// 16:9 this reproduces the 1920x1080 canvas layout pixel for pixel.
+function ScreenStage({
   backdropSource,
   children,
 }: {
   backdropSource: number;
-  children: (scale: number) => ReactNode;
+  children: (stage: { width: number; height: number; scale: number }) => ReactNode;
 }): ReactElement {
-  const { fit, onLayout } = useCanvasFit();
+  const { width, height, scale, onLayout } = useCanvasFit();
   return (
-    <View style={styles.fill} onLayout={onLayout}>
+    <View style={[styles.fill, { backgroundColor: SPLASH_BACKGROUND }]} onLayout={onLayout}>
       <Image
         source={backdropSource}
         style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}
         resizeMode="cover"
       />
-      <View
-        style={{
-          position: 'absolute',
-          left: fit.offsetX,
-          top: fit.offsetY,
-          width: fit.width,
-          height: fit.height,
-          overflow: 'hidden',
-        }}
-      >
-        {children(fit.scale)}
-      </View>
+      {children({ width, height, scale })}
     </View>
   );
 }
@@ -412,8 +411,7 @@ function StudioIntro({
   const emblemSkia = useImage(INTRO_ASSETS.emblem);
   const shineSkia = useImage(INTRO_ASSETS.shine);
   const soundEnabled = useGameStore((state) => state.settings.soundEnabled);
-  const { fit, onLayout } = useCanvasFit();
-  const stageScale = fit.scale;
+  const { onLayout, scale: stageScale } = useCanvasFit();
 
   const emblemScale = useSharedValue(0.3);
   const emblemOpacity = useSharedValue(0);
@@ -439,15 +437,29 @@ function StudioIntro({
     if (!player) return;
     player.loop = false;
     player.volume = useGameStore.getState().settings.soundEnabled ? 1 : 0;
-    void player
-      .seekTo(0)
-      .then(() => {
-        player.play();
-      })
-      .catch((error: unknown) => {
-        console.error('Unable to play the intro voice.', error);
+    const startPlayback = () => {
+      void player
+        .seekTo(0)
+        .then(() => {
+          player.play();
+        })
+        .catch((error: unknown) => {
+          console.error('Unable to play the intro voice.', error);
+        });
+    };
+    let subscription: { remove: () => void } | null = null;
+    if (player.isLoaded) {
+      startPlayback();
+    } else {
+      subscription = player.addListener('playbackStatusUpdate', (status) => {
+        if (!status.isLoaded) return;
+        subscription?.remove();
+        subscription = null;
+        startPlayback();
       });
+    }
     return () => {
+      subscription?.remove();
       try {
         player.pause();
         void player.seekTo(0).catch(() => {});
@@ -510,21 +522,17 @@ function StudioIntro({
       }}
       style={styles.fill}
     >
-      <CanvasStage backdropSource={INTRO_ASSETS.background}>
-        {(s) => (
+      <ScreenStage backdropSource={INTRO_ASSETS.background}>
+        {({ width, height, scale: s }) => (
           <>
-            <Image
-              source={INTRO_ASSETS.background}
-              style={{ position: 'absolute', left: 0, top: 0, width: 1920 * s, height: 1080 * s }}
-              resizeMode="cover"
-            />
             <Animated.View
               pointerEvents="none"
               style={[
                 {
                   position: 'absolute',
-                  left: 600 * s,
-                  top: 172 * s,
+                  left: width / 2 - 360 * s,
+                  top: height * (450 / 1080) - 278 * s,
+                  transformOrigin: 'center',
                   width: 720 * s,
                   height: 556 * s,
                 },
@@ -569,8 +577,8 @@ function StudioIntro({
               style={[
                 {
                   position: 'absolute',
-                  left: 711 * s,
-                  top: 843 * s,
+                  left: width / 2 - 249 * s,
+                  top: height * (900 / 1080) - 57 * s,
                   width: 498 * s,
                   height: 114 * s,
                 },
@@ -585,7 +593,7 @@ function StudioIntro({
             </Animated.View>
           </>
         )}
-      </CanvasStage>
+      </ScreenStage>
     </Pressable>
   );
 }
@@ -618,23 +626,19 @@ function LoadingScreen({
   const art = LOADING_ART[artKey];
 
   return (
-    <CanvasStage backdropSource={art}>
-      {(s) => (
-        <>
-          <Image
-            source={art}
-            style={[
-              { position: 'absolute', left: 0, top: 0, width: 1920 * s, height: 1080 * s },
-              PIXEL_ART_STYLE,
-            ]}
-            resizeMode="cover"
-          />
+    <ScreenStage backdropSource={art}>
+      {({ width: stageW, height: stageH, scale: s }) => {
+        const barLeft = (stageW - 1500 * s) / 2;
+        const barTop = stageH - 120 * s;
+        const panelTop = stageH - 200 * s;
+        return (
+          <>
           <View
             style={{
               position: 'absolute',
               left: 0,
-              top: 880 * s,
-              width: 1920 * s,
+              top: panelTop,
+              width: stageW,
               height: 200 * s,
               backgroundColor: 'rgba(43, 27, 20, 0.88)',
             }}
@@ -642,7 +646,7 @@ function LoadingScreen({
           <Image
             source={LOADING_BAR.frame}
             style={[
-              { position: 'absolute', left: 210 * s, top: 960 * s, width: 1500 * s, height: 70 * s },
+              { position: 'absolute', left: barLeft, top: barTop, width: 1500 * s, height: 70 * s },
               PIXEL_ART_STYLE,
             ]}
             resizeMode="cover"
@@ -650,8 +654,8 @@ function LoadingScreen({
           <View
             style={{
               position: 'absolute',
-              left: 210 * s,
-              top: 960 * s,
+              left: barLeft,
+              top: barTop,
               width: 1500 * s * clamped,
               height: 70 * s,
               overflow: 'hidden',
@@ -668,8 +672,8 @@ function LoadingScreen({
             style={[
               {
                 position: 'absolute',
-                left: (210 + 1500 * clamped - 80) * s,
-                top: 825 * s,
+                left: barLeft + 1500 * s * clamped - 80 * s,
+                top: panelTop - 55 * s,
                 width: 160 * s,
                 height: 160 * s,
                 transform: [{ scaleX: -1 }],
@@ -681,8 +685,8 @@ function LoadingScreen({
           <Text
             style={{
               position: 'absolute',
-              left: 1725 * s,
-              top: 969 * s,
+              left: barLeft + 1515 * s,
+              top: barTop + 9 * s,
               width: 180 * s,
               fontSize: 44 * s,
               lineHeight: 52 * s,
@@ -696,8 +700,8 @@ function LoadingScreen({
             style={{
               position: 'absolute',
               left: 0,
-              top: 1028 * s,
-              width: 1920 * s,
+              top: stageH - 52 * s,
+              width: stageW,
               fontSize: 34 * s,
               lineHeight: 40 * s,
               textAlign: 'center',
@@ -710,8 +714,8 @@ function LoadingScreen({
             <View
               style={{
                 position: 'absolute',
-                left: 530 * s,
-                top: 390 * s,
+                left: stageW / 2 - 430 * s,
+                top: stageH / 2 - 150 * s,
                 width: 860 * s,
                 paddingVertical: 36 * s,
                 paddingHorizontal: 48 * s,
@@ -770,9 +774,10 @@ function LoadingScreen({
               </Pressable>
             </View>
           )}
-        </>
-      )}
-    </CanvasStage>
+          </>
+        );
+      }}
+    </ScreenStage>
   );
 }
 

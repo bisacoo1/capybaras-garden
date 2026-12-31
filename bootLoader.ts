@@ -20,7 +20,7 @@ import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 // the game on the loading screen — only a corrupt local save blocks entry,
 // and even then only until Retry succeeds.
 
-const IMAGE_TIMEOUT_MS = 8000;
+const IMAGE_TIMEOUT_MS = 4000;
 
 async function loadImageSource(source: number): Promise<void> {
   const load = (async () => {
