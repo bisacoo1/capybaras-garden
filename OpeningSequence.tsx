@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
+  Animated as RNAnimated,
+  Easing as RNEasing,
   Image,
   Platform,
   Pressable,
@@ -13,14 +15,12 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as SplashScreen from 'expo-splash-screen';
-import Animated, {
+import {
   Easing,
   interpolate,
-  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withDelay,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import {
@@ -288,18 +288,22 @@ export default function OpeningSequence({
     return () => clearInterval(interval);
   }, [phase]);
 
-  const fadeOpacity = useSharedValue(1);
+  // RN's built-in Animated (not Reanimated): on web it runs through
+  // requestAnimationFrame, which works everywhere, including mobile
+  // Safari, where Reanimated's web animations can stay frozen.
+  const [fadeOpacity] = useState(() => new RNAnimated.Value(1));
   useEffect(() => {
     if (phase !== 'fading') return;
-    fadeOpacity.value = 1;
-    fadeOpacity.value = withTiming(0, {
+    fadeOpacity.setValue(1);
+    RNAnimated.timing(fadeOpacity, {
+      toValue: 0,
       duration: TITLE_FADE_MS,
-      easing: Easing.in(Easing.ease),
-    });
+      easing: RNEasing.in(RNEasing.ease),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
     const timer = setTimeout(() => setPhase('done'), TITLE_FADE_MS + 50);
     return () => clearTimeout(timer);
   }, [fadeOpacity, phase]);
-  const fadeStyle = useAnimatedStyle(() => ({ opacity: fadeOpacity.value }));
 
   const info: OpeningCompleteInfo = {
     maintenance: serverInfo.maintenance,
@@ -339,9 +343,9 @@ export default function OpeningSequence({
     return (
       <View style={styles.fill}>
         {children(info)}
-        <Animated.View style={[StyleSheet.absoluteFill, fadeStyle]} pointerEvents="none">
+        <RNAnimated.View style={[StyleSheet.absoluteFill, { opacity: fadeOpacity }]} pointerEvents="none">
           {loadingScreen}
-        </Animated.View>
+        </RNAnimated.View>
       </View>
     );
   }
@@ -387,9 +391,12 @@ function ScreenStage({
   const { width, height, scale, onLayout } = useCanvasFit();
   return (
     <View style={[styles.fill, { backgroundColor: SPLASH_BACKGROUND }]} onLayout={onLayout}>
+      {/* Explicit width/height, not inset edges: web browsers (mobile
+          Safari) lay an inset-only image out at its natural size
+          (1920x1080), so `cover` then zooms ~2x and crops the artwork. */}
       <Image
         source={backdropSource}
-        style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}
+        style={{ position: 'absolute', left: 0, top: 0, width, height }}
         resizeMode="cover"
       />
       {children({ width, height, scale })}
@@ -413,9 +420,12 @@ function StudioIntro({
   const soundEnabled = useGameStore((state) => state.settings.soundEnabled);
   const { onLayout, scale: stageScale } = useCanvasFit();
 
-  const emblemScale = useSharedValue(0.3);
-  const emblemOpacity = useSharedValue(0);
-  const taglineOpacity = useSharedValue(0);
+  // RN Animated (RAF-driven on web) — see the intro fade note above:
+  // Reanimated web animations stayed frozen on mobile Safari, leaving
+  // the emblem at opacity 0.
+  const [emblemScale] = useState(() => new RNAnimated.Value(0.3));
+  const [emblemOpacity] = useState(() => new RNAnimated.Value(0));
+  const [taglineOpacity] = useState(() => new RNAnimated.Value(0));
   const shineProgress = useSharedValue(0);
   // Shine sweep in logo-box pixels: fully off the left edge to fully off the
   // right edge. The Skia mask keeps it on the logo's opaque pixels only, so
@@ -470,18 +480,44 @@ function StudioIntro({
   }, [playerRef]);
 
   useEffect(() => {
-    emblemScale.value = withTiming(1, {
+    const nativeDriver = Platform.OS !== 'web';
+    RNAnimated.timing(emblemScale, {
+      toValue: 1,
       duration: 450,
-      easing: Easing.out(Easing.back(1.4)),
-    });
-    emblemOpacity.value = withSequence(
-      withTiming(1, { duration: 450, easing: Easing.out(Easing.ease) }),
-      withDelay(2150, withTiming(0, { duration: 400, easing: Easing.in(Easing.ease) })),
-    );
-    taglineOpacity.value = withSequence(
-      withDelay(1350, withTiming(1, { duration: 300, easing: Easing.out(Easing.ease) })),
-      withDelay(950, withTiming(0, { duration: 400, easing: Easing.in(Easing.ease) })),
-    );
+      easing: RNEasing.out(RNEasing.back(1.4)),
+      useNativeDriver: nativeDriver,
+    }).start();
+    RNAnimated.sequence([
+      RNAnimated.timing(emblemOpacity, {
+        toValue: 1,
+        duration: 450,
+        easing: RNEasing.out(RNEasing.ease),
+        useNativeDriver: nativeDriver,
+      }),
+      RNAnimated.delay(2150),
+      RNAnimated.timing(emblemOpacity, {
+        toValue: 0,
+        duration: 400,
+        easing: RNEasing.in(RNEasing.ease),
+        useNativeDriver: nativeDriver,
+      }),
+    ]).start();
+    RNAnimated.sequence([
+      RNAnimated.delay(1350),
+      RNAnimated.timing(taglineOpacity, {
+        toValue: 1,
+        duration: 300,
+        easing: RNEasing.out(RNEasing.ease),
+        useNativeDriver: nativeDriver,
+      }),
+      RNAnimated.delay(950),
+      RNAnimated.timing(taglineOpacity, {
+        toValue: 0,
+        duration: 400,
+        easing: RNEasing.in(RNEasing.ease),
+        useNativeDriver: nativeDriver,
+      }),
+    ]).start();
     // Shared values are mutable handles by design; the lint rule cannot tell
     // this one apart from component props.
     // eslint-disable-next-line react-hooks/immutability
@@ -493,11 +529,6 @@ function StudioIntro({
     return () => clearTimeout(timer);
   }, [emblemOpacity, emblemScale, onFinish, shineProgress, taglineOpacity]);
 
-  const emblemStyle = useAnimatedStyle(() => ({
-    opacity: emblemOpacity.value,
-    transform: [{ scale: emblemScale.value }],
-  }));
-  const taglineStyle = useAnimatedStyle(() => ({ opacity: taglineOpacity.value }));
 
   return (
     <Pressable
@@ -525,7 +556,7 @@ function StudioIntro({
       <ScreenStage backdropSource={INTRO_ASSETS.background}>
         {({ width, height, scale: s }) => (
           <>
-            <Animated.View
+            <RNAnimated.View
               pointerEvents="none"
               style={[
                 {
@@ -536,15 +567,18 @@ function StudioIntro({
                   width: 720 * s,
                   height: 556 * s,
                 },
-                emblemStyle,
+                { opacity: emblemOpacity, transform: [{ scale: emblemScale }] },
               ]}
             >
               <Image
                 source={INTRO_ASSETS.emblem}
-                style={StyleSheet.absoluteFill}
+                style={{ position: 'absolute', left: 0, top: 0, width: 720 * s, height: 556 * s }}
                 resizeMode="contain"
               />
-              <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+              <Canvas
+                style={{ position: 'absolute', left: 0, top: 0, width: 720 * s, height: 556 * s }}
+                pointerEvents="none"
+              >
                 {emblemSkia && shineSkia ? (
                   <Mask
                     mask={
@@ -571,8 +605,8 @@ function StudioIntro({
                   </Mask>
                 ) : null}
               </Canvas>
-            </Animated.View>
-            <Animated.View
+            </RNAnimated.View>
+            <RNAnimated.View
               pointerEvents="none"
               style={[
                 {
@@ -582,15 +616,15 @@ function StudioIntro({
                   width: 498 * s,
                   height: 114 * s,
                 },
-                taglineStyle,
+                { opacity: taglineOpacity },
               ]}
             >
               <Image
                 source={INTRO_ASSETS.tagline}
-                style={StyleSheet.absoluteFill}
+                style={{ position: 'absolute', left: 0, top: 0, width: 498 * s, height: 114 * s }}
                 resizeMode="contain"
               />
-            </Animated.View>
+            </RNAnimated.View>
           </>
         )}
       </ScreenStage>
@@ -700,7 +734,7 @@ function LoadingScreen({
             style={{
               position: 'absolute',
               left: 0,
-              top: stageH - 52 * s,
+              top: stageH - 92 * s,
               width: stageW,
               fontSize: 34 * s,
               lineHeight: 40 * s,

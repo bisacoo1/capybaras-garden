@@ -46,7 +46,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   },
   {
     title: 'Daily rewards',
-    body: 'Collect the free winter gift once a day from the daily rewards button. Finish the daily tasks to earn gems: water plots twice, harvest one crop, and care for Cappy once.',
+    body: 'Collect the free winter gift once a day from the daily rewards button. Finish the daily tasks to earn gems: water plots twice, harvest one crop, and care for Cappy once. Spend gems on premium outfits in the garden shop and on fertilizer at the frog stall.',
   },
   {
     title: 'Friends and the guard dog',

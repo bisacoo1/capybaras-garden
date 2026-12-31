@@ -14,7 +14,7 @@ export type WardrobeItem = {
   id: string;
   slot: WardrobeSlot;
   price: number;
-  currency: 'coins';
+  currency: 'coins' | 'gems';
   seasonal?: 'newyear';
 };
 export type EquippedOutfits = Record<WardrobeSlot, string | null>;
@@ -58,14 +58,21 @@ export const sanitizeEquippedOutfits = (value: unknown): EquippedOutfits => {
 export const purchaseWardrobeItem = (
   ownedItems: readonly string[],
   coins: number,
+  gems: number,
   item: WardrobeItem,
-): { result: 'bought' | 'owned' | 'poor'; ownedItems: string[]; coins: number } => {
-  if (ownedItems.includes(item.id)) return { result: 'owned', ownedItems: [...ownedItems], coins };
-  if (coins < item.price) return { result: 'poor', ownedItems: [...ownedItems], coins };
+): { result: 'bought' | 'owned' | 'poor'; ownedItems: string[]; coins: number; gems: number } => {
+  if (ownedItems.includes(item.id)) {
+    return { result: 'owned', ownedItems: [...ownedItems], coins, gems };
+  }
+  const balance = item.currency === 'gems' ? gems : coins;
+  if (!Number.isSafeInteger(balance) || balance < item.price) {
+    return { result: 'poor', ownedItems: [...ownedItems], coins, gems };
+  }
   return {
     result: 'bought',
     ownedItems: [...ownedItems, item.id],
-    coins: coins - item.price,
+    coins: item.currency === 'gems' ? coins : coins - item.price,
+    gems: item.currency === 'gems' ? gems - item.price : gems,
   };
 };
 

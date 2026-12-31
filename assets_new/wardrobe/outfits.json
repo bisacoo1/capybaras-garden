@@ -32,8 +32,8 @@
  {
   "id": "crown",
   "slot": "head",
-  "price": 1000,
-  "currency": "coins"
+  "price": 100,
+  "currency": "gems"
  },
  {
   "id": "red_bow",
@@ -92,14 +92,14 @@
  {
   "id": "pink_dress",
   "slot": "body",
-  "price": 500,
-  "currency": "coins"
+  "price": 50,
+  "currency": "gems"
  },
  {
   "id": "christmas_sweater",
   "slot": "body",
-  "price": 600,
-  "currency": "coins"
+  "price": 60,
+  "currency": "gems"
  },
  {
   "id": "earmuffs",
@@ -155,15 +155,15 @@
  {
   "id": "star_glasses",
   "slot": "face",
-  "price": 300,
-  "currency": "coins",
+  "price": 30,
+  "currency": "gems",
   "seasonal": "newyear"
  },
  {
   "id": "gold_crown_2027",
   "slot": "head",
-  "price": 1500,
-  "currency": "coins",
+  "price": 150,
+  "currency": "gems",
   "seasonal": "newyear"
  }
 ]

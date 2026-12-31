@@ -120,20 +120,29 @@ test('night tint covers 6PM to 6AM local', () => {
   assert.equal(isNightTime(new Date(2027, 0, 1, 12, 0)), false);
 });
 
-test('New Year reward grants 500 coins and outfits exactly once', () => {
+test('New Year reward grants 5000 coins, 2027 gems and outfits exactly once', () => {
   const fresh = createNewYearProgressState();
-  const first = claimNewYearReward(fresh, ['straw_hat'], 100, JAN_1_2027_LOCAL);
+  const first = claimNewYearReward(fresh, ['straw_hat'], 100, 10, JAN_1_2027_LOCAL);
   assert.equal(first.result, 'claimed');
-  assert.equal(first.coins, 600);
+  assert.equal(first.coins, 5100);
+  assert.equal(first.gems, 2037);
   assert.deepEqual(first.ownedOutfits, ['straw_hat', 'gold_crown_2027', 'party_hat_blue']);
   assert.equal(hasClaimedNewYearReward(first.progress, JAN_1_2027_LOCAL), true);
 
-  const second = claimNewYearReward(first.progress, first.ownedOutfits, first.coins, JAN_1_2027_LOCAL);
+  const second = claimNewYearReward(
+    first.progress,
+    first.ownedOutfits,
+    first.coins,
+    first.gems,
+    JAN_1_2027_LOCAL,
+  );
   assert.equal(second.result, 'already-claimed');
-  assert.equal(second.coins, 600);
+  assert.equal(second.coins, 5100);
+  assert.equal(second.gems, 2037);
 
-  const early = claimNewYearReward(fresh, [], 0, new Date(2026, 11, 31, 12));
+  const early = claimNewYearReward(fresh, [], 0, 0, new Date(2026, 11, 31, 12));
   assert.equal(early.result, 'not-available');
+  assert.equal(early.gems, 0);
 });
 
 test('New Year progress sanitizes junk and keeps valid years', () => {
@@ -287,7 +296,7 @@ test('New Year wardrobe items exist and only sell during the event', () => {
 });
 
 test('New Year reward outfits can be equipped by girl capybaras', () => {
-  const claimed = claimNewYearReward(createNewYearProgressState(), [], 0, JAN_1_2027_LOCAL);
+  const claimed = claimNewYearReward(createNewYearProgressState(), [], 0, 0, JAN_1_2027_LOCAL);
   assert.equal(claimed.result, 'claimed');
   const crown = getGirlWardrobeItem('gold_crown_2027');
   const hat = getGirlWardrobeItem('party_hat_blue');

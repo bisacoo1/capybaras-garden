@@ -129,6 +129,7 @@ import {
 } from './fishingRules';
 import {
   NEW_YEAR_REWARD_COINS,
+  NEW_YEAR_REWARD_GEMS,
   hasClaimedNewYearReward,
 } from './newYearRules';
 import HouseScreen from './HouseScreen';
@@ -1531,6 +1532,7 @@ export default function GardenScreen({
   const selectSeed = useGameStore((state) => state.selectSeed);
   const buySeed = useGameStore((state) => state.buySeed);
   const buyFertilizerFromStore = useGameStore((state) => state.buyFertilizer);
+  const buyFertilizerWithGemsFromStore = useGameStore((state) => state.buyFertilizerWithGems);
   const buyEventTicket = useGameStore((state) => state.buyEventTicket);
   const fertilizeFacingPlot = useGameStore((state) => state.fertilizeFacingPlot);
   const buySoilTile = useGameStore((state) => state.buySoilTile);
@@ -2005,6 +2007,21 @@ export default function GardenScreen({
     playSoundEffect('buy');
     showHint(`Bought ${item.label.toLowerCase()} for ${item.price} coins.`);
   };
+  const purchaseFertilizerWithGems = (fertilizer: FertilizerType) => {
+    const item = FERTILIZERS[fertilizer];
+    const result = buyFertilizerWithGemsFromStore(fertilizer);
+    if (result !== 'bought') {
+      playSoundEffect('error');
+      showHint(
+        result === 'locked'
+          ? `Reach level ${item.unlockLevel} to buy ${item.label.toLowerCase()}.`
+          : 'Not enough gems.',
+      );
+      return;
+    }
+    playSoundEffect('buy');
+    showHint(`Bought ${item.label.toLowerCase()} for ${item.gemPrice} gems.`);
+  };
   const purchaseFireworksTicket = () => {
     const result = buyEventTicket();
     if (result !== 'bought') {
@@ -2075,7 +2092,9 @@ export default function GardenScreen({
       const result = claimNewYearReward();
       if (result === 'claimed') {
         playSoundEffect('daily_reward');
-        showHint(`Happy New Year! +${NEW_YEAR_REWARD_COINS} coins, Gold Crown 2027 and a Blue Party Hat!`);
+        showHint(
+          `Happy New Year! +${NEW_YEAR_REWARD_COINS} coins, +${NEW_YEAR_REWARD_GEMS} gems, Gold Crown 2027 and a Blue Party Hat!`,
+        );
       } else {
         playSoundEffect('error');
         showHint('You already claimed this year\'s New Year reward.');
@@ -2097,7 +2116,9 @@ export default function GardenScreen({
       await installGameSaveSnapshot(data as unknown as GameSaveSnapshot);
       await refreshSyncedSaveBaseline(signedInUserId);
       playSoundEffect('daily_reward');
-      showHint(`Happy New Year! +${NEW_YEAR_REWARD_COINS} coins, Gold Crown 2027 and a Blue Party Hat!`);
+      showHint(
+          `Happy New Year! +${NEW_YEAR_REWARD_COINS} coins, +${NEW_YEAR_REWARD_GEMS} gems, Gold Crown 2027 and a Blue Party Hat!`,
+        );
     } catch {
       playSoundEffect('error');
       showHint('Could not claim the reward right now. Check your connection and try again.');
@@ -2859,7 +2880,9 @@ export default function GardenScreen({
         result === 'bought'
           ? `${outfitLabel(id)} purchased.`
           : result === 'poor'
-            ? 'Not enough coins.'
+            ? item.currency === 'gems'
+              ? 'Not enough gems.'
+              : 'Not enough coins.'
             : result === 'unavailable'
               ? item.seasonal === 'newyear'
                 ? 'New Year outfits are sold during the New Year event (Dec 30 – Jan 3).'
@@ -4445,7 +4468,8 @@ export default function GardenScreen({
                     : WARDROBE_SLOTS.some(
                         (slot) => slot === item.slot && equippedOutfits[slot] === item.id,
                       );
-                  const insufficientCoins = !owned && coins < item.price;
+                  const insufficient =
+                    !owned && (item.currency === 'gems' ? gems < item.price : coins < item.price);
                   return (
                     <View key={item.id} style={styles.wardrobeRow}>
                       <Pressable
@@ -4481,17 +4505,17 @@ export default function GardenScreen({
                         accessibilityRole="button"
                         accessibilityLabel={
                           !owned
-                            ? `Buy ${outfitLabel(item.id)} for ${item.price} coins`
+                            ? `Buy ${outfitLabel(item.id)} for ${item.price} ${item.currency}`
                             : equipped
                               ? `Remove ${outfitLabel(item.id)}`
                               : `Equip ${outfitLabel(item.id)}`
                         }
-                        accessibilityState={{ disabled: insufficientCoins }}
-                        disabled={insufficientCoins}
+                        accessibilityState={{ disabled: insufficient }}
+                        disabled={insufficient}
                         onPress={() => handleWardrobeAction(item.id)}
                         style={[
                           styles.wardrobeAction,
-                          insufficientCoins && styles.disabledButton,
+                          insufficient && styles.disabledButton,
                           equipped && styles.equippedAction,
                         ]}
                       >
@@ -4718,7 +4742,7 @@ export default function GardenScreen({
                           <Text style={styles.shopDetail}>
                             {locked
                               ? `Unlocks at level ${item.unlockLevel}`
-                              : `${item.price} coins · In bag: ${fertilizerInventory[fertilizer]} · Cuts remaining grow time by ${item.growthReduction * 100}%`}
+                              : `${item.price} coins (or ${item.gemPrice} gems) · In bag: ${fertilizerInventory[fertilizer]} · Cuts remaining grow time by ${item.growthReduction * 100}%`}
                           </Text>
                         </View>
                         <Pressable
@@ -4742,6 +4766,21 @@ export default function GardenScreen({
                               style={{ width: 62, height: 37 }}
                             />
                           )}
+                        </Pressable>
+                        <Pressable
+                          disabled={locked || gems < item.gemPrice}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Buy ${item.label} for ${item.gemPrice} gems`}
+                          accessibilityState={{ disabled: locked || gems < item.gemPrice }}
+                          onPress={() => purchaseFertilizerWithGems(fertilizer)}
+                          style={[
+                            styles.buyButton,
+                            (locked || gems < item.gemPrice) && styles.disabledButton,
+                          ]}
+                        >
+                          <Text style={styles.buyButtonText}>
+                            {locked ? 'Locked' : `${item.gemPrice} gems`}
+                          </Text>
                         </Pressable>
                       </View>
                     </View>
@@ -5227,7 +5266,7 @@ export default function GardenScreen({
                 {rewardClaimed
                   ? 'Reward claimed — Happy New Year!'
                   : rewardWindowOpen
-                    ? `Claim your reward: ${NEW_YEAR_REWARD_COINS} coins + Gold Crown 2027 + Blue Party Hat`
+                    ? `Claim your reward: ${NEW_YEAR_REWARD_COINS} coins + ${NEW_YEAR_REWARD_GEMS} gems + Gold Crown 2027 + Blue Party Hat`
                     : 'Your reward gift opens on January 1'}
               </Text>
             </Pressable>

@@ -47,6 +47,7 @@ import {
   PLOT_CELLS,
   purchaseGardenItem,
   purchaseFertilizer,
+  purchaseFertilizerWithGems,
   purchaseSeeds,
   rollGoldenCarrot,
   SEED_STALL_CELLS,
@@ -171,6 +172,24 @@ test('fertilizer purchases use the listed prices and level gate', () => {
   assert.deepEqual(purchaseFertilizer(249, 0, 'super', 3), {
     result: 'poor',
     coins: 249,
+    inventory: 0,
+  });
+});
+
+test('fertilizer can also be bought with gems at the stall gem prices', () => {
+  assert.deepEqual(purchaseFertilizerWithGems(8, 0, 'basic', 1), {
+    result: 'bought',
+    gems: 0,
+    inventory: 1,
+  });
+  assert.deepEqual(purchaseFertilizerWithGems(24, 2, 'super', 3), {
+    result: 'poor',
+    gems: 24,
+    inventory: 2,
+  });
+  assert.deepEqual(purchaseFertilizerWithGems(100, 0, 'super', 2), {
+    result: 'locked',
+    gems: 100,
     inventory: 0,
   });
 });
@@ -541,7 +560,7 @@ test('wardrobe purchases deduct coins once and reject unaffordable items', () =>
   const hat = WARDROBE_OUTFITS.find(({ id }) => id === 'straw_hat');
   assert.ok(hat);
 
-  const firstPurchase = purchaseWardrobeItem([], 500, hat);
+  const firstPurchase = purchaseWardrobeItem([], 500, 0, hat);
   assert.equal(firstPurchase.result, 'bought');
   assert.equal(firstPurchase.coins, 400);
   assert.deepEqual(firstPurchase.ownedItems, ['straw_hat']);
@@ -549,15 +568,26 @@ test('wardrobe purchases deduct coins once and reject unaffordable items', () =>
   const repeatedPurchase = purchaseWardrobeItem(
     firstPurchase.ownedItems,
     firstPurchase.coins,
+    firstPurchase.gems,
     hat,
   );
   assert.equal(repeatedPurchase.result, 'owned');
   assert.equal(repeatedPurchase.coins, 400);
 
-  const unaffordablePurchase = purchaseWardrobeItem([], 50, hat);
+  const unaffordablePurchase = purchaseWardrobeItem([], 50, 0, hat);
   assert.equal(unaffordablePurchase.result, 'poor');
   assert.equal(unaffordablePurchase.coins, 50);
   assert.deepEqual(unaffordablePurchase.ownedItems, []);
+
+  // Gem-priced premium items spend gems and leave coins untouched.
+  const crown = WARDROBE_OUTFITS.find(({ id }) => id === 'crown');
+  assert.ok(crown);
+  assert.equal(crown.currency, 'gems');
+  assert.equal(purchaseWardrobeItem([], 99999, 99, crown).result, 'poor');
+  const gemPurchase = purchaseWardrobeItem([], 99999, 100, crown);
+  assert.equal(gemPurchase.result, 'bought');
+  assert.equal(gemPurchase.gems, 0);
+  assert.equal(gemPurchase.coins, 99999);
 });
 
 test('equipping replaces only the matching slot and removing preserves ownership', () => {
