@@ -1,0 +1,61 @@
+Add an opening sequence to Capybara's Garden (React Native with Expo, TypeScript, landscape, Android and iOS):
+native splash -> B-rad intro -> loading screen (MLBB style: big art, bar at the bottom) -> title screen.
+
+FILES (put in assets/loading/)
+splash/background.png      1920x1080 intro background
+splash/studio_emblem.png   B-rad logo, 720 px wide, transparent
+splash/studio_tagline.png  "let's grow!"
+splash/shine.png           light streak, 180x600
+loading/art_farm.png, art_fishing.png, art_winter.png, art_newyear.png   1920x1080
+loading/bar_frame.png, bar_fill.png   1500x70
+loading/runner_1.png ... runner_4.png   walking capybara, faces left
+sfx/intro_voice.mp3        announcer "B-rad! Let's grow!" + jingle, 3 s
+sfx/intro_voice_b.mp3, intro_voice_c.mp3   other voices, unused unless swapped in
+
+LAYOUT
+All positions are on a 1920x1080 canvas. Scale the canvas to fit the screen and center it.
+Fill any space left outside it with the current background or art, scaled to cover.
+
+1. NATIVE SPLASH (expo-splash-screen)
+Plain #FBE3BD, no image. Hide it only after the intro images and sound are loaded.
+
+2. B-RAD INTRO, 3 s (react-native-reanimated, expo-audio)
+Background: splash/background.png. Start sfx/intro_voice.mp3 at 0 s. Positions are image centers.
+- 0 to 0.45 s: studio_emblem at (960,450) scales 0.3 -> 1 with a slight overshoot and fades in
+- 0.95 to 1.45 s: shine sweeps left to right across the logo, visible only on the logo's opaque pixels
+- 1.35 to 1.65 s: studio_tagline at (960,900) fades in
+- 2.6 to 3.0 s: logo and tagline fade out
+A tap skips the intro and stops the sound, except on the very first launch.
+If the player turned sound off, play it silently. Loading starts during the intro.
+
+3. LOADING SCREEN
+- Full art: art_newyear from Dec 30 to Jan 3, art_winter for the rest of December, otherwise art_farm or art_fishing at random.
+- Bottom panel: x 0, y 880, 1920x200, rgba(43,27,20,0.88).
+- bar_frame at top-left (210,960). bar_fill goes on top at the same spot inside a View with overflow hidden,
+  width = 1500 x progress. Keep the image itself 1500 wide so it is revealed, not stretched.
+- Runner: runner_1..4 at 8 fps, flipped to face right, 160x160, top at y 825,
+  horizontal center at the end of the fill (210 + 1500 x progress).
+- Percent text: left aligned at (1725,995), color #FFF1D6.
+- Tip text: centered at (960,1048), same color, a new random tip every 3 s.
+- Draw pixel art with nearest-neighbor scaling.
+
+4. REAL PROGRESS
+Weights: images 50%, sounds and fonts 20%, save data 15%, server check 15% (session, server time, maintenance flag).
+Move the bar smoothly toward the finished total and never backwards.
+- Maintenance flag on: go to the maintenance screen.
+- Offline, or no server reply in 8 s: continue with the local save. Offline is not maintenance.
+- Local save fails to load: show a "Retry" button. Never overwrite it with a new save.
+- Keep the loading screen at least 1.5 s, then fade to the title screen (0.4 s) and start the title music.
+
+TIPS
+- Fertilizer makes your crops grow faster.
+- A sleeping guard dog lets visitors pick your crops!
+- Better rods catch rarer fish.
+- Carrots sometimes turn golden.
+- Visit friends and send them gifts.
+
+ABOUT SCREEN
+Add this line (required by the voice license):
+"Announcer voice generated with Piper, trained on LibriTTS (openslr.org/60), CC BY 4.0."
+
+The whole sequence runs only when the app starts, not when it returns from the background.
