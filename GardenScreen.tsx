@@ -4462,7 +4462,11 @@ export default function GardenScreen({
             {panel === 'inventory' && (
               <>
                 <Text style={styles.sectionLabel}>Seeds · tap one to select</Text>
-                <View style={styles.cardRow}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.cardRow}
+                >
                   {CROP_ORDER.map((crop) => (
                     <Pressable
                       key={crop}
@@ -4474,6 +4478,7 @@ export default function GardenScreen({
                       }}
                       style={[
                         styles.itemCard,
+                        styles.inventoryCard,
                         selectedSeed === crop && styles.selectedItemCard,
                         CROPS[crop].unlockLevel > level && styles.lockedCard,
                       ]}
@@ -4484,7 +4489,7 @@ export default function GardenScreen({
                       {CROPS[crop].unlockLevel > level && <Text style={styles.lockedLabel}>Lv. {CROPS[crop].unlockLevel}</Text>}
                     </Pressable>
                   ))}
-                </View>
+                </ScrollView>
                 <Text style={styles.sectionLabel}>Fertilizer · tap one to select</Text>
                 <View style={styles.cardRow}>
                   {(['basic', 'super'] as const).map((fertilizer) => {
@@ -4524,20 +4529,24 @@ export default function GardenScreen({
                   })}
                 </View>
                 <Text style={styles.sectionLabel}>Harvest</Text>
-                <View style={styles.cardRow}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.cardRow}
+                >
                   {CROP_ORDER.map((crop) => (
-                    <View key={crop} style={styles.itemCard}>
+                    <View key={crop} style={[styles.itemCard, styles.inventoryCard]}>
                       <PixelIcon source={CROP_ART[crop].ripe} style={styles.itemArt} />
                       <Text style={styles.itemCount}>×{harvests[crop]}</Text>
                       <Text style={styles.itemName}>{CROPS[crop].label}</Text>
                     </View>
                   ))}
-                  <View style={styles.itemCard}>
+                  <View style={[styles.itemCard, styles.inventoryCard]}>
                     <PixelIcon source={GOLDEN_CARROT_ART.item} style={styles.itemArt} />
                     <Text style={styles.itemCount}>×{goldenCarrots}</Text>
                     <Text style={styles.itemName}>Golden Carrot</Text>
                   </View>
-                </View>
+                </ScrollView>
                 <Text style={styles.sectionLabel}>Farm fruit</Text>
                 <View style={styles.cardRow}>
                   {FARM_FRUIT_ITEMS.map((fruit) => (
@@ -4553,9 +4562,13 @@ export default function GardenScreen({
                   ))}
                 </View>
                 <Text style={styles.sectionLabel}>Fish</Text>
-                <View style={styles.cardRow}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.cardRow}
+                >
                   {FISHING_CATCH_ORDER.map((id) => (
-                    <View key={id} style={styles.itemCard}>
+                    <View key={id} style={[styles.itemCard, styles.inventoryCard]}>
                       <PixelIcon source={FISHING_FISH_ASSETS[id]} style={styles.itemArt} />
                       <Text style={styles.itemCount}>
                         ×{getFishingInventoryCounts(fishing)[id]}
@@ -4563,7 +4576,7 @@ export default function GardenScreen({
                       <Text style={styles.itemName}>{FISHING_CATCHES[id].label}</Text>
                     </View>
                   ))}
-                </View>
+                </ScrollView>
                 <Text style={styles.inventoryFootnote}>Selected seed: {CROPS[selectedSeed].seedLabel}</Text>
               </>
             )}
@@ -6556,6 +6569,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#ffe7c7',
   },
+  // Cards inside the horizontally swipeable inventory rows keep a fixed
+  // width instead of flexing to fill (and squeeze into) the panel width.
+  inventoryCard: { flex: 0, width: 92 },
   selectedItemCard: { borderColor: '#669b43', backgroundColor: '#e8f4c9' },
   lockedCard: { opacity: 0.55 },
   itemArt: { width: 38, height: 38 },
