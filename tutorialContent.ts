@@ -34,7 +34,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   },
   {
     title: 'Level up',
-    body: 'Planting and harvesting earns experience. Higher levels unlock better crops: daisies and strawberries at level 2, sunflowers at level 3.',
+    body: 'Planting and harvesting earns experience. Higher levels unlock better crops: daisies and strawberries at level 2, sunflowers and cabbages at level 3, corn at 4, eggplant at 5, pumpkin at 7, watermelon at 9, and pineapple at 12.',
   },
   {
     title: 'Animal requests',

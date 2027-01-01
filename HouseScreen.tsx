@@ -23,7 +23,7 @@ import {
   useImage,
 } from '@shopify/react-native-skia';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CROPS, type CropType } from './gameRules';
+import { CROPS, CROP_TYPES_LIST, type CropType } from './gameRules';
 import { useGameStore } from './gameStore';
 import {
   getWardrobeItem,
@@ -63,12 +63,18 @@ const HINT_RIGHT_LIMIT_SCENE_X = 540;
 const SCENE_HEIGHT = 1080;
 const ART_SCALE = 5 / 6;
 const SAMPLING = { filter: FilterMode.Nearest, mipmap: MipmapMode.None };
-const CROP_ORDER: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+const CROP_ORDER: CropType[] = CROP_TYPES_LIST;
 const CROP_ART: Record<CropType, number> = {
   carrot: require('./assets_new/items/carrot.png'),
   daisy: require('./assets_new/items/daisy.png'),
   strawberry: require('./assets_new/items/strawberry.png'),
   sunflower: require('./assets_new/items/sunflower.png'),
+  cabbage: require('./assets_new/items/cabbage.png'),
+  corn: require('./assets_new/items/corn.png'),
+  eggplant: require('./assets_new/items/eggplant.png'),
+  pumpkin: require('./assets_new/items/pumpkin.png'),
+  watermelon: require('./assets_new/items/watermelon.png'),
+  pineapple: require('./assets_new/items/pineapple.png'),
 };
 const wardrobeLabel = (id: string) =>
   id.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');

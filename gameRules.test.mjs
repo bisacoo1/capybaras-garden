@@ -31,6 +31,7 @@ import {
   refreshAnimalRequests,
   refreshDailyProgressState,
   getAnimalRequestReward,
+  pickAnimalRequestCrop,
   getCropGrowthProgress,
   ANIMAL_REQUEST_DELAY_MS,
   DAILY_GIFT_REWARD,
@@ -82,24 +83,24 @@ test('watering advances one crop stage then dries the soil', () => {
   const planted = { crop: 'carrot', stage: 0, wateredUntil: null };
   const watered = applyWatering(planted, 1000);
 
-  assert.equal(watered.wateredUntil, 61000);
-  assert.equal(advanceGrowth(watered, 60999).stage, 0);
-  assert.deepEqual(advanceGrowth(watered, 61000), {
+  assert.equal(watered.wateredUntil, 41000);
+  assert.equal(advanceGrowth(watered, 40999).stage, 0);
+  assert.deepEqual(advanceGrowth(watered, 41000), {
     crop: 'carrot',
     stage: 1,
     wateredUntil: null,
   });
 });
 
-test('watered time matches crop growth time across both stages', () => {
+test('each stage lasts a third of the grow time across both stages', () => {
   const planted = { crop: 'strawberry', stage: 0, wateredUntil: null };
   const firstWater = applyWatering(planted, 0);
   const young = advanceGrowth(firstWater, 150000);
   const secondWater = applyWatering(young, 150000);
 
   assert.equal(young.stage, 1);
-  assert.equal(secondWater.wateredUntil, 300000);
-  assert.equal(advanceGrowth(secondWater, 300000).stage, 2);
+  assert.equal(secondWater.wateredUntil, 250000);
+  assert.equal(advanceGrowth(secondWater, 250000).stage, 2);
 });
 
 test('ripe crops and empty plots cannot be watered', () => {
@@ -117,18 +118,18 @@ test('fertilizer shortens remaining and future watered growth time without skipp
   const basic = applyFertilizer(watered, 'basic', 15_000);
   assert.ok(basic);
   assert.equal(basic.fertilizer, 'basic');
-  assert.equal(basic.wateredUntil, 48_750);
+  assert.equal(basic.wateredUntil, 33_750);
   assert.ok(
     getCropGrowthProgress(basic, 15_000)?.progress >
       getCropGrowthProgress(watered, 15_000)?.progress,
   );
-  assert.deepEqual(advanceGrowth(basic, 48_750), {
+  assert.deepEqual(advanceGrowth(basic, 33_750), {
     ...basic,
     stage: 1,
     wateredUntil: null,
     growthDuration: null,
   });
-  assert.equal(applyWatering(advanceGrowth(basic, 48_750), 48_750)?.wateredUntil, 93_750);
+  assert.equal(applyWatering(advanceGrowth(basic, 33_750), 33_750)?.wateredUntil, 63_750);
 
   const unwateredSuper = applyFertilizer(
     { crop: 'carrot', stage: 0, wateredUntil: null },
@@ -137,7 +138,7 @@ test('fertilizer shortens remaining and future watered growth time without skipp
   );
   assert.ok(unwateredSuper);
   assert.equal(unwateredSuper.wateredUntil, null);
-  assert.equal(applyWatering(unwateredSuper, 0)?.wateredUntil, 30_000);
+  assert.equal(applyWatering(unwateredSuper, 0)?.wateredUntil, 20_000);
 });
 
 test('fertilizer rejects empty, ripe, and already-treated plots', () => {
@@ -212,19 +213,19 @@ test('crop growth progress follows watered time and pauses while watering is nee
   });
 
   assert.deepEqual(
-    getCropGrowthProgress({ crop: 'daisy', stage: 0, wateredUntil: 120_000 }, 30_000),
+    getCropGrowthProgress({ crop: 'daisy', stage: 0, wateredUntil: 80_000 }, 30_000),
     { progress: 0.125, needsWater: false },
   );
   assert.deepEqual(
     getCropGrowthProgress({ crop: 'daisy', stage: 1, wateredUntil: null }, 30_000),
-    { progress: 0.5, needsWater: true },
+    { progress: 1 / 3, needsWater: true },
   );
   assert.deepEqual(
-    getCropGrowthProgress({ crop: 'daisy', stage: 1, wateredUntil: 90_000 }, 30_000),
-    { progress: 0.75, needsWater: false },
+    getCropGrowthProgress({ crop: 'daisy', stage: 1, wateredUntil: 40_000 }, 30_000),
+    { progress: 0.625, needsWater: false },
   );
   assert.deepEqual(
-    getCropGrowthProgress({ crop: 'daisy', stage: 1, wateredUntil: 90_000 }, 90_000),
+    getCropGrowthProgress({ crop: 'daisy', stage: 1, wateredUntil: 40_000 }, 40_000),
     { progress: 1, needsWater: false },
   );
   assert.equal(getCropGrowthProgress({ crop: null, stage: 0, wateredUntil: null }, 0), null);
@@ -294,8 +295,8 @@ test('market sells only requested crops actually in harvest inventory', () => {
     sunflower: 1.9,
   });
 
-  assert.deepEqual(sale.sold, { carrot: 2, daisy: 1, strawberry: 0, sunflower: 1 });
-  assert.deepEqual(sale.harvests, { carrot: 0, daisy: 0, strawberry: 0, sunflower: 2 });
+  assert.deepEqual(sale.sold, { carrot: 2, daisy: 1, strawberry: 0, sunflower: 1, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 });
+  assert.deepEqual(sale.harvests, { carrot: 0, daisy: 0, strawberry: 0, sunflower: 2, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 });
   assert.equal(sale.coinsEarned, 780);
   assert.equal(sale.coins, 830);
   assert.equal(sale.totalSold, 4);
@@ -748,11 +749,14 @@ test('account save sync restores cloud progress changed on another device', () =
 });
 
 test('animal requests start with one to five crops and pay above the sell price with XP', () => {
-  const rolls = [0, 0.999];
+  const rolls = [0, 0, 0.999, 0];
   const requests = createAnimalRequests(() => rolls.shift() ?? 0);
 
   assert.equal(requests.bunny.quantity, 1);
   assert.equal(requests.duck.quantity, 5);
+  // A level-1 player has only carrots unlocked, so both animals ask for them.
+  assert.equal(requests.bunny.crop, 'carrot');
+  assert.equal(requests.duck.crop, 'carrot');
   assert.equal(requests.bunny.nextRequestAt, null);
   assert.equal(requests.duck.nextRequestAt, null);
 
@@ -764,10 +768,18 @@ test('animal requests start with one to five crops and pay above the sell price 
   assert.equal(strawberryReward.xp, CROPS.strawberry.xp * 5);
 });
 
+test('animal request crops only come from unlocked crops', () => {
+  assert.equal(pickAnimalRequestCrop('bunny', 1, () => 0.999), 'carrot');
+  assert.equal(pickAnimalRequestCrop('duck', 3, () => 0.999), 'cabbage');
+  assert.equal(pickAnimalRequestCrop('bunny', 12, () => 0), 'carrot');
+  assert.equal(pickAnimalRequestCrop('bunny', 12, () => 0.999), 'pineapple');
+  assert.equal(pickAnimalRequestCrop('duck', 8, () => 0.999), 'pumpkin');
+});
+
 test('delivering an animal request consumes harvests and starts a five-minute cooldown', () => {
   const requests = {
-    bunny: { quantity: 2, nextRequestAt: null },
-    duck: { quantity: 3, nextRequestAt: null },
+    bunny: { quantity: 2, crop: 'carrot', nextRequestAt: null },
+    duck: { quantity: 3, crop: 'strawberry', nextRequestAt: null },
   };
   const harvests = { carrot: 4, daisy: 1, strawberry: 6, sunflower: 0 };
   const delivered = completeAnimalRequest(requests, 'bunny', harvests, 1000);
@@ -891,12 +903,12 @@ test('friend gifts deduct mixed resources and reject amounts beyond available ba
   const balances = {
     coins: 100,
     gems: 5,
-    seeds: { carrot: 4, daisy: 3, strawberry: 2, sunflower: 1 },
+    seeds: { carrot: 4, daisy: 3, strawberry: 2, sunflower: 1, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 },
   };
   const contents = {
     coins: 20,
     gems: 1,
-    seeds: { carrot: 1, daisy: 2, strawberry: 0, sunflower: 1 },
+    seeds: { carrot: 1, daisy: 2, strawberry: 0, sunflower: 1, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 },
   };
 
   assert.deepEqual(spendFriendGift(balances, contents), {
@@ -904,7 +916,7 @@ test('friend gifts deduct mixed resources and reject amounts beyond available ba
     balances: {
       coins: 80,
       gems: 4,
-      seeds: { carrot: 3, daisy: 1, strawberry: 2, sunflower: 0 },
+      seeds: { carrot: 3, daisy: 1, strawberry: 2, sunflower: 0, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 },
     },
   });
   assert.deepEqual(spendFriendGift(balances, { ...contents, coins: 101 }), {
@@ -916,12 +928,12 @@ test('friend gift rewards are idempotent by gift id', () => {
   const balances = {
     coins: 10,
     gems: 1,
-    seeds: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 },
+    seeds: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 },
   };
   const contents = {
     coins: 25,
     gems: 2,
-    seeds: { carrot: 1, daisy: 0, strawberry: 2, sunflower: 0 },
+    seeds: { carrot: 1, daisy: 0, strawberry: 2, sunflower: 0, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 },
   };
   const firstClaim = applyFriendGift(balances, [], 'gift-123', contents);
 
@@ -930,7 +942,7 @@ test('friend gift rewards are idempotent by gift id', () => {
     balances: {
       coins: 35,
       gems: 3,
-      seeds: { carrot: 1, daisy: 0, strawberry: 2, sunflower: 0 },
+      seeds: { carrot: 1, daisy: 0, strawberry: 2, sunflower: 0, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 },
     },
     appliedGiftIds: ['gift-123'],
   });
@@ -943,7 +955,7 @@ test('friend gift rewards are idempotent by gift id', () => {
       { ...balances, coins: Number.MAX_SAFE_INTEGER },
       [],
       'gift-overflow',
-      { ...contents, coins: 1, gems: 0, seeds: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 } },
+      { ...contents, coins: 1, gems: 0, seeds: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0, cabbage: 0, corn: 0, eggplant: 0, pumpkin: 0, watermelon: 0, pineapple: 0 } },
     ),
     { kind: 'overflow' },
   );

@@ -1,11 +1,26 @@
-export type CropType = 'carrot' | 'daisy' | 'strawberry' | 'sunflower';
+export type CropType =
+  | 'carrot'
+  | 'daisy'
+  | 'strawberry'
+  | 'sunflower'
+  | 'cabbage'
+  | 'corn'
+  | 'eggplant'
+  | 'pumpkin'
+  | 'watermelon'
+  | 'pineapple';
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type AnimalId = 'bunny' | 'duck';
 export type PlayerPosition = { col: number; row: number };
 export type MovementVector = { x: number; y: number };
 export type AnimalRequestState = Record<
   AnimalId,
-  { quantity: number | null; nextRequestAt: number | null; deliveries: number }
+  {
+    quantity: number | null;
+    crop: CropType | null;
+    nextRequestAt: number | null;
+    deliveries: number;
+  }
 >;
 export type PetCareState = {
   hunger: number;
@@ -217,7 +232,18 @@ export const normalizeStallPositions = (value: unknown): StallPositions => {
   }
   return positions;
 };
-export const CROP_TYPES_LIST: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+export const CROP_TYPES_LIST: CropType[] = [
+  'carrot',
+  'daisy',
+  'strawberry',
+  'sunflower',
+  'cabbage',
+  'corn',
+  'eggplant',
+  'pumpkin',
+  'watermelon',
+  'pineapple',
+];
 
 export const CROPS: Record<
   CropType,
@@ -259,6 +285,60 @@ export const CROPS: Record<
     xp: 35,
     unlockLevel: 3,
   },
+  cabbage: {
+    label: 'Cabbage',
+    seedLabel: 'Cabbage seeds',
+    growMs: 20 * 60 * 1000,
+    seedPrice: 15,
+    sellPrice: 35,
+    xp: 50,
+    unlockLevel: 3,
+  },
+  corn: {
+    label: 'Corn',
+    seedLabel: 'Corn seeds',
+    growMs: 45 * 60 * 1000,
+    seedPrice: 25,
+    sellPrice: 60,
+    xp: 85,
+    unlockLevel: 4,
+  },
+  eggplant: {
+    label: 'Eggplant',
+    seedLabel: 'Eggplant seeds',
+    growMs: 60 * 60 * 1000,
+    seedPrice: 35,
+    sellPrice: 85,
+    xp: 100,
+    unlockLevel: 5,
+  },
+  pumpkin: {
+    label: 'Pumpkin',
+    seedLabel: 'Pumpkin seeds',
+    growMs: 3 * 60 * 60 * 1000,
+    seedPrice: 60,
+    sellPrice: 160,
+    xp: 180,
+    unlockLevel: 7,
+  },
+  watermelon: {
+    label: 'Watermelon',
+    seedLabel: 'Watermelon seeds',
+    growMs: 5 * 60 * 60 * 1000,
+    seedPrice: 80,
+    sellPrice: 230,
+    xp: 260,
+    unlockLevel: 9,
+  },
+  pineapple: {
+    label: 'Pineapple',
+    seedLabel: 'Pineapple seeds',
+    growMs: 8 * 60 * 60 * 1000,
+    seedPrice: 120,
+    sellPrice: 360,
+    xp: 350,
+    unlockLevel: 12,
+  },
 };
 
 // Save data can be edited or corrupted, so economy and care math sanitizes numbers instead of
@@ -279,12 +359,9 @@ export const calculateHarvestSale = (
 ) => {
   const baseCoins = isFiniteNumber(coins) ? Math.max(0, Math.floor(coins)) : 0;
   const remainingHarvests = { ...harvests };
-  const sold: Record<CropType, number> = {
-    carrot: 0,
-    daisy: 0,
-    strawberry: 0,
-    sunflower: 0,
-  };
+  const sold = Object.fromEntries(
+    CROP_TYPES_LIST.map((crop) => [crop, 0]),
+  ) as Record<CropType, number>;
   let coinsEarned = 0;
   let totalSold = 0;
 
@@ -571,6 +648,26 @@ export const advanceDailyTask = (
   };
 };
 
+const isKnownCrop = (value: unknown): value is CropType =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(CROPS, value);
+
+const requestCropPool = (level: number): CropType[] => {
+  const safeLevel = Number.isSafeInteger(level) && level >= 1 ? level : 1;
+  return CROP_TYPES_LIST.filter((crop) => CROPS[crop].unlockLevel <= safeLevel);
+};
+
+// Requests only ask for crops the player has unlocked; the pool always
+// contains at least the level-1 crop, so it can never be empty.
+export const pickAnimalRequestCrop = (
+  animal: AnimalId,
+  level: number,
+  random: () => number = Math.random,
+): CropType => {
+  const pool = requestCropPool(level);
+  const index = Math.min(pool.length - 1, Math.max(0, Math.floor(random() * pool.length)));
+  return pool[index] ?? ANIMAL_REQUESTS[animal].crop;
+};
+
 const requestQuantity = (random: () => number) =>
   Math.max(1, Math.min(5, Math.floor(random() * 5) + 1));
 
@@ -581,15 +678,29 @@ const safeDeliveryCount = (value: unknown) =>
 export const getAnimalFriendshipHearts = (deliveries: number) =>
   Math.max(0, Math.min(5, Math.floor(safeDeliveryCount(deliveries) / 3)));
 
-export const createAnimalRequests = (random: () => number = Math.random): AnimalRequestState => ({
-  bunny: { quantity: requestQuantity(random), nextRequestAt: null, deliveries: 0 },
-  duck: { quantity: requestQuantity(random), nextRequestAt: null, deliveries: 0 },
+export const createAnimalRequests = (
+  random: () => number = Math.random,
+  level = 1,
+): AnimalRequestState => ({
+  bunny: {
+    quantity: requestQuantity(random),
+    crop: pickAnimalRequestCrop('bunny', level, random),
+    nextRequestAt: null,
+    deliveries: 0,
+  },
+  duck: {
+    quantity: requestQuantity(random),
+    crop: pickAnimalRequestCrop('duck', level, random),
+    nextRequestAt: null,
+    deliveries: 0,
+  },
 });
 
 export const refreshAnimalRequests = (
   requests: AnimalRequestState,
   now: number,
   random: () => number = Math.random,
+  level = 1,
 ): AnimalRequestState => {
   let updated: AnimalRequestState | null = null;
   for (const animal of Object.keys(ANIMAL_REQUESTS) as AnimalId[]) {
@@ -600,6 +711,7 @@ export const refreshAnimalRequests = (
     updated ??= { ...requests };
     updated[animal] = {
       quantity: requestQuantity(random),
+      crop: pickAnimalRequestCrop(animal, level, random),
       nextRequestAt: null,
       deliveries: safeDeliveryCount(request.deliveries),
     };
@@ -607,16 +719,20 @@ export const refreshAnimalRequests = (
   return updated ?? requests;
 };
 
-export const getAnimalRequestReward = (animal: AnimalId, quantity: number) => {
-  const crop = ANIMAL_REQUESTS[animal].crop;
+export const getAnimalRequestReward = (
+  animal: AnimalId,
+  quantity: number,
+  crop: CropType = ANIMAL_REQUESTS[animal].crop,
+) => {
+  const safeCrop = isKnownCrop(crop) ? crop : ANIMAL_REQUESTS[animal].crop;
   // Requests are generated at 1-5 crops; clamp so a tampered quantity cannot mint coins/XP.
   const safeQuantity =
     typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 5
       ? quantity
       : 0;
   return {
-    coins: Math.ceil(CROPS[crop].sellPrice * 1.25) * safeQuantity,
-    xp: CROPS[crop].xp * safeQuantity,
+    coins: Math.ceil(CROPS[safeCrop].sellPrice * 1.25) * safeQuantity,
+    xp: CROPS[safeCrop].xp * safeQuantity,
   };
 };
 
@@ -635,7 +751,8 @@ export const completeAnimalRequest = (
   ) {
     return { status: 'waiting' };
   }
-  const crop = ANIMAL_REQUESTS[animal].crop;
+  const storedCrop = requests[animal].crop;
+  const crop = isKnownCrop(storedCrop) ? storedCrop : ANIMAL_REQUESTS[animal].crop;
   const available = harvests[crop];
   if (!isFiniteNumber(available) || available < quantity) return { status: 'insufficient' };
   const reward = getAnimalRequestReward(animal, quantity);
@@ -645,6 +762,7 @@ export const completeAnimalRequest = (
       ...requests,
       [animal]: {
         quantity: null,
+        crop: null,
         nextRequestAt: now + ANIMAL_REQUEST_DELAY_MS,
         deliveries: safeDeliveryCount(requests[animal].deliveries) + 1,
       },
@@ -1210,7 +1328,7 @@ export const advanceGrowth = (
 const growthStageDuration = (plot: GardenPlot) => {
   if (!plot.crop || !Object.prototype.hasOwnProperty.call(CROPS, plot.crop)) return 0;
   const reduction = plot.fertilizer ? FERTILIZERS[plot.fertilizer]?.growthReduction ?? 0 : 0;
-  return (CROPS[plot.crop].growMs / 2) * (1 - reduction);
+  return (CROPS[plot.crop].growMs / 3) * (1 - reduction);
 };
 
 export const applyFertilizer = (
@@ -1229,7 +1347,7 @@ export const applyFertilizer = (
     return null;
   }
   const reduction = FERTILIZERS[fertilizer].growthReduction;
-  const fallbackDuration = CROPS[currentPlot.crop].growMs / 2;
+  const fallbackDuration = CROPS[currentPlot.crop].growMs / 3;
   const currentDuration =
     isFiniteNumber(currentPlot.growthDuration) && currentPlot.growthDuration > 0
       ? currentPlot.growthDuration
@@ -1273,7 +1391,7 @@ export const getCropGrowthProgress = (
   }
   if (!Number.isFinite(stageProgress)) stageProgress = 0;
   return {
-    progress: Math.min(1, Math.max(0, (stage + stageProgress) / 2)),
+    progress: Math.min(1, Math.max(0, (stage + stageProgress) / 3)),
     needsWater,
   };
 };

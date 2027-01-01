@@ -143,6 +143,12 @@ const FARM_SEED_IMAGES: Record<CropType, number> = {
   daisy: require('./assets_new/items/seeds_daisy.png'),
   strawberry: require('./assets_new/items/seeds_strawberry.png'),
   sunflower: require('./assets_new/items/seeds_sunflower.png'),
+  cabbage: require('./assets_new/items/seeds_cabbage.png'),
+  corn: require('./assets_new/items/seeds_corn.png'),
+  eggplant: require('./assets_new/items/seeds_eggplant.png'),
+  pumpkin: require('./assets_new/items/seeds_pumpkin.png'),
+  watermelon: require('./assets_new/items/seeds_watermelon.png'),
+  pineapple: require('./assets_new/items/seeds_pineapple.png'),
 };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const clampCameraAxis = (value: number, visibleTiles: number, worldTiles: number) =>
@@ -1890,6 +1896,36 @@ const FarmCanvas = memo(function FarmCanvas({
       useImage(require('./assets_new/growth/sunflower_1.png')),
       useImage(require('./assets_new/growth/sunflower_2.png')),
       useImage(require('./assets_new/growth/sunflower_3.png')),
+    ],
+    cabbage: [
+      useImage(require('./assets_new/growth/cabbage_1.png')),
+      useImage(require('./assets_new/growth/cabbage_2.png')),
+      useImage(require('./assets_new/growth/cabbage_3.png')),
+    ],
+    corn: [
+      useImage(require('./assets_new/growth/corn_1.png')),
+      useImage(require('./assets_new/growth/corn_2.png')),
+      useImage(require('./assets_new/growth/corn_3.png')),
+    ],
+    eggplant: [
+      useImage(require('./assets_new/growth/eggplant_1.png')),
+      useImage(require('./assets_new/growth/eggplant_2.png')),
+      useImage(require('./assets_new/growth/eggplant_3.png')),
+    ],
+    pumpkin: [
+      useImage(require('./assets_new/growth/pumpkin_1.png')),
+      useImage(require('./assets_new/growth/pumpkin_2.png')),
+      useImage(require('./assets_new/growth/pumpkin_3.png')),
+    ],
+    watermelon: [
+      useImage(require('./assets_new/growth/watermelon_1.png')),
+      useImage(require('./assets_new/growth/watermelon_2.png')),
+      useImage(require('./assets_new/growth/watermelon_3.png')),
+    ],
+    pineapple: [
+      useImage(require('./assets_new/growth/pineapple_1.png')),
+      useImage(require('./assets_new/growth/pineapple_2.png')),
+      useImage(require('./assets_new/growth/pineapple_3.png')),
     ],
   };
   const drawImage = (
