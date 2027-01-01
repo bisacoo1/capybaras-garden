@@ -30,8 +30,6 @@ import {
   useImage,
 } from '@shopify/react-native-skia';
 import GardenScreen from './GardenScreen';
-import Snowfall from './Snowfall';
-import SnowConfettiOverlay from './SnowConfettiOverlay';
 import { NEW_YEAR_MENU_ASSETS } from './newYearAssets';
 import FireworksEvent from './FireworksEvent';
 import { useSupabaseSession } from './eventTickets';
@@ -151,11 +149,9 @@ function AppContent({
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
   );
   const [audioModeReady, setAudioModeReady] = useState(false);
-  const [snowPreference, setSnowPreference] = useState<boolean | null>(null);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const tutorialCheckedRef = useRef(false);
-  const snowEnabled = snowPreference ?? (christmasTheme || newYearTheme);
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
   const [screen, setScreen] = useState<'menu' | 'garden' | 'events'>('menu');
   // Tint the mobile browser chrome to match the top of the menu art so no
@@ -574,8 +570,6 @@ function AppContent({
         ) : screen === 'garden' ? (
           <GardenScreen
             onOpenEvents={openEvents}
-            snowEnabled={snowEnabled}
-            onToggleSnow={setSnowPreference}
             onPreviewMusicVolume={previewMusicVolume}
             onOpenTutorial={openTutorial}
           />
@@ -594,12 +588,6 @@ function AppContent({
                 />
               )}
             </Canvas>
-
-            {newYearTheme ? (
-              <SnowConfettiOverlay width={width} height={height} />
-            ) : (
-              snowEnabled && <Snowfall width={width} height={height} />
-            )}
 
             <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
               {logo && (
@@ -754,14 +742,6 @@ function AppContent({
                   >
                     <Text style={styles.helpText}>How to play</Text>
                   </Pressable>
-                  <SettingRow
-                    label="Snow"
-                    enabled={snowEnabled}
-                    onToggle={(enabled) => {
-                      playSoundEffect('button_tap');
-                      setSnowPreference(enabled);
-                    }}
-                  />
                   <Pressable accessibilityRole="button" onPress={() => {
                     playSoundEffect('button_tap');
                     showResetConfirmation();
