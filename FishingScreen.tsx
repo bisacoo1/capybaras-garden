@@ -373,7 +373,7 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   const equippedRod = fishing.ownedRods.includes(fishing.equippedRod)
     ? fishing.equippedRod
     : 'bamboo';
-  const rodAssets = FISHING_ROD_ASSETS[rodRef.current];
+  const rodAssets = FISHING_ROD_ASSETS[equippedRod];
   const isGirl = selectedCapybara === 'girl';
   const counts = getFishingInventoryCounts(fishing);
 

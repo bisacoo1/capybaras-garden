@@ -46,7 +46,14 @@ export default function MidnightCelebration({
   const rocketsRef = useRef<Rocket[]>([]);
   const sparksRef = useRef<Spark[]>([]);
   const spawnTimerRef = useRef(0);
-  const [, setFrame] = useState(0);
+  // The simulation mutates the refs in its interval; each tick publishes an
+  // immutable snapshot through state so render never reads refs (or the
+  // wall clock) mid-draw.
+  const [simFrame, setSimFrame] = useState<{
+    rockets: Rocket[];
+    sparks: Spark[];
+    now: number;
+  }>({ rockets: [], sparks: [], now: 0 });
   const [confettiIndex, setConfettiIndex] = useState(0);
 
   useEffect(() => {
@@ -104,7 +111,11 @@ export default function MidnightCelebration({
         spark.vx *= 0.985;
         return true;
       });
-      setFrame(now);
+      setSimFrame({
+        rockets: [...rocketsRef.current],
+        sparks: [...sparksRef.current],
+        now,
+      });
     }, FRAME_MS);
     return () => {
       clearTimeout(dismissTimer);
@@ -126,8 +137,8 @@ export default function MidnightCelebration({
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim]} />
       <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
         <Group>
-          {sparksRef.current.map((spark) => {
-            const remaining = 1 - (Date.now() - spark.life) / spark.maxLife;
+          {simFrame.sparks.map((spark) => {
+            const remaining = 1 - (simFrame.now - spark.life) / spark.maxLife;
             return (
               <Circle
                 key={spark.id}
@@ -139,7 +150,7 @@ export default function MidnightCelebration({
               />
             );
           })}
-          {rocketsRef.current.map((rocket) => (
+          {simFrame.rockets.map((rocket) => (
             <Circle
               key={rocket.id}
               cx={rocket.x}

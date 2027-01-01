@@ -830,12 +830,11 @@ function GardenCanvas({
   }, []);
 
   // One 100 ms clock drives the ripe sway (600 ms), sparkle (400 ms), and
-  // stage-change bounce phases computed during render.
+  // stage-change bounce phases computed during render. The clock only runs
+  // while something is actually animating (a ripe plot, or a bounce still
+  // settling): an idle garden would otherwise rebuild and redraw the whole
+  // scene ten times a second for nothing.
   const [sceneNow, setSceneNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setSceneNow(Date.now()), 100);
-    return () => clearInterval(timer);
-  }, []);
   const [stageHistory, setStageHistory] = useState<Record<string, { stage: number; at: number }>>(
     {},
   );
@@ -861,6 +860,16 @@ function GardenCanvas({
       return next;
     });
   }
+  const plotAnimationsActive =
+    Object.values(plots).some((plot) => Boolean(plot?.crop) && plot?.stage === 2) ||
+    Object.values(stageHistory).some(
+      (entry) => entry.at > 0 && sceneNow - entry.at < 300,
+    );
+  useEffect(() => {
+    if (!plotAnimationsActive) return;
+    const timer = setInterval(() => setSceneNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, [plotAnimationsActive]);
 
   const renderedSoilTiles = [...PLOT_CELLS, ...gardenSoilTiles];
   const growthImages = {
@@ -5345,7 +5354,10 @@ export default function GardenScreen({
                     accessibilityLabel="See all requests"
                     onPress={() => {
                       setProfileAnimal(null);
-                      openAnimalRequests(animal);
+                      playSoundEffect('animal_request');
+                      setSelectedAnimal(animal);
+                      marketPanelRef.current = 'requests';
+                      setPanel('requests');
                     }}
                     style={styles.profileSecondaryButton}
                   >
