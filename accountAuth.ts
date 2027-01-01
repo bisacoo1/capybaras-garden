@@ -210,3 +210,44 @@ export const signOutAccount = async () => {
   const { error } = await getSupabaseClient().auth.signOut();
   if (error) throw error;
 };
+
+export type SupabaseSession = {
+  configured: boolean;
+  authReady: boolean;
+  user: { id: string } | null;
+};
+
+// Shared sign-in probe: reports whether Supabase is configured and who is
+// signed in. Guests (no Supabase or not signed in) get the defaults.
+export function useSupabaseSession(): SupabaseSession {
+  const configured = isSupabaseConfigured();
+  const [authReady, setAuthReady] = useState(!configured);
+  const [user, setUser] = useState<{ id: string } | null>(null);
+
+  useEffect(() => {
+    if (!configured) return undefined;
+    let mounted = true;
+    const client = getSupabaseClient();
+    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      setUser(session?.user ? { id: session.user.id } : null);
+      setAuthReady(true);
+    });
+    client.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        setUser(data.session?.user ? { id: data.session.user.id } : null);
+        setAuthReady(true);
+      })
+      .catch(() => {
+        if (mounted) setAuthReady(true);
+      });
+    return () => {
+      mounted = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [configured]);
+
+  return { configured, authReady, user };
+}

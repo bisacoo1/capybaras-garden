@@ -20,7 +20,7 @@ import { CROPS, CROP_TYPES_LIST, type CropType } from './gameRules';
 import { getSupabaseClient } from './supabaseClient';
 import { useGameStore, type FriendGiftContents } from './gameStore';
 import { getSyncedCloudSave, refreshSyncedSaveBaseline } from './accountSave';
-import { useSupabaseSession } from './eventTickets';
+import { useSupabaseSession } from './accountAuth';
 import { playSoundEffect } from './soundEffects';
 import {
   CHAT_COOLDOWN_MS,

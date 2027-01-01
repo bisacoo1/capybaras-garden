@@ -41,7 +41,6 @@ import {
   CROPS,
   CROP_TYPES_LIST,
   FERTILIZERS,
-  FIREWORKS_TICKET_PRICE,
   ANIMAL_REQUESTS,
   ANIMAL_REQUEST_DELAY_MS,
   GARDEN_FENCE_PRICE,
@@ -93,8 +92,6 @@ import {
   type GameSaveSnapshot,
 } from './gameStore';
 import { setWebChromeColor } from './webChrome';
-import SeatPickerModal from './SeatPickerModal';
-import { fetchMySeats } from './eventTickets';
 import { LAND_PARCELS, OBSTACLES } from './landRules';
 import MidnightCelebration from './MidnightCelebration';
 import FishingScreen from './FishingScreen';
@@ -1357,11 +1354,9 @@ function CharacterLayer({
 export default function GardenScreen({
   onPreviewMusicVolume,
   onOpenTutorial,
-  onOpenEvents,
 }: {
   onOpenTutorial: () => void;
   onPreviewMusicVolume: (volume: number) => void;
-  onOpenEvents: () => void;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -1430,9 +1425,6 @@ export default function GardenScreen({
   const [hint, setHint] = useState('');
   const [goldenCarrotPopupVisible, setGoldenCarrotPopupVisible] = useState(false);
   const [signedInUserId, setSignedInUserId] = useState<string | null>(null);
-  const [seatPickerOpen, setSeatPickerOpen] = useState(false);
-  const [mySeatCount, setMySeatCount] = useState<number | null>(null);
-  const [seatCountRefresh, setSeatCountRefresh] = useState(0);
   const [dogStatus, setDogStatus] = useState<GuardDogStatus>({
     isAwake: false,
     awakeUntil: null,
@@ -1613,23 +1605,6 @@ export default function GardenScreen({
       authListener.subscription.unsubscribe();
     };
   }, []);
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      if (!signedInUserId) return null;
-      try {
-        return (await fetchMySeats()).length;
-      } catch {
-        return null;
-      }
-    };
-    void load().then((count) => {
-      if (!cancelled) setMySeatCount(count);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [signedInUserId, seatCountRefresh]);
   const coins = useGameStore((state) => state.coins);
   const gems = useGameStore((state) => state.gems);
   const level = useGameStore((state) => state.level);
@@ -1639,7 +1614,6 @@ export default function GardenScreen({
   const farmFruitInventory = useGameStore((state) => state.farmLot.fruitInventory);
   const goldenCarrots = useGameStore((state) => state.goldenCarrots);
   const fertilizerInventory = useGameStore((state) => state.fertilizerInventory);
-  const eventTickets = useGameStore((state) => state.eventTickets);
   const plots = useGameStore((state) => state.plots);
   const soilInventory = useGameStore((state) => state.soilInventory);
   const fenceInventory = useGameStore((state) => state.fenceInventory);
@@ -1669,7 +1643,6 @@ export default function GardenScreen({
   const buySeed = useGameStore((state) => state.buySeed);
   const buyFertilizerFromStore = useGameStore((state) => state.buyFertilizer);
   const buyFertilizerWithGemsFromStore = useGameStore((state) => state.buyFertilizerWithGems);
-  const buyEventTicket = useGameStore((state) => state.buyEventTicket);
   const fertilizeFacingPlot = useGameStore((state) => state.fertilizeFacingPlot);
   const buySoilTile = useGameStore((state) => state.buySoilTile);
   const buyFenceSegment = useGameStore((state) => state.buyFenceSegment);
@@ -2152,22 +2125,6 @@ export default function GardenScreen({
     }
     playSoundEffect('buy');
     showHint(`Bought ${item.label.toLowerCase()} for ${item.gemPrice} gems.`);
-  };
-  const purchaseFireworksTicket = () => {
-    const result = buyEventTicket();
-    if (result !== 'bought') {
-      playSoundEffect('error');
-      showHint(result === 'poor' ? 'Not enough coins.' : 'Unable to buy a ticket right now.');
-      return;
-    }
-    playSoundEffect('buy');
-    setSeedSellerHappy(true);
-    if (seedSellerHappyTimeout.current) clearTimeout(seedSellerHappyTimeout.current);
-    seedSellerHappyTimeout.current = setTimeout(() => {
-      setSeedSellerHappy(false);
-      seedSellerHappyTimeout.current = null;
-    }, 1400);
-    showHint(`Bought a Fireworks Night ticket for ${FIREWORKS_TICKET_PRICE} coins.`);
   };
   const completeMarketSale = (
     requested: Partial<Record<CropType, number>>,
@@ -3752,14 +3709,6 @@ export default function GardenScreen({
             />
           )}
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open Fireworks Night"
-          onPress={onOpenEvents}
-          style={{ width: settingsSize, height: settingsSize }}
-        >
-          <PixelIcon source={require('./assets_new/ui/action_events.png')} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
-        </Pressable>
         {newYearTheme && (
           <>
             <Pressable
@@ -4927,52 +4876,6 @@ export default function GardenScreen({
                     </View>
                   );
                 })}
-                <Text style={styles.sectionLabel}>Events</Text>
-                <View style={styles.seedShopRow}>
-                  <View style={styles.seedShopItem}>
-                    <PixelIcon
-                      source={require('./assets_new/fireworks/fw_ticket.png')}
-                      width={52}
-                      height={26}
-                      style={styles.shopArt}
-                    />
-                    <View style={styles.shopCopy}>
-                      <Text style={styles.shopName}>Fireworks Night ticket</Text>
-                      <Text style={styles.shopDetail}>
-                        {FIREWORKS_TICKET_PRICE} coins ·{' '}
-                        {signedInUserId
-                          ? `Seats owned: ${mySeatCount ?? '…'}`
-                          : `In bag: ${eventTickets}`}
-                      </Text>
-                      <Text style={styles.shopDetail}>Admits you to one show</Text>
-                    </View>
-                    <Pressable
-                      disabled={coins < FIREWORKS_TICKET_PRICE}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Buy a Fireworks Night ticket for ${FIREWORKS_TICKET_PRICE} coins`}
-                      accessibilityState={{ disabled: coins < FIREWORKS_TICKET_PRICE }}
-                      onPress={() => {
-                        if (signedInUserId) {
-                          playSoundEffect('button_tap');
-                          setSeatPickerOpen(true);
-                        } else {
-                          purchaseFireworksTicket();
-                        }
-                      }}
-                      style={[
-                        styles.buyButton,
-                        coins < FIREWORKS_TICKET_PRICE && styles.disabledButton,
-                      ]}
-                    >
-                      <PixelIcon
-                        source={require('./assets_new/ui/btn_buy.png')}
-                        width={62}
-                        height={37}
-                        style={{ width: 62, height: 37 }}
-                      />
-                    </Pressable>
-                  </View>
-                </View>
                 <Text style={styles.sectionLabel}>Sell harvested crops</Text>
                 {CROP_ORDER.map((crop) => (
                   <View key={crop} style={styles.shopRow}>
@@ -5192,13 +5095,6 @@ export default function GardenScreen({
           </View>
         </View>
       </PanelOverlay>
-      {seatPickerOpen && (
-        <SeatPickerModal
-          mode="buy"
-          onClose={() => setSeatPickerOpen(false)}
-          onCompleted={() => setSeatCountRefresh((current) => current + 1)}
-        />
-      )}
       {insideHouse && <HouseScreen onExit={() => setInsideHouse(false)} />}
       {fishingOpen && <FishingScreen onExit={() => setFishingOpen(false)} />}
       {showFullscreenCountdown && !fishingOpen && !insideHouse && (

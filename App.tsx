@@ -31,9 +31,6 @@ import {
 } from '@shopify/react-native-skia';
 import GardenScreen from './GardenScreen';
 import { NEW_YEAR_MENU_ASSETS } from './newYearAssets';
-import FireworksEvent from './FireworksEvent';
-import { useSupabaseSession } from './eventTickets';
-import { useAccountSaveAutosync } from './accountSave';
 import MusicVolumeControl from './MusicVolumeControl';
 import { useGameStore } from './gameStore';
 import HowToPlay, { hasSeenTutorial, markTutorialSeen } from './HowToPlay';
@@ -55,7 +52,8 @@ import {
   isNewYearSeason,
   NEW_YEAR_2027_START_MS,
 } from './seasonalTheme';
-import { useIsTestingAccount } from './accountAuth';
+import { useIsTestingAccount, useSupabaseSession } from './accountAuth';
+import { useAccountSaveAutosync } from './accountSave';
 import {
   disposeSoundEffects,
   playSoundEffect,
@@ -126,6 +124,11 @@ function AppContent({
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isTestingAccount = useIsTestingAccount();
+  const { user: sessionUser } = useSupabaseSession();
+  // Cloud autosync for gameplay changes must live at the app root (see
+  // accountSave.ts): the menu's AccountPanel unmounts while the garden
+  // is open, so autosync tied to it would never push progress made in play.
+  useAccountSaveAutosync(sessionUser?.id);
   // Ticking clock so time-based gates (maintenance window, season themes)
   // flip on their own at the boundary — e.g. at 8 PM launch the app moves
   // from the maintenance screen to the menu without a relaunch or a tap.
@@ -153,7 +156,7 @@ function AppContent({
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const tutorialCheckedRef = useRef(false);
   const [saveLoaded, setSaveLoaded] = useState(useGameStore.persist.hasHydrated());
-  const [screen, setScreen] = useState<'menu' | 'garden' | 'events'>('menu');
+  const [screen, setScreen] = useState<'menu' | 'garden'>('menu');
   // Tint the mobile browser chrome to match the top of the menu art so no
   // pale band shows above the scene on phones.
   useEffect(() => {
@@ -229,11 +232,7 @@ function AppContent({
   });
   const [installPromptEvent, setInstallPromptEvent] = useState(getDeferredInstallPrompt);
   const [pressedButton, setPressedButton] = useState<MenuButton | null>(null);
-  const [showTicketPrompt, setShowTicketPrompt] = useState(false);
-  const eventTickets = useGameStore((state) => state.eventTickets);
   const selectedCapybara = useGameStore((state) => state.selectedCapybara);
-  const { user: fireworksUser } = useSupabaseSession();
-  useAccountSaveAutosync(fireworksUser?.id);
   const settings = useGameStore((state) => state.settings);
   const toggleMusic = useGameStore((state) => state.toggleMusic);
   const setMusicVolume = useGameStore((state) => state.setMusicVolume);
@@ -455,10 +454,6 @@ function AppContent({
         setPanel(null);
         return true;
       }
-      if (screen === 'events') {
-        setScreen('garden');
-        return true;
-      }
       if (screen === 'garden') {
         setScreen('menu');
         return true;
@@ -469,14 +464,6 @@ function AppContent({
     return () => subscription.remove();
   }, [panel, screen]);
 
-  const openEvents = () => {
-    playSoundEffect('button_tap');
-    if (fireworksUser || eventTickets > 0) {
-      setScreen('events');
-    } else {
-      setShowTicketPrompt(true);
-    }
-  };
   const openButton = (button: MenuButton) => {
     if (button === 'quit') {
       playSoundEffect('button_tap');
@@ -565,11 +552,8 @@ function AppContent({
           visible={tutorialVisible && selectedCapybara !== null}
           onClose={closeTutorial}
         />
-        {screen === 'events' ? (
-          <FireworksEvent onClose={() => setScreen('garden')} onVisitGarden={() => setScreen('garden')} />
-        ) : screen === 'garden' ? (
+        {screen === 'garden' ? (
           <GardenScreen
-            onOpenEvents={openEvents}
             onPreviewMusicVolume={previewMusicVolume}
             onOpenTutorial={openTutorial}
           />
@@ -796,50 +780,6 @@ function AppContent({
                 </View>
               )}
 
-            </View>
-          </View>
-        </Modal>
-
-        <Modal
-          transparent
-          visible={showTicketPrompt}
-          animationType="fade"
-          onRequestClose={() => setShowTicketPrompt(false)}
-        >
-          <View style={styles.installScrim}>
-            <View style={styles.installPanel}>
-              <Image
-                source={require('./assets_new/fireworks/fw_ticket.png')}
-                accessibilityLabel="Fireworks Night ticket"
-                style={styles.ticketPromptImage}
-                resizeMode="contain"
-              />
-              <Text style={styles.installTitle}>You need a ticket</Text>
-              <Text style={styles.installDescription}>
-                Fireworks Night is a one-ticket show. The Frog at the Seed Stall sells tickets for
-                150 coins, and every show uses one.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  playSoundEffect('button_tap');
-                  setShowTicketPrompt(false);
-                  setScreen('garden');
-                }}
-                style={styles.installButton}
-              >
-                <Text style={styles.installButtonText}>Visit the Frog</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  playSoundEffect('panel_close');
-                  setShowTicketPrompt(false);
-                }}
-                style={styles.installLaterButton}
-              >
-                <Text style={styles.installLaterText}>Not now</Text>
-              </Pressable>
             </View>
           </View>
         </Modal>
