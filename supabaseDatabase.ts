@@ -1,3 +1,5 @@
+import type { CropType } from './gameRules';
+
 export type Json =
   | string
   | number
@@ -392,7 +394,7 @@ export type Database = {
           sender_nickname: string;
           coins: number;
           gems: number;
-          seeds: { carrot: number; daisy: number; strawberry: number; sunflower: number };
+          seeds: Record<CropType, number>;
           message_id: string;
           sent_at: string;
         }[];
@@ -415,7 +417,7 @@ export type Database = {
           sender_nickname: string;
           coins: number;
           gems: number;
-          seeds: { carrot: number; daisy: number; strawberry: number; sunflower: number };
+          seeds: Record<CropType, number>;
           message_id: string;
           sent_at: string;
         }[];

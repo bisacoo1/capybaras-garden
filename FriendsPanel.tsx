@@ -54,6 +54,12 @@ const emptyGiftDraft = (): GiftDraft => ({
   daisy: '',
   strawberry: '',
   sunflower: '',
+  cabbage: '',
+  corn: '',
+  eggplant: '',
+  pumpkin: '',
+  watermelon: '',
+  pineapple: '',
 });
 
 const parseGiftAmount = (value: string): number | null => {
@@ -282,6 +288,12 @@ export default function FriendsPanel({
         daisy: parseGiftAmount(giftDraft.daisy),
         strawberry: parseGiftAmount(giftDraft.strawberry),
         sunflower: parseGiftAmount(giftDraft.sunflower),
+        cabbage: parseGiftAmount(giftDraft.cabbage),
+        corn: parseGiftAmount(giftDraft.corn),
+        eggplant: parseGiftAmount(giftDraft.eggplant),
+        pumpkin: parseGiftAmount(giftDraft.pumpkin),
+        watermelon: parseGiftAmount(giftDraft.watermelon),
+        pineapple: parseGiftAmount(giftDraft.pineapple),
       };
       if (Object.values(parsed).some((amount) => amount === null)) {
         throw new Error('Enter whole-number amounts for each gift item.');
@@ -294,6 +306,12 @@ export default function FriendsPanel({
           daisy: parsed.daisy ?? 0,
           strawberry: parsed.strawberry ?? 0,
           sunflower: parsed.sunflower ?? 0,
+          cabbage: parsed.cabbage ?? 0,
+          corn: parsed.corn ?? 0,
+          eggplant: parsed.eggplant ?? 0,
+          pumpkin: parsed.pumpkin ?? 0,
+          watermelon: parsed.watermelon ?? 0,
+          pineapple: parsed.pineapple ?? 0,
         },
       };
       const total = contents.coins + contents.gems + Object.values(contents.seeds).reduce(

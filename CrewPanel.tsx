@@ -16,7 +16,7 @@ import {
   View,
 } from 'react-native';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { CROPS, type CropType } from './gameRules';
+import { CROPS, CROP_TYPES_LIST, type CropType } from './gameRules';
 import { getSupabaseClient } from './supabaseClient';
 import { useGameStore, type FriendGiftContents } from './gameStore';
 import { getSyncedCloudSave, refreshSyncedSaveBaseline } from './accountSave';
@@ -76,18 +76,30 @@ import {
   type MyCrew,
 } from './capyCrew';
 
-const CROP_TYPES: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+const CROP_TYPES: CropType[] = CROP_TYPES_LIST;
 const SEED_ICONS: Record<CropType, number> = {
   carrot: require('./assets_new/items/seeds_carrot.png'),
   daisy: require('./assets_new/items/seeds_daisy.png'),
   strawberry: require('./assets_new/items/seeds_strawberry.png'),
   sunflower: require('./assets_new/items/seeds_sunflower.png'),
+  cabbage: require('./assets_new/items/seeds_cabbage.png'),
+  corn: require('./assets_new/items/seeds_corn.png'),
+  eggplant: require('./assets_new/items/seeds_eggplant.png'),
+  pumpkin: require('./assets_new/items/seeds_pumpkin.png'),
+  watermelon: require('./assets_new/items/seeds_watermelon.png'),
+  pineapple: require('./assets_new/items/seeds_pineapple.png'),
 };
 const CROP_ICONS: Record<CropType, number> = {
   carrot: require('./assets_new/items/carrot.png'),
   daisy: require('./assets_new/items/daisy.png'),
   strawberry: require('./assets_new/items/strawberry.png'),
   sunflower: require('./assets_new/items/sunflower.png'),
+  cabbage: require('./assets_new/items/cabbage.png'),
+  corn: require('./assets_new/items/corn.png'),
+  eggplant: require('./assets_new/items/eggplant.png'),
+  pumpkin: require('./assets_new/items/pumpkin.png'),
+  watermelon: require('./assets_new/items/watermelon.png'),
+  pineapple: require('./assets_new/items/pineapple.png'),
 };
 const COIN_ICON = require('./assets_new/items/coin.png');
 const AVATAR = require('./assets_new/wardrobe/body/front_1.png');
@@ -1742,7 +1754,7 @@ function GiftSheet({
   const seeds = useGameStore((state) => state.seeds);
   const payFriendGift = useGameStore((state) => state.payFriendGift);
   const [draft, setDraft] = useState<Record<'coins' | 'gems' | CropType, string>>({
-    coins: '', gems: '', carrot: '', daisy: '', strawberry: '', sunflower: '',
+    coins: '', gems: '', carrot: '', daisy: '', strawberry: '', sunflower: '', cabbage: '', corn: '', eggplant: '', pumpkin: '', watermelon: '', pineapple: '',
   });
   const [busy, setBusy] = useState(false);
   const parse = (value: string): number | null => {
@@ -1758,6 +1770,12 @@ function GiftSheet({
       daisy: parse(draft.daisy),
       strawberry: parse(draft.strawberry),
       sunflower: parse(draft.sunflower),
+      cabbage: parse(draft.cabbage),
+      corn: parse(draft.corn),
+      eggplant: parse(draft.eggplant),
+      pumpkin: parse(draft.pumpkin),
+      watermelon: parse(draft.watermelon),
+      pineapple: parse(draft.pineapple),
     };
     if (Object.values(parsed).some((v) => v === null)) {
       setErrorMessage('Enter whole-number amounts for each gift item.');
@@ -1771,6 +1789,12 @@ function GiftSheet({
         daisy: parsed.daisy ?? 0,
         strawberry: parsed.strawberry ?? 0,
         sunflower: parsed.sunflower ?? 0,
+        cabbage: parsed.cabbage ?? 0,
+        corn: parsed.corn ?? 0,
+        eggplant: parsed.eggplant ?? 0,
+        pumpkin: parsed.pumpkin ?? 0,
+        watermelon: parsed.watermelon ?? 0,
+        pineapple: parsed.pineapple ?? 0,
       },
     };
     const total = contents.coins + contents.gems + Object.values(contents.seeds).reduce((a, b) => a + b, 0);

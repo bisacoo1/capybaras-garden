@@ -15,7 +15,7 @@ import {
 import { clearFriendCollectedPlot } from './guardDog';
 import { areSavesEqual, resolveSaveForSync } from './saveSnapshotRules';
 import { getSupabaseClient } from './supabaseClient';
-import type { GardenCell, GardenFencePlacement } from './gameRules';
+import type { CropType, GardenCell, GardenFencePlacement } from './gameRules';
 import {
   CROP_TYPES_LIST,
   GARDEN_COLS,
@@ -80,9 +80,16 @@ const repairedCropCounts = (
 const repairedAnimalRequests = (
   saved: GameSaveSnapshot['animalRequests'] | undefined,
 ): GameSaveSnapshot['animalRequests'] => {
-  const one = (entry: unknown): GameSaveSnapshot['animalRequests']['bunny'] => {
-    if (!isRecord(entry)) return { quantity: null, nextRequestAt: null, deliveries: 0 };
-    const { quantity, nextRequestAt, deliveries } = entry;
+  const one = (
+    entry: unknown,
+    signatureCrop: CropType,
+  ): GameSaveSnapshot['animalRequests']['bunny'] => {
+    if (!isRecord(entry)) return { quantity: null, crop: null, nextRequestAt: null, deliveries: 0 };
+    const { quantity, crop, nextRequestAt, deliveries } = entry;
+    const validCrop =
+      typeof crop === 'string' && (CROP_TYPES_LIST as string[]).includes(crop)
+        ? (crop as CropType)
+        : null;
     const safeDeliveries =
       typeof deliveries === 'number' && Number.isSafeInteger(deliveries) && deliveries >= 0
         ? deliveries
@@ -97,12 +104,19 @@ const repairedAnimalRequests = (
       (typeof nextRequestAt === 'number' && Number.isFinite(nextRequestAt) && nextRequestAt >= 0)
         ? (nextRequestAt as number | null)
         : null;
-    if (hasValidRequest) return { quantity, nextRequestAt: null, deliveries: safeDeliveries };
-    return { quantity: null, nextRequestAt: validNext, deliveries: safeDeliveries };
+    if (hasValidRequest) {
+      return {
+        quantity,
+        crop: validCrop ?? signatureCrop,
+        nextRequestAt: null,
+        deliveries: safeDeliveries,
+      };
+    }
+    return { quantity: null, crop: null, nextRequestAt: validNext, deliveries: safeDeliveries };
   };
   return {
-    bunny: one(saved?.bunny),
-    duck: one(saved?.duck),
+    bunny: one(saved?.bunny, 'carrot'),
+    duck: one(saved?.duck, 'strawberry'),
   };
 };
 
@@ -228,12 +242,29 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
       basic: repairedNonNegativeInt(fertilizerRecord.basic, 0),
       super: repairedNonNegativeInt(fertilizerRecord.super, 0),
     },
-    seeds: repairedCropCounts(record.seeds, { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 }) as GameSaveSnapshot['seeds'],
+    seeds: repairedCropCounts(record.seeds, {
+      carrot: 0,
+      daisy: 0,
+      strawberry: 0,
+      sunflower: 0,
+      cabbage: 0,
+      corn: 0,
+      eggplant: 0,
+      pumpkin: 0,
+      watermelon: 0,
+      pineapple: 0,
+    }) as GameSaveSnapshot['seeds'],
     harvests: repairedCropCounts(record.harvests, {
       carrot: 0,
       daisy: 0,
       strawberry: 0,
       sunflower: 0,
+      cabbage: 0,
+      corn: 0,
+      eggplant: 0,
+      pumpkin: 0,
+      watermelon: 0,
+      pineapple: 0,
     }) as GameSaveSnapshot['harvests'],
     plots: mergeSavedPlots(createEmptyPlots(), (value as Partial<GameSaveSnapshot>).plots),
     gardenSoilTiles: repairedCellArray(record.gardenSoilTiles),

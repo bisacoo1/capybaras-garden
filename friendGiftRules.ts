@@ -1,6 +1,6 @@
-import type { CropType } from './gameRules';
+import { CROP_TYPES_LIST, type CropType } from './gameRules';
 
-const cropIds: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+const cropIds: CropType[] = CROP_TYPES_LIST;
 
 export type FriendGiftContents = {
   coins: number;

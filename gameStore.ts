@@ -425,8 +425,30 @@ const initialState = () => {
     gems: 0,
     level: 1,
     xp: 0,
-    seeds: { carrot: 3, daisy: 0, strawberry: 0, sunflower: 0 },
-    harvests: { carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 },
+    seeds: {
+      carrot: 3,
+      daisy: 0,
+      strawberry: 0,
+      sunflower: 0,
+      cabbage: 0,
+      corn: 0,
+      eggplant: 0,
+      pumpkin: 0,
+      watermelon: 0,
+      pineapple: 0,
+    },
+    harvests: {
+      carrot: 0,
+      daisy: 0,
+      strawberry: 0,
+      sunflower: 0,
+      cabbage: 0,
+      corn: 0,
+      eggplant: 0,
+      pumpkin: 0,
+      watermelon: 0,
+      pineapple: 0,
+    },
     goldenCarrots: 0,
     fertilizerInventory: createEmptyFertilizerInventory(),
     eventTickets: 0,
@@ -611,9 +633,14 @@ const sanitizeAnimalRequests = (
   const sanitizeOne = (
     entry: unknown,
     fallback: GameSaveSnapshot['animalRequests']['bunny'],
+    signatureCrop: CropType,
   ): GameSaveSnapshot['animalRequests']['bunny'] => {
     if (typeof entry !== 'object' || entry === null) return fallback;
-    const { quantity, nextRequestAt, deliveries } = entry as Record<string, unknown>;
+    const { quantity, crop, nextRequestAt, deliveries } = entry as Record<string, unknown>;
+    const validCrop =
+      typeof crop === 'string' && (CROP_TYPES as string[]).includes(crop)
+        ? (crop as CropType)
+        : null;
     const safeDeliveries =
       typeof deliveries === 'number' && Number.isSafeInteger(deliveries) && deliveries >= 0
         ? deliveries
@@ -629,20 +656,26 @@ const sanitizeAnimalRequests = (
       quantity >= 1 &&
       quantity <= 5
     ) {
-      return { quantity, nextRequestAt: null, deliveries: safeDeliveries };
+      return {
+        quantity,
+        crop: validCrop ?? signatureCrop,
+        nextRequestAt: null,
+        deliveries: safeDeliveries,
+      };
     }
     if (quantity === null) {
-      return { quantity: null, nextRequestAt: validNext, deliveries: safeDeliveries };
+      return { quantity: null, crop: null, nextRequestAt: validNext, deliveries: safeDeliveries };
     }
     return {
       quantity: null,
+      crop: null,
       nextRequestAt: validNext ?? Date.now() + ANIMAL_REQUEST_DELAY_MS,
       deliveries: safeDeliveries,
     };
   };
   return {
-    bunny: sanitizeOne(saved?.bunny, current.bunny),
-    duck: sanitizeOne(saved?.duck, current.duck),
+    bunny: sanitizeOne(saved?.bunny, current.bunny, 'carrot'),
+    duck: sanitizeOne(saved?.duck, current.duck, 'strawberry'),
   };
 };
 
@@ -1464,7 +1497,12 @@ export const useGameStore = create<GameState>()(
       },
       refreshAnimalRequests: (now = Date.now()) => {
         const state = get();
-        let animalRequests = refreshAnimalRequestState(state.animalRequests, now);
+        let animalRequests = refreshAnimalRequestState(
+          state.animalRequests,
+          now,
+          Math.random,
+          state.level,
+        );
         // An active fish request owns the animal's slot for the day: keep a
         // waiting crop entry waiting instead of rolling a crop request.
         const fishRequests = state.fishing.fishingRequests;

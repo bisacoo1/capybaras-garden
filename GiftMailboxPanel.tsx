@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import type { User } from '@supabase/supabase-js';
 import { syncCurrentGameSave } from './accountSave';
-import { CROPS, type CropType } from './gameRules';
+import { CROPS, CROP_TYPES_LIST, type CropType } from './gameRules';
 import { describeFriendGiftError, getFriendGiftMessage } from './friendGifts';
 import { getGameSaveSnapshot, useGameStore, type FriendGiftContents } from './gameStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
@@ -25,7 +25,7 @@ type FriendGift = FriendGiftContents & {
   sent_at: string;
 };
 
-const cropIds: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+const cropIds: CropType[] = CROP_TYPES_LIST;
 
 const getRewardSummary = (gift: FriendGiftContents) =>
   [
@@ -51,7 +51,9 @@ const parseGift = (value: unknown): FriendGift => {
     throw new Error('The mailbox returned invalid seed amounts.');
   }
   const seedAmounts = seeds as Record<string, unknown>;
-  const amounts = [gift.coins, gift.gems, ...cropIds.map((crop) => seedAmounts[crop])];
+  // Gifts sent before the new crops existed only carry the original keys;
+  // missing amounts read as zero rather than invalidating the gift.
+  const amounts = [gift.coins, gift.gems, ...cropIds.map((crop) => seedAmounts[crop] ?? 0)];
   if (
     typeof gift.gift_id !== 'string' ||
     gift.gift_id.length === 0 ||
@@ -72,12 +74,9 @@ const parseGift = (value: unknown): FriendGift => {
     sent_at: gift.sent_at,
     coins: gift.coins as number,
     gems: gift.gems as number,
-    seeds: {
-      carrot: seedAmounts.carrot as number,
-      daisy: seedAmounts.daisy as number,
-      strawberry: seedAmounts.strawberry as number,
-      sunflower: seedAmounts.sunflower as number,
-    },
+    seeds: Object.fromEntries(
+      cropIds.map((crop) => [crop, (seedAmounts[crop] ?? 0) as number]),
+    ) as Record<CropType, number>,
   };
 };
 

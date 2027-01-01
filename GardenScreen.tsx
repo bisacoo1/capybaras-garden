@@ -39,6 +39,7 @@ import {
   DAILY_GIFT_REWARD,
   DAILY_TASKS,
   CROPS,
+  CROP_TYPES_LIST,
   FERTILIZERS,
   FIREWORKS_TICKET_PRICE,
   ANIMAL_REQUESTS,
@@ -337,7 +338,10 @@ const PIXEL_IMAGE_STYLE: ImageStyle & { imageRendering?: 'pixelated' } =
 const CHARACTER_SIZE_TILES = 1.5;
 const HOUSE_DOOR_CELL = { col: 12, row: 2 };
 const HOUSE_OUTSIDE_POSITION = { col: 11.75, row: 2.25 };
-const CROP_ORDER: CropType[] = ['carrot', 'daisy', 'strawberry', 'sunflower'];
+const CROP_ORDER: CropType[] = CROP_TYPES_LIST;
+
+const cropCounts = (fill: (crop: CropType) => number): Record<CropType, number> =>
+  Object.fromEntries(CROP_ORDER.map((crop) => [crop, fill(crop)])) as Record<CropType, number>;
 const FARM_FRUIT_ITEMS = [
   { type: 'apple', label: 'Apple', image: require('./assets_new/farm_lot/items/apple.png') },
   { type: 'orange', label: 'Orange', image: require('./assets_new/farm_lot/items/orange.png') },
@@ -351,7 +355,7 @@ const CHARACTER_POSES: Record<Direction, readonly WardrobePose[]> = {
 };
 const CROP_ART: Record<
   CropType,
-  { seed: number; ripe: number; growth: readonly [number, number, number] }
+  { seed: number; ripe: number; growth: readonly [number, number, number]; swayRipe?: number }
 > = {
   carrot: {
     seed: require('./assets_new/items/seeds_carrot.png'),
@@ -389,6 +393,66 @@ const CROP_ART: Record<
       require('./assets_new/growth/sunflower_3.png'),
     ],
   },
+  cabbage: {
+    seed: require('./assets_new/items/seeds_cabbage.png'),
+    ripe: require('./assets_new/items/cabbage.png'),
+    growth: [
+      require('./assets_new/growth/cabbage_1.png'),
+      require('./assets_new/growth/cabbage_2.png'),
+      require('./assets_new/growth/cabbage_3.png'),
+    ],
+    swayRipe: require('./assets_new/growth/cabbage_3_sway.png'),
+  },
+  corn: {
+    seed: require('./assets_new/items/seeds_corn.png'),
+    ripe: require('./assets_new/items/corn.png'),
+    growth: [
+      require('./assets_new/growth/corn_1.png'),
+      require('./assets_new/growth/corn_2.png'),
+      require('./assets_new/growth/corn_3.png'),
+    ],
+    swayRipe: require('./assets_new/growth/corn_3_sway.png'),
+  },
+  eggplant: {
+    seed: require('./assets_new/items/seeds_eggplant.png'),
+    ripe: require('./assets_new/items/eggplant.png'),
+    growth: [
+      require('./assets_new/growth/eggplant_1.png'),
+      require('./assets_new/growth/eggplant_2.png'),
+      require('./assets_new/growth/eggplant_3.png'),
+    ],
+    swayRipe: require('./assets_new/growth/eggplant_3_sway.png'),
+  },
+  pumpkin: {
+    seed: require('./assets_new/items/seeds_pumpkin.png'),
+    ripe: require('./assets_new/items/pumpkin.png'),
+    growth: [
+      require('./assets_new/growth/pumpkin_1.png'),
+      require('./assets_new/growth/pumpkin_2.png'),
+      require('./assets_new/growth/pumpkin_3.png'),
+    ],
+    swayRipe: require('./assets_new/growth/pumpkin_3_sway.png'),
+  },
+  watermelon: {
+    seed: require('./assets_new/items/seeds_watermelon.png'),
+    ripe: require('./assets_new/items/watermelon.png'),
+    growth: [
+      require('./assets_new/growth/watermelon_1.png'),
+      require('./assets_new/growth/watermelon_2.png'),
+      require('./assets_new/growth/watermelon_3.png'),
+    ],
+    swayRipe: require('./assets_new/growth/watermelon_3_sway.png'),
+  },
+  pineapple: {
+    seed: require('./assets_new/items/seeds_pineapple.png'),
+    ripe: require('./assets_new/items/pineapple.png'),
+    growth: [
+      require('./assets_new/growth/pineapple_1.png'),
+      require('./assets_new/growth/pineapple_2.png'),
+      require('./assets_new/growth/pineapple_3.png'),
+    ],
+    swayRipe: require('./assets_new/growth/pineapple_3_sway.png'),
+  },
 };
 const GOLDEN_CARROT_ART = {
   growth: require('./assets_new/golden_carrot/growth/golden_carrot_3.png'),
@@ -409,7 +473,18 @@ const cropLabel = (crop: CropType, quantity: number) =>
     ? CROPS[crop].label
     : crop === 'strawberry'
       ? 'Strawberries'
-      : `${CROPS[crop].label}s`;
+      : crop === 'corn'
+        ? 'Corn'
+        : `${CROPS[crop].label}s`;
+
+// Squash-and-bounce envelope for a plot that just advanced a growth stage:
+// 0.85 -> 1.08 -> 1 over 250 ms, then settled at 1.
+const bounceScaleAt = (bounceStart: number, now: number): number => {
+  if (!bounceStart) return 1;
+  const t = (now - bounceStart) / 250;
+  if (t < 0 || t >= 1) return 1;
+  return t < 0.5 ? 0.85 + 0.23 * (t / 0.5) : 1.08 - 0.08 * ((t - 0.5) / 0.5);
+};
 
 function atlasTransforms(
   cells: Cell[],
@@ -703,6 +778,32 @@ function GardenCanvas({
   const sunflowerGrowth2 = useImage(CROP_ART.sunflower.growth[1]);
   const sunflowerGrowth3 = useImage(CROP_ART.sunflower.growth[2]);
   const sunflower = useImage(CROP_ART.sunflower.ripe);
+  const cabbageGrowth1 = useImage(CROP_ART.cabbage.growth[0]);
+  const cabbageGrowth2 = useImage(CROP_ART.cabbage.growth[1]);
+  const cabbageGrowth3 = useImage(CROP_ART.cabbage.growth[2]);
+  const cabbageSway = useImage(CROP_ART.cabbage.swayRipe ?? CROP_ART.cabbage.growth[2]);
+  const cornGrowth1 = useImage(CROP_ART.corn.growth[0]);
+  const cornGrowth2 = useImage(CROP_ART.corn.growth[1]);
+  const cornGrowth3 = useImage(CROP_ART.corn.growth[2]);
+  const cornSway = useImage(CROP_ART.corn.swayRipe ?? CROP_ART.corn.growth[2]);
+  const eggplantGrowth1 = useImage(CROP_ART.eggplant.growth[0]);
+  const eggplantGrowth2 = useImage(CROP_ART.eggplant.growth[1]);
+  const eggplantGrowth3 = useImage(CROP_ART.eggplant.growth[2]);
+  const eggplantSway = useImage(CROP_ART.eggplant.swayRipe ?? CROP_ART.eggplant.growth[2]);
+  const pumpkinGrowth1 = useImage(CROP_ART.pumpkin.growth[0]);
+  const pumpkinGrowth2 = useImage(CROP_ART.pumpkin.growth[1]);
+  const pumpkinGrowth3 = useImage(CROP_ART.pumpkin.growth[2]);
+  const pumpkinSway = useImage(CROP_ART.pumpkin.swayRipe ?? CROP_ART.pumpkin.growth[2]);
+  const watermelonGrowth1 = useImage(CROP_ART.watermelon.growth[0]);
+  const watermelonGrowth2 = useImage(CROP_ART.watermelon.growth[1]);
+  const watermelonGrowth3 = useImage(CROP_ART.watermelon.growth[2]);
+  const watermelonSway = useImage(CROP_ART.watermelon.swayRipe ?? CROP_ART.watermelon.growth[2]);
+  const pineappleGrowth1 = useImage(CROP_ART.pineapple.growth[0]);
+  const pineappleGrowth2 = useImage(CROP_ART.pineapple.growth[1]);
+  const pineappleGrowth3 = useImage(CROP_ART.pineapple.growth[2]);
+  const pineappleSway = useImage(CROP_ART.pineapple.swayRipe ?? CROP_ART.pineapple.growth[2]);
+  const ripeSparkle1 = useImage(require('./assets_new/effects/ripe_sparkle_1.png'));
+  const ripeSparkle2 = useImage(require('./assets_new/effects/ripe_sparkle_2.png'));
   const goldenCarrotGrowth = useImage(GOLDEN_CARROT_ART.growth);
   const goldSparkle1 = useImage(GOLDEN_CARROT_ART.sparkle1);
   const goldSparkle2 = useImage(GOLDEN_CARROT_ART.sparkle2);
@@ -728,12 +829,59 @@ function GardenCanvas({
     return () => clearInterval(frameTimer);
   }, []);
 
+  // One 100 ms clock drives the ripe sway (600 ms), sparkle (400 ms), and
+  // stage-change bounce phases computed during render.
+  const [sceneNow, setSceneNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setSceneNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, []);
+  const [stageHistory, setStageHistory] = useState<Record<string, { stage: number; at: number }>>(
+    {},
+  );
+  const [trackedPlots, setTrackedPlots] = useState(plots);
+  if (plots !== trackedPlots) {
+    // Adjusting state during render (React's previous-props pattern): note
+    // the moment each plot enters a new stage so its sprite can bounce.
+    setTrackedPlots(plots);
+    setStageHistory((current) => {
+      const next = { ...current };
+      for (const key of Object.keys(next)) {
+        if (!plots[key]?.crop) delete next[key];
+      }
+      for (const [key, plot] of Object.entries(plots)) {
+        if (!plot?.crop) continue;
+        const previous = next[key];
+        if (!previous || plot.stage < previous.stage) {
+          next[key] = { stage: plot.stage, at: 0 };
+        } else if (plot.stage > previous.stage) {
+          next[key] = { stage: plot.stage, at: Date.now() };
+        }
+      }
+      return next;
+    });
+  }
+
   const renderedSoilTiles = [...PLOT_CELLS, ...gardenSoilTiles];
   const growthImages = {
     carrot: [carrotGrowth1, carrotGrowth2, carrotGrowth3],
     daisy: [daisyGrowth1, daisyGrowth2, daisyGrowth3],
     strawberry: [strawberryGrowth1, strawberryGrowth2, strawberryGrowth3],
     sunflower: [sunflowerGrowth1, sunflowerGrowth2, sunflowerGrowth3],
+    cabbage: [cabbageGrowth1, cabbageGrowth2, cabbageGrowth3],
+    corn: [cornGrowth1, cornGrowth2, cornGrowth3],
+    eggplant: [eggplantGrowth1, eggplantGrowth2, eggplantGrowth3],
+    pumpkin: [pumpkinGrowth1, pumpkinGrowth2, pumpkinGrowth3],
+    watermelon: [watermelonGrowth1, watermelonGrowth2, watermelonGrowth3],
+    pineapple: [pineappleGrowth1, pineappleGrowth2, pineappleGrowth3],
+  };
+  const swayImages: Partial<Record<CropType, ReturnType<typeof useImage>>> = {
+    cabbage: cabbageSway,
+    corn: cornSway,
+    eggplant: eggplantSway,
+    pumpkin: pumpkinSway,
+    watermelon: watermelonSway,
+    pineapple: pineappleSway,
   };
   const grassCells: Cell[] = [];
   const flowerCells: Cell[] = [];
@@ -1008,11 +1156,21 @@ function GardenCanvas({
         if (!crop || stage === undefined || stage < 0 || stage > 2) return null;
         const isRipeGoldenCarrot =
           crop === 'carrot' && stage === 2 && plot.isGolden === true;
+        // Ripe crops sway between the still and sway frames every 600 ms,
+        // offset per plot so the whole field does not move in unison.
+        const swayImage = stage === 2 ? swayImages[crop] : undefined;
+        const showSway =
+          swayImage !== undefined &&
+          ((sceneNow + ((col * 37 + row * 91) % 12) * 100) % 1200) < 600;
         const growth = isRipeGoldenCarrot
           ? goldenCarrotGrowth
-          : growthImages[crop][stage];
+          : showSway
+            ? swayImage
+            : growthImages[crop][stage];
         if (!growth) return null;
-        const size = isRipeGoldenCarrot ? 1.2 : 1;
+        const baseSize = isRipeGoldenCarrot ? 1.2 : 1;
+        const bounceStart = stageHistory[`${col},${row}`]?.at ?? 0;
+        const size = baseSize * bounceScaleAt(bounceStart, sceneNow);
         const inset = (size - 1) / 2;
         return drawImage(
           growth,
@@ -1033,6 +1191,20 @@ function GardenCanvas({
           1.5,
           1.5,
           `golden-sparkles-${col}-${row}`,
+        );
+      })}
+      {plotCells.map(({ col, row }) => {
+        const plot = plots[`${col},${row}`];
+        const isRipeGoldenCarrot =
+          plot?.crop === 'carrot' && plot.stage === 2 && plot.isGolden === true;
+        if (!plot?.crop || plot.stage !== 2 || isRipeGoldenCarrot) return null;
+        return drawImage(
+          Math.floor(sceneNow / 400) % 2 === 0 ? ripeSparkle1 : ripeSparkle2,
+          (col - 0.25) * TILE_SIZE,
+          (row - 0.25) * TILE_SIZE,
+          1.5,
+          1.5,
+          `ripe-sparkles-${col}-${row}`,
         );
       })}
       {sparklePosition &&
@@ -1263,19 +1435,12 @@ export default function GardenScreen({
   const [fertilizerSparklePlotKey, setFertilizerSparklePlotKey] = useState<string | null>(null);
   const [waterFrame, setWaterFrame] = useState<0 | 1>(0);
   const [cropTimerNow, setCropTimerNow] = useState<number | null>(null);
-  const [marketQuantities, setMarketQuantities] = useState<Record<CropType, number>>({
-    carrot: 0,
-    daisy: 0,
-    strawberry: 0,
-    sunflower: 0,
-  });
+  const [marketQuantities, setMarketQuantities] = useState<Record<CropType, number>>(() =>
+    cropCounts(() => 0),
+  );
   const [marketGoldenCarrotQuantity, setMarketGoldenCarrotQuantity] = useState(0);
-  const [seedPurchaseQuantities, setSeedPurchaseQuantities] = useState<Record<CropType, number>>({
-    carrot: 1,
-    daisy: 1,
-    strawberry: 1,
-    sunflower: 1,
-  });
+  const [seedPurchaseQuantities, setSeedPurchaseQuantities] =
+    useState<Record<CropType, number>>(() => cropCounts(() => 1));
   const [marketSaleAnimation, setMarketSaleAnimation] = useState(0);
   const [marketCatHappy, setMarketCatHappy] = useState(false);
   const [seedSellerHappy, setSeedSellerHappy] = useState(false);
@@ -1937,12 +2102,7 @@ export default function GardenScreen({
   const openMarket = () => {
     finishPath();
     const available = useGameStore.getState();
-    setMarketQuantities({
-      carrot: available.harvests.carrot > 0 ? 1 : 0,
-      daisy: available.harvests.daisy > 0 ? 1 : 0,
-      strawberry: available.harvests.strawberry > 0 ? 1 : 0,
-      sunflower: available.harvests.sunflower > 0 ? 1 : 0,
-    });
+    setMarketQuantities(cropCounts((crop) => (available.harvests[crop] > 0 ? 1 : 0)));
     setMarketGoldenCarrotQuantity(available.goldenCarrots > 0 ? 1 : 0);
     changePanel('market');
   };
@@ -2049,7 +2209,7 @@ export default function GardenScreen({
       return;
     }
     playSoundEffect('buy');
-    setMarketQuantities({ carrot: 0, daisy: 0, strawberry: 0, sunflower: 0 });
+    setMarketQuantities(cropCounts(() => 0));
     setMarketGoldenCarrotQuantity(0);
     setMarketSaleAnimation((animation) => animation + 1);
     setMarketCatHappy(true);
@@ -2794,12 +2954,14 @@ export default function GardenScreen({
   };
 
   const deliverRequest = (animal: AnimalId) => {
+    const wantedCrop =
+      useGameStore.getState().animalRequests[animal].crop ?? ANIMAL_REQUESTS[animal].crop;
     const result = submitAnimalRequest(animal);
     if (result.status !== 'delivered') {
       playSoundEffect('error');
       showHint(
         result.status === 'insufficient'
-          ? `Gather ${cropLabel(ANIMAL_REQUESTS[animal].crop, 2)} first.`
+          ? `Gather ${cropLabel(wantedCrop, 2)} first.`
           : 'This animal is preparing its next request.',
       );
       return;
@@ -4650,7 +4812,7 @@ export default function GardenScreen({
                   const total = CROPS[crop].seedPrice * quantity;
                   const insufficientCoins = coins < total;
                   return (
-                    <View key={crop} style={styles.seedShopRow}>
+                    <View key={crop} style={[styles.seedShopRow, locked && styles.lockedCard]}>
                       <View style={styles.seedShopItem}>
                         <PixelIcon source={CROP_ART[crop].seed} style={styles.shopArt} />
                         <View style={styles.shopCopy}>
@@ -4859,16 +5021,16 @@ export default function GardenScreen({
             {panel === 'requests' && (
               <>
                 <Text style={styles.requestIntro}>
-                  Deliver crops (25% bonus + XP) or today's fish request (50% bonus coins). Wen and Jen alternate what they ask for.
+                  Deliver crops (25% bonus + XP) or today's fish request (50% bonus coins). Wen and Jen ask for different crops each visit — only ones you have unlocked.
                 </Text>
                 {ANIMAL_IDS.map((animal) => {
                   const animalInfo = ANIMAL_REQUESTS[animal];
                   const request = animalRequests[animal];
                   const quantity = request.quantity;
-                  const crop = animalInfo.crop;
+                  const crop = request.crop ?? animalInfo.crop;
                   const available = quantity !== null;
                   const canDeliver = quantity !== null && harvests[crop] >= quantity;
-                  const reward = available ? getAnimalRequestReward(animal, quantity) : null;
+                  const reward = available ? getAnimalRequestReward(animal, quantity, crop) : null;
                   const secondsRemaining = cropTimerNow === null
                     ? 0
                     : Math.ceil(
@@ -5089,7 +5251,7 @@ export default function GardenScreen({
           const animal = profileAnimal;
           const animalInfo = ANIMAL_REQUESTS[animal];
           const request = animalRequests[animal];
-          const crop = animalInfo.crop;
+          const crop = request.crop ?? animalInfo.crop;
           const cropQuantity = request.quantity;
           const fishRequest = todaysFishRequest(animal);
           const hearts = getAnimalFriendshipHearts(request.deliveries);
@@ -5128,8 +5290,8 @@ export default function GardenScreen({
                       Harvested: {harvests[crop]} / {cropQuantity}
                     </Text>
                     <Text style={styles.requestReward}>
-                      Reward: {getAnimalRequestReward(animal, cropQuantity).coins} coins +{' '}
-                      {getAnimalRequestReward(animal, cropQuantity).xp} XP
+                      Reward: {getAnimalRequestReward(animal, cropQuantity, crop).coins} coins +{' '}
+                      {getAnimalRequestReward(animal, cropQuantity, crop).xp} XP
                     </Text>
                   </>
                 ) : fishRequest ? (
