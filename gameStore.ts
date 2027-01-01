@@ -34,7 +34,6 @@ import {
   GUARD_DOG_FEED_PRICE,
   purchaseGardenItem,
   purchaseSeeds,
-  purchaseEventTicket,
   refreshAnimalRequests as refreshAnimalRequestState,
   refreshDailyProgressState,
   restorePetCare,
@@ -262,10 +261,6 @@ type GameState = {
   buyFertilizerWithGems: (fertilizer: FertilizerType) => 'bought' | 'locked' | 'poor';
   buySoilTile: () => 'bought' | 'poor';
   buyFenceSegment: () => 'bought' | 'poor';
-  buyEventTicket: () => 'bought' | 'poor' | 'invalid';
-  applyEventTicketSpend: (amount: number) => void;
-  applyEventTicketConversion: () => void;
-  consumeEventTicket: () => boolean;
   placeSoilTile: (
     cell: GardenCell,
     blockedCells?: readonly GardenCell[],
@@ -919,24 +914,6 @@ export const useGameStore = create<GameState>()(
           set({ coins: purchase.coins, fenceInventory: purchase.inventory });
         }
         return purchase.result;
-      },
-      buyEventTicket: () => {
-        const state = get();
-        const purchase = purchaseEventTicket(state.coins, state.eventTickets);
-        if (purchase.result === 'bought') {
-          set({ coins: purchase.coins, eventTickets: purchase.inventory });
-        }
-        return purchase.result;
-      },
-      applyEventTicketSpend: (amount) => {
-        if (!Number.isSafeInteger(amount) || amount < 0) return;
-        set((state) => ({ coins: Math.max(0, state.coins - amount) }));
-      },
-      applyEventTicketConversion: () => set({ eventTickets: 0 }),
-      consumeEventTicket: () => {
-        if (get().eventTickets <= 0) return false;
-        set((state) => ({ eventTickets: Math.max(0, state.eventTickets - 1) }));
-        return true;
       },
       placeSoilTile: (cell, blockedCells = []) => {
         const state = get();
