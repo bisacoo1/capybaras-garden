@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Animated, Image, Platform, StyleSheet, View } from 'react-native';
 import { NEW_YEAR_GARDEN_ASSETS } from './newYearAssets';
 
@@ -15,7 +15,7 @@ export default function SnowConfettiOverlay({
   width: number;
   height: number;
 }) {
-  const offset = useRef(new Animated.Value(0)).current;
+  const [offset] = useState(() => new Animated.Value(0));
   const tileHeight = (width * OVERLAY_HEIGHT) / OVERLAY_WIDTH;
   const copies = useMemo(
     () => Math.max(2, Math.ceil(height / tileHeight) + 1),
