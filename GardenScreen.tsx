@@ -96,8 +96,6 @@ import { setWebChromeColor } from './webChrome';
 import SeatPickerModal from './SeatPickerModal';
 import { fetchMySeats } from './eventTickets';
 import { LAND_PARCELS, OBSTACLES } from './landRules';
-import Snowfall from './Snowfall';
-import SnowConfettiOverlay from './SnowConfettiOverlay';
 import MidnightCelebration from './MidnightCelebration';
 import FishingScreen from './FishingScreen';
 import MusicVolumeControl from './MusicVolumeControl';
@@ -583,100 +581,68 @@ function GardenCanvas({
 }) {
   // Match the mobile browser chrome to the garden's top edge (grass/snow).
   useEffect(() => {
-    setWebChromeColor(
-      newYearTheme ? '#a5adc3' : winterTheme ? '#f0f7ff' : '#98cc5c',
-    );
-  }, [newYearTheme, winterTheme]);
+    setWebChromeColor(newYearTheme ? '#a5adc3' : '#98cc5c');
+  }, [newYearTheme]);
 
   const grass = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.grass
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/grass.png')
     : require('./assets_new/tiles/grass.png'));
   const flowers = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.flowers
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/grass_flowers.png')
     : require('./assets_new/tiles/grass_flowers.png'));
   const soilDry = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.soilDry
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/soil_dry.png')
     : require('./assets_new/tiles/soil_dry.png'));
   const soilWet = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.soilWet
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/soil_wet.png')
     : require('./assets_new/tiles/soil_wet.png'));
   const stonePath = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.stonePath
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/stone_path.png')
     : require('./assets_new/tiles/stone_path.png'));
   const water1 = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.water1
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/water_1.png')
     : require('./assets_new/tiles/water_1.png'));
   const water2 = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.water2
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/water_2.png')
     : require('./assets_new/tiles/water_2.png'));
   const pondTopLeft = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondTopLeft
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_corner_top_left.png')
     : require('./assets_new/tiles/pond_corner_top_left.png'));
   const pondTopRight = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondTopRight
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_corner_top_right.png')
     : require('./assets_new/tiles/pond_corner_top_right.png'));
   const pondBottomLeft = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondBottomLeft
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_corner_bottom_left.png')
     : require('./assets_new/tiles/pond_corner_bottom_left.png'));
   const pondBottomRight = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondBottomRight
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_corner_bottom_right.png')
     : require('./assets_new/tiles/pond_corner_bottom_right.png'));
   const pondTop = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondTop
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_edge_top.png')
     : require('./assets_new/tiles/pond_edge_top.png'));
   const pondBottom = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondBottom
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_edge_bottom.png')
     : require('./assets_new/tiles/pond_edge_bottom.png'));
   const pondLeft = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondLeft
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_edge_left.png')
     : require('./assets_new/tiles/pond_edge_left.png'));
   const pondRight = useImage(
     newYearTheme
     ? NEW_YEAR_TILE_ASSETS.pondRight
-    : winterTheme
-    ? require('./assets_new/winter_garden/tiles/pond_edge_right.png')
     : require('./assets_new/tiles/pond_edge_right.png'));
   const house = useImage(
     newYearTheme
@@ -1389,14 +1355,10 @@ function CharacterLayer({
 }
 
 export default function GardenScreen({
-  snowEnabled,
-  onToggleSnow,
   onPreviewMusicVolume,
   onOpenTutorial,
   onOpenEvents,
 }: {
-  snowEnabled: boolean;
-  onToggleSnow: (enabled: boolean) => void;
   onOpenTutorial: () => void;
   onPreviewMusicVolume: (volume: number) => void;
   onOpenEvents: () => void;
@@ -3298,11 +3260,6 @@ export default function GardenScreen({
           </Text>
         </View>
       ))}
-      {newYearTheme ? (
-        <SnowConfettiOverlay width={width} height={height} />
-      ) : (
-        snowEnabled && <Snowfall width={width} height={height} />
-      )}
       {newYearTheme && (
         <View
           pointerEvents="none"
@@ -5199,14 +5156,6 @@ export default function GardenScreen({
                   }}
                 />
                 <SettingRow
-                  label="Snow"
-                  enabled={snowEnabled}
-                  onToggle={(enabled) => {
-                    playSoundEffect('button_tap');
-                    onToggleSnow(enabled);
-                  }}
-                />
-                <SettingRow
                   label="Christmas farm decorations"
                   enabled={settings.christmasThemeEnabled}
                   onToggle={(enabled) => {
@@ -5500,7 +5449,6 @@ export default function GardenScreen({
         <FriendGardenVisitModal
           friend={visitedFriend}
           visitorId={signedInUserId}
-          snowEnabled={snowEnabled}
           onClose={() => setVisitedFriend(null)}
           onCropCollected={collectFriendCrop}
         />
@@ -5640,13 +5588,11 @@ export default function GardenScreen({
 function FriendGardenVisitModal({
   friend,
   visitorId,
-  snowEnabled,
   onClose,
   onCropCollected,
 }: {
   friend: { user_id: string; nickname: string };
   visitorId: string;
-  snowEnabled: boolean;
   onClose: () => void;
   onCropCollected: (crop: CropType) => void;
 }) {
@@ -5879,11 +5825,6 @@ function FriendGardenVisitModal({
               {loading ? `Visiting ${friend.nickname}'s garden…` : message}
             </Text>
           </View>
-        )}
-        {newYearTheme ? (
-          <SnowConfettiOverlay width={width} height={height} />
-        ) : (
-          snowEnabled && <Snowfall width={width} height={height} />
         )}
         {garden && (
           <View
