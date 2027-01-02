@@ -2,22 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAssets } from 'expo-asset';
 import {
   Animated,
+  Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
+  type ImageStyle,
 } from 'react-native';
-import {
-  Atlas,
-  Canvas,
-  FilterMode,
-  MipmapMode,
-  Skia,
-  useImage,
-} from '@shopify/react-native-skia';
 import { HERO_DRAW_ANIMATION, HERO_DRAW_CARDS, HERO_DRAW_GOLD_ANIMATION, HERO_DRAW_ITEMS, HERO_DRAW_PRELOADS, HERO_DRAW_UI, HERO_LOBBY, HERO_REVEAL_ASSETS } from './heroDrawAssets';
 import { getHeroDrawGemCost, HERO_DROP_RATES } from './heroDrawRules';
 import { useHeroDrawStore, type HeroDrawResult, type HeroDrawReward } from './heroDrawStore';
@@ -27,10 +22,17 @@ import type { HeroId } from './heroIds';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStarPassStore } from './starPassStore';
 
-const SAMPLING = { filter: FilterMode.Nearest, mipmap: MipmapMode.None };
 const HERO_POWER_FRAMES = ['power_1', 'power_2', 'power_3', 'power_4'] as const;
 const heroLabel = (hero: string | null) =>
   hero === 'mochi_thunder' ? 'Thunder Mochi' : 'Moon Witch Plum';
+
+// Keep static event art off separate Skia canvases to avoid exhausting mobile
+// WebGL contexts (same rule as GardenScreen.PixelIcon / StarPassUI.SpImage).
+// This panel mounts dozens of sprites at once; one <Canvas> per sprite used to
+// knock out both this screen's background and the garden's main Skia canvas,
+// leaving a white lobby and, after pressing Back, a solid-green garden.
+const PIXEL_IMAGE_STYLE: ImageStyle & { imageRendering?: 'pixelated' } =
+  Platform.OS === 'web' ? { imageRendering: 'pixelated' } : {};
 
 function PixelImage({
   source,
@@ -45,36 +47,61 @@ function PixelImage({
   fit?: 'contain' | 'cover';
   sourceRect?: readonly [number, number, number, number];
 }) {
-  const image = useImage(source);
-  if (!image) return <View style={{ width, height }} />;
-  const [sourceX, sourceY, sourceWidth, sourceHeight] = sourceRect ?? [
-    0,
-    0,
-    image.width(),
-    image.height(),
-  ];
+  const [measured, setMeasured] = useState<{
+    source: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  if (!sourceRect) {
+    return (
+      <Image
+        source={source}
+        resizeMode={fit}
+        style={[PIXEL_IMAGE_STYLE, { width, height }]}
+      />
+    );
+  }
+  // Cropped sprite (hero faces on reward cards): show only sourceRect by
+  // positioning the full image inside an overflow-hidden box.
+  const [sourceX, sourceY, sourceWidth, sourceHeight] = sourceRect;
+  const natural =
+    measured?.source === source ? measured : null;
+  if (!natural) {
+    return (
+      <Image
+        source={source}
+        resizeMode="contain"
+        onLoad={(event) => {
+          const loaded = event.nativeEvent.source;
+          if (loaded?.width && loaded?.height) {
+            setMeasured({ source, width: loaded.width, height: loaded.height });
+          }
+        }}
+        style={[PIXEL_IMAGE_STYLE, { width, height, opacity: 0 }]}
+      />
+    );
+  }
   const scale =
     fit === 'cover'
       ? Math.max(width / sourceWidth, height / sourceHeight)
       : Math.min(width / sourceWidth, height / sourceHeight);
-  const drawnWidth = sourceWidth * scale;
-  const drawnHeight = sourceHeight * scale;
   return (
-    <Canvas style={{ width, height }}>
-      <Atlas
-        image={image}
-        sprites={[Skia.XYWHRect(sourceX, sourceY, sourceWidth, sourceHeight)]}
-        transforms={[
-          Skia.RSXform(
-            scale,
-            0,
-            (width - drawnWidth) / 2,
-            (height - drawnHeight) / 2,
-          ),
+    <View style={{ width, height, overflow: 'hidden' }}>
+      <Image
+        source={source}
+        resizeMode="stretch"
+        style={[
+          PIXEL_IMAGE_STYLE,
+          {
+            position: 'absolute',
+            width: natural.width * scale,
+            height: natural.height * scale,
+            left: (width - sourceWidth * scale) / 2 - sourceX * scale,
+            top: (height - sourceHeight * scale) / 2 - sourceY * scale,
+          },
         ]}
-        sampling={SAMPLING}
       />
-    </Canvas>
+    </View>
   );
 }
 
@@ -120,7 +147,8 @@ const rewardAsset = (reward: HeroDrawReward) => {
 
 const cardFace = (reward: HeroDrawReward) => {
   if (reward.kind === 'hero') return HERO_DRAW_CARDS.hero;
-  if (reward.kind === 'super_fertilizer' || reward.quantity === 2000) return HERO_DRAW_CARDS.rare;
+  // >= 2000 also covers duplicate heroes, which the server converts to 20,000 coins.
+  if (reward.kind === 'super_fertilizer' || reward.quantity >= 2000) return HERO_DRAW_CARDS.rare;
   return HERO_DRAW_CARDS.common;
 };
 
@@ -207,8 +235,27 @@ function HeroDrawLobby({
   const dailyDiscount = tickets === 0 && info?.discountAvailable === true;
   const singleCost = getHeroDrawGemCost(1, tickets, info?.discountAvailable === true);
   const tenCost = getHeroDrawGemCost(10, tickets, false);
+  const tenTickets = Math.min(tickets, 10);
+  const tenCostLabel = tenTickets && tenCost
+    ? `${tenTickets} ticket${tenTickets === 1 ? '' : 's'} + ${tenCost.toLocaleString()} gems`
+    : tenTickets
+      ? `${tenTickets} tickets`
+      : `${tenCost.toLocaleString()} gems`;
   const singleImage = dailyDiscount ? HERO_LOBBY.drawOneDaily : HERO_LOBBY.drawOne;
   const canInteract = info?.isLive === true && !loading && preloaded;
+  const drawTap = (count: 1 | 10) => {
+    if (canInteract) {
+      onDraw(count);
+      return;
+    }
+    onNotice(
+      preloadError
+        ? 'Event art could not be loaded. Close and reopen the event to try again.'
+        : loading
+          ? 'Checking event time with the server…'
+          : 'Preparing event art…',
+    );
+  };
   return (
     <View style={styles.conceptStage}>
       <StageImage source={HERO_LOBBY.back} x={32} y={28} width={220} height={142} onPress={onClose} accessibilityLabel="Back to garden" />
@@ -267,13 +314,13 @@ function HeroDrawLobby({
 
       <StageImage source={HERO_LOBBY.ticketTag} x={1210} y={759} width={600} height={112} />
       <Text pointerEvents="none" style={styles.dailyDiscountNote}>First paid 1X draw daily · resets 00:00 Asia/Manila</Text>
-      <StageImage source={singleImage} x={880} y={878} width={620} height={164} onPress={() => canInteract && onDraw(1)} accessibilityLabel={dailyDiscount ? 'Draw once for 75 gems' : tickets ? 'Draw once using 1 Hero Ticket' : 'Draw once for 150 gems'} />
+      <StageImage source={singleImage} x={880} y={878} width={620} height={164} onPress={() => drawTap(1)} accessibilityLabel={dailyDiscount ? 'Draw once for 75 gems' : tickets ? 'Draw once using 1 Hero Ticket' : 'Draw once for 150 gems'} />
       <View pointerEvents="none" style={[styles.priceCover, { left: 1015, top: 930, width: 385, backgroundColor: '#4595cc' }]}>
         <Text style={styles.drawPriceText}>{tickets ? `${Math.min(tickets, 1)} ticket · 1X` : `${singleCost.toLocaleString()} gems · 1X`}</Text>
       </View>
-      <StageImage source={HERO_LOBBY.drawTen} x={1510} y={878} width={620} height={164} onPress={() => canInteract && onDraw(10)} accessibilityLabel={`Draw ten, ${tickets ? `${Math.min(tickets, 10)} tickets and ${tenCost} gems` : '1,350 gems'}`} />
+      <StageImage source={HERO_LOBBY.drawTen} x={1510} y={878} width={620} height={164} onPress={() => drawTap(10)} accessibilityLabel={`Draw ten, ${tenCostLabel}`} />
       <View pointerEvents="none" style={[styles.priceCover, { left: 1640, top: 930, width: 405, backgroundColor: '#e69a27' }]}>
-        <Text style={styles.drawPriceText}>{tickets ? `${Math.min(tickets, 10)} ticket${Math.min(tickets, 10) === 1 ? '' : 's'} + ${tenCost} gems` : '1,350 gems'} · 10X</Text>
+        <Text style={styles.drawPriceText}>{tenCostLabel} · 10X</Text>
       </View>
       <Pressable onPress={onToggleSkip} style={styles.skipToggle} accessibilityRole="button" accessibilityLabel={`Skip draw animation ${skipAnimation ? 'on' : 'off'}`}>
         <PixelImage source={HERO_LOBBY.skip} width={230} height={98} />
@@ -306,7 +353,6 @@ export default function HeroDrawPanel({
   const busy = useHeroDrawStore((state) => state.busy);
   const error = useHeroDrawStore((state) => state.error);
   const refresh = useHeroDrawStore((state) => state.refresh);
-  const tick = useHeroDrawStore((state) => state.tick);
   const draw = useHeroDrawStore((state) => state.draw);
   const buyTickets = useHeroDrawStore((state) => state.buyTickets);
   const clearError = useHeroDrawStore((state) => state.clearError);
@@ -355,15 +401,12 @@ export default function HeroDrawPanel({
       void refresh();
     }
   }, [refresh, visible]);
+  // GardenScreen already ticks the shared store every second; only poll here.
   useEffect(() => {
     if (!visible) return undefined;
-    const timer = setInterval(tick, 1000);
     const statusTimer = setInterval(() => void refresh(), 60_000);
-    return () => {
-      clearInterval(timer);
-      clearInterval(statusTimer);
-    };
-  }, [refresh, tick, visible]);
+    return () => clearInterval(statusTimer);
+  }, [refresh, visible]);
   useEffect(() => {
     if (page !== 'drawing') return undefined;
     let frame = 0;
@@ -613,7 +656,9 @@ export default function HeroDrawPanel({
                   <>
                     <Text style={styles.dialogCopy}>
                       {ticketOffer
-                        ? `Your ${info?.tickets ?? 0} tickets will be used first. Buy a ticket or ticket bundle, or use ${gemCost} gems for the remaining draws.`
+                        ? (info?.tickets ?? 0) > 0
+                          ? `Your ${info?.tickets ?? 0} ticket${(info?.tickets ?? 0) === 1 ? '' : 's'} will be used first. Buy a ticket or ticket bundle, or use ${gemCost} gems for the remaining draws.`
+                          : `Buy a Hero Ticket or ticket bundle, or use ${gemCost} gems for ${drawCount} draw${drawCount === 1 ? '' : 's'}.`
                         : ticketsToUse
                           ? `Spend ${ticketsToUse} ticket${ticketsToUse === 1 ? '' : 's'}${gemCost ? ` and ${gemCost} gems` : ''} for ${drawCount} draw${drawCount === 1 ? '' : 's'}?`
                           : `Spend ${gemCost} gems for ${drawCount} draw${drawCount === 1 ? '' : 's'}?`}
@@ -680,7 +725,7 @@ export default function HeroDrawPanel({
                 {HERO_DROP_RATES.map(({ label, rate }) => (
                   <Text key={label} style={styles.rateLine}>{label} — {rate}%</Text>
                 ))}
-                <Text style={styles.helper}>14-day event. Tickets are used first. The first paid single draw each Asia/Manila day costs 75 gems. Each draw is independent; there is no guarantee or pity system.</Text>
+                <Text style={styles.helper}>14-day event. Tickets are used first. The first paid single draw each Asia/Manila day costs 75 gems. Each draw is independent; there is no guarantee or pity system. If you draw a hero you already own, it becomes 20,000 coins instead.</Text>
                 <Pressable onPress={() => setRatesOpen(false)} style={styles.confirmButton}>
                   <Text style={styles.buttonText}>Close</Text>
                 </Pressable>
