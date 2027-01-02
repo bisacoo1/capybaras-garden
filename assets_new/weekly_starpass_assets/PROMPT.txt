@@ -1,0 +1,119 @@
+Add the weekly "Star Pass" to Capybara's Garden (React Native, Expo, Supabase, landscape).
+This replaces the monthly Starbloom Pass if you already added it. Put the files in assets/starpass/.
+
+SCREEN FLOW
+Garden HUD btn_pass -> PASS HUB (Rewards tab) -> btn_purchase -> OFFER SCREEN
+- Only the Purchase Pass button opens the offer screen. It slides up over the hub (250 ms).
+- The offer screen shows only the current week: its background, colors, outfits, decor and frame.
+  The other weeks appear automatically when their dates start.
+- btn_back returns to the hub on the same tab.
+- After a successful purchase: confirm popup -> buy -> play unlock_premium.mp3 -> return to the Rewards tab,
+  where the Pass row is now unlocked and claimable slots pulse.
+- Not enough gems: show "Not enough gems" and stay on the offer screen.
+- Star Pass owners still see the button, labelled "Upgrade". On the offer screen the Star Pass panel shows
+  "Owned" and the Premium price is 1,000. Premium owners do not see the button.
+
+FILES
+weeks/w1_starbloom, w2_sakura, w3_ocean, w4_honey, each with:
+  background.png (1920x1080), emblem.png, frame.png (profile frame), decor.png (garden item)
+  outfit/normal/dress/<pose>.png and head/<pose>.png
+  outfit/deluxe/dress/<pose>.png and head/<pose>.png
+  icons/ (shop icons for the 4 outfit pieces)
+ui/panel_normal.png, panel_premium.png, nameplate.png, btn_buy_normal.png, btn_buy_premium.png,
+ui/btn_gift.png, btn_back.png, btn_info.png, gem_pill.png, plus the reward track pieces
+(slot_*.png, lock, check, level_node*, level_bar_*, btn_pass, btn_claim_all, btn_tasks, pass_point)
+ui/hub/*.png (pass hub pieces)
+sfx/level_up.mp3, unlock_premium.mp3
+Outfits use the same 384x384 canvas and pose names as the other outfits and fit both capybaras.
+
+SCHEDULE (Asia/Manila, server time)
+W1 Starbloom: Jan 2 - Jan 10, 2027
+W2 Sakura:    Jan 11 - Jan 17
+W3 Ocean:     Jan 18 - Jan 24
+W4 Honey:     Jan 25 - Jan 31
+Each week ends Sunday 23:59. Keep themes, dates, prices and rewards in database tables.
+If no new week is set, show "New Star Pass coming soon". Do not restart an old week by itself.
+
+TIERS
+Free: the free reward track only.
+Star Pass, 1,000 gems: premium track, +20% pass points, normal outfit set
+  (headpiece at once, dress at level 15).
+Premium Star Pass, 2,000 gems: everything in Star Pass, plus instant +5 levels, +30% points in total
+  (instead of +20%), deluxe outfit set (headpiece at once, dress at level 15), garden decor at level 10,
+  profile frame at level 15.
+A Star Pass owner can upgrade to Premium for 1,000 gems.
+
+LEVELS AND TASKS
+15 levels, 100 points each. Points are reset every week.
+Daily, 3 tasks (40 + 30 + 30). Weekly, 3 tasks of 300 points. Use only features the player has unlocked.
+
+REWARDS (two rows: Free, and Pass for Star Pass or Premium owners)
+Level : Free                 | Pass
+ 1    : 200 coins            | normal headpiece (Premium also gets the deluxe headpiece)
+ 2    : 2 carrot seeds       | 500 coins
+ 3    : 500 coins            | 3 basic fertilizer
+ 4    : 1 basic fertilizer   | 30 Star Tokens
+ 5    : 10 gems              | 50 gems
+ 6    : 300 coins            | 1,000 coins
+ 7    : 10 Star Tokens       | 3 basic fertilizer
+ 8    : 3 carrot seeds       | 30 Star Tokens
+ 9    : 500 coins            | 1,000 coins
+ 10   : 20 Star Tokens       | 100 gems (+ garden decor for Premium)
+ 11   : 2 basic fertilizer   | 1,000 coins
+ 12   : 15 gems              | 40 Star Tokens
+ 13   : 800 coins            | 2,000 coins
+ 14   : 20 Star Tokens       | 1 super fertilizer
+ 15   : 2,000 coins          | outfit dress + 200 gems + 50 Star Tokens (+ frame and deluxe dress for Premium)
+
+OFFER SCREEN (1920x1080 canvas, scaled to fit)
+- Background of the current week. Top left: btn_back, "STAR PASS", countdown "6d 19h", btn_info.
+- Top right: gem_pill with the player's gems.
+- Left panel_normal at (60,250): benefits list, price button, btn_gift.
+- Center: the player's capybara wearing the deluxe set, 768x768, gently breathing. nameplate under it with
+  the outfit name. Tapping the nameplate switches between normal and deluxe.
+- Right panel_premium at (1320,180): benefits list, icons of the level-15 rewards, price button, btn_gift.
+- After buying, play unlock_premium.mp3 and open the PASS HUB.
+
+GIFTING
+btn_gift lets the player buy either pass for a friend from the friends list. The friend gets it in their
+mailbox. Block it if the friend already owns that tier or the week has less than 24 hours left.
+
+SERVER RULES
+- Buying, gifting, upgrading and claiming are database functions in one transaction each.
+- The app can only read points, level, ownership and claims. The server adds points after checking the action.
+- When a week ends, auto-grant earned but unclaimed rewards, then start the new week.
+- Outfits, decor and frames already earned are kept forever. Old weeks' items are not sold again.
+
+PASS HUB (the main screen, opened by btn_pass; art in ui/hub/, add all text in code)
+Common: btn_back, "STAR PASS", btn_help, btn_preview, countdown; Star Token and gem pills top right.
+Left tabs: Rewards, Tasks, Privileges, Shop, Growth (tab / tab_selected, red_dot when something is claimable).
+Bottom left: btn_prize_pool (list of every reward this week) and btn_leaderboard.
+
+Rewards tab
+- Center: the player's capybara wearing the featured set, its name, and btn_check (try it on).
+- header_plate with level_badge, week name, points "0/100" and btn_plus (buy 1 level for 150 gems, confirm first).
+- Level columns with column_header, row_free above row_pass, 5 visible, swipe for all 15.
+- Slots reward_free / reward_pass / reward_claimable; lock_small or check_small on top. Tap a slot to claim
+  it or to see the item.
+- btn_claim_all claims everything claimable. btn_purchase opens the offer screen (see SCREEN FLOW).
+Tasks tab: list_row per task with mini bar, points, btn_go (jumps to that activity) or btn_task_claim.
+  "Task refresh" swaps one unfinished daily task for another (Star Pass 1 per day, Premium 3).
+Privileges tab: table comparing Free, Star Pass and Premium (rules in TIERS). Task refresh per day: 0 / 1 / 3.
+Shop tab: shop_card grid, paid with Star Tokens, weekly limits:
+  super fertilizer 30 (x3), 5 carrot seeds 10 (x10), 1,000 coins 40 (x5), 50 gems 80 (x2),
+  this week's garden decor 250 (x1), 5 fertilizer 25 (x5). Tokens carry over to the next week.
+Growth tab: lifetime pass levels. 15: 2,000 coins; 30: 100 gems; 60: 5 super fertilizer; 100: 500 gems.
+Leaderboard: this week's pass points among friends only, top 3 use rank_1..3. No rewards for rank.
+Star Tokens, level buying, shop purchases and growth claims follow the SERVER RULES above.
+
+GARDEN HUD BUTTON (art in ui/hud/; use this instead of ui/btn_pass.png)
+- btn_pass_<week>.png at 160x160 on the right side of the garden, below the top bar, above other HUD icons.
+  It changes by itself to the current week's version.
+- timer_pill under it with the time left ("6d 23h"), text drawn in code.
+- tag_new on its top-right corner until the player opens this week's pass once (save the week id seen).
+  Bounce the tag gently.
+- tag_last_day replaces it during the final 24 hours, if the pass level is below 15.
+- red_dot instead of a tag when something is claimable.
+- shine_1..4 over the button at 12 fps, once every 3 seconds.
+- When a new week starts, show a one-time popup after the Daily Gifts: the week's name, the featured set on
+  the player's capybara, "View" (opens the hub) and "Later". Never over the tutorial or maintenance screen.
