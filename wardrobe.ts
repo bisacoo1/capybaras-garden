@@ -1,5 +1,6 @@
 import outfitData from './assets_new/wardrobe/outfits.json' with { type: 'json' };
 import { isNewYearSeason } from './seasonalTheme';
+import { STAR_PASS_BOY_ITEMS } from './starPassCatalog';
 
 export const WARDROBE_SLOTS = ['body', 'neck', 'face', 'head'] as const;
 
@@ -16,10 +17,15 @@ export type WardrobeItem = {
   price: number;
   currency: 'coins' | 'gems';
   seasonal?: 'newyear';
+  // Reward items (Star Pass) are never sold in the regular wardrobe shop.
+  rewardOnly?: boolean;
 };
 export type EquippedOutfits = Record<WardrobeSlot, string | null>;
 
-export const WARDROBE_OUTFITS = outfitData as WardrobeItem[];
+export const WARDROBE_OUTFITS = [
+  ...(outfitData as WardrobeItem[]),
+  ...STAR_PASS_BOY_ITEMS,
+];
 const wardrobeItemsById = new Map(WARDROBE_OUTFITS.map((item) => [item.id, item]));
 
 export const getWardrobeItem = (id: string) => wardrobeItemsById.get(id);
@@ -30,6 +36,7 @@ export const isWardrobeItemOnSale = (
   item: WardrobeItem,
   now: Date | number = new Date(),
 ) => {
+  if (item.rewardOnly) return false;
   if (item.seasonal !== 'newyear') return true;
   return isNewYearSeason(now);
 };
@@ -63,6 +70,9 @@ export const purchaseWardrobeItem = (
 ): { result: 'bought' | 'owned' | 'poor'; ownedItems: string[]; coins: number; gems: number } => {
   if (ownedItems.includes(item.id)) {
     return { result: 'owned', ownedItems: [...ownedItems], coins, gems };
+  }
+  if (item.rewardOnly) {
+    return { result: 'poor', ownedItems: [...ownedItems], coins, gems };
   }
   const balance = item.currency === 'gems' ? gems : coins;
   if (!Number.isSafeInteger(balance) || balance < item.price) {

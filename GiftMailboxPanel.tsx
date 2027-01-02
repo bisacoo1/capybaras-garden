@@ -17,6 +17,9 @@ import { describeFriendGiftError, getFriendGiftMessage } from './friendGifts';
 import { getGameSaveSnapshot, useGameStore, type FriendGiftContents } from './gameStore';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 import { playSoundEffect } from './soundEffects';
+import { useStarPassStore, type StarPassGift } from './starPassStore';
+import { STAR_PASS_WEEK_ASSETS } from './starPassAssets';
+import { getStarPassWeekById } from './starPassRules';
 
 type FriendGift = FriendGiftContents & {
   gift_id: string;
@@ -89,8 +92,11 @@ export default function GiftMailboxPanel({
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!configured);
   const [gifts, setGifts] = useState<FriendGift[]>([]);
+  const [starPassGifts, setStarPassGifts] = useState<StarPassGift[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [busyGiftId, setBusyGiftId] = useState<string | null>(null);
+  const [busyStarPassGiftId, setBusyStarPassGiftId] = useState<string | null>(null);
+  const [starPassNotice, setStarPassNotice] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [claimedGift, setClaimedGift] = useState<FriendGift | null>(null);
   const [claimModalOpacity] = useState(() => new Animated.Value(0));
@@ -127,6 +133,8 @@ export default function GiftMailboxPanel({
       requestId.current += 1;
       setUser(nextUser);
       setGifts([]);
+      setStarPassGifts([]);
+      setStarPassNotice('');
       setErrorMessage('');
       setAuthReady(true);
     };
@@ -157,18 +165,35 @@ export default function GiftMailboxPanel({
     }
     setRefreshing(true);
     setErrorMessage('');
+    let nextGifts: FriendGift[] = [];
+    let nextStarPassGifts: StarPassGift[] = [];
+    let friendError: unknown = null;
+    let starPassError: unknown = null;
     try {
       const { data, error } = await getSupabaseClient().rpc('list_my_friend_gifts');
       if (error) throw new Error(error.message);
-      const nextGifts = data.map(parseGift);
-      if (currentRequest !== requestId.current) return;
-      setGifts(nextGifts);
-      onPendingChange(nextGifts.length);
+      nextGifts = (data ?? []).map(parseGift);
     } catch (error) {
-      if (currentRequest === requestId.current) setErrorMessage(describeFriendGiftError(error));
-    } finally {
-      if (currentRequest === requestId.current) setRefreshing(false);
+      friendError = error;
     }
+    try {
+      const { data, error } = await getSupabaseClient().rpc('star_pass_list_gifts');
+      if (error) throw new Error(error.message);
+      nextStarPassGifts = (data ?? []) as StarPassGift[];
+    } catch (error) {
+      starPassError = error;
+    }
+    if (currentRequest !== requestId.current) return;
+    if (friendError && starPassError) {
+      setErrorMessage(describeFriendGiftError(friendError));
+    } else {
+      setGifts(nextGifts);
+      setStarPassGifts(nextStarPassGifts);
+      onPendingChange(nextGifts.length + nextStarPassGifts.length);
+      if (friendError) setErrorMessage(describeFriendGiftError(friendError));
+      else if (starPassError) setErrorMessage(describeFriendGiftError(starPassError));
+    }
+    if (currentRequest === requestId.current) setRefreshing(false);
   }, [onPendingChange, user]);
 
   useEffect(() => {
@@ -219,7 +244,7 @@ export default function GiftMailboxPanel({
 
       const remaining = gifts.filter((entry) => entry.gift_id !== gift.gift_id);
       setGifts(remaining);
-      onPendingChange(remaining.length);
+      onPendingChange(remaining.length + starPassGifts.length);
       playSoundEffect('gift_open');
       setClaimedGift(gift);
     } catch (error) {
@@ -229,7 +254,27 @@ export default function GiftMailboxPanel({
     }
   };
 
-  if (!authReady || refreshing && !gifts.length && !errorMessage) {
+  const claimStarPassGift = async (giftId: string) => {
+    if (!user || busyStarPassGiftId) return;
+    setBusyStarPassGiftId(giftId);
+    setErrorMessage('');
+    setStarPassNotice('');
+    try {
+      const result = await useStarPassStore.getState().claimGift(giftId);
+      if (!result.ok) throw new Error(result.message);
+      const remaining = starPassGifts.filter((entry) => entry.gift_id !== giftId);
+      setStarPassGifts(remaining);
+      onPendingChange(gifts.length + remaining.length);
+      setStarPassNotice('Star Pass claimed! Open the Pass Hub to see your rewards.');
+      playSoundEffect('gift_open');
+    } catch (error) {
+      setErrorMessage(describeError(error));
+    } finally {
+      setBusyStarPassGiftId(null);
+    }
+  };
+
+  if (!authReady || refreshing && !gifts.length && !starPassGifts.length && !errorMessage) {
     return (
       <View style={styles.loading}>
         <ActivityIndicator color="#8b5135" />
@@ -255,7 +300,9 @@ export default function GiftMailboxPanel({
     <View style={styles.container}>
       <View style={styles.heading}>
         <Image source={require('./assets_new/social/buttons/mail.png')} style={styles.mailIcon} />
-        <Text style={styles.title}>Gifts waiting ({gifts.length})</Text>
+        <Text style={styles.title}>
+          Gifts waiting ({gifts.length + starPassGifts.length})
+        </Text>
         <Pressable
           accessibilityRole="button"
           disabled={refreshing || busyGiftId !== null}
@@ -266,9 +313,46 @@ export default function GiftMailboxPanel({
         </Pressable>
       </View>
 
-      {gifts.length === 0 ? (
+      {starPassGifts.map((gift) => {
+        const week = getStarPassWeekById(gift.week_id);
+        return (
+          <View key={gift.gift_id} style={styles.giftCard}>
+            <View style={styles.giftCardHeader}>
+              {week && (
+                <Image
+                  source={STAR_PASS_WEEK_ASSETS[week.id].emblem}
+                  resizeMode="contain"
+                  style={styles.giftArt}
+                />
+              )}
+              <View style={styles.giftCopy}>
+                <Text style={styles.sender}>From {gift.sender_nickname}</Text>
+                <Text style={styles.messageText}>
+                  {gift.tier === 'premium' ? 'Premium Star Pass' : 'Star Pass'}
+                  {week ? ` · ${week.name}` : ''}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busyStarPassGiftId !== null}
+              onPress={() => void claimStarPassGift(gift.gift_id)}
+              style={[styles.claimButton, busyStarPassGiftId !== null && styles.disabled]}
+            >
+              {busyStarPassGiftId === gift.gift_id ? (
+                <ActivityIndicator color="#fff8dc" />
+              ) : (
+                <Text style={styles.claimText}>Claim Star Pass</Text>
+              )}
+            </Pressable>
+          </View>
+        );
+      })}
+
+      {!!starPassNotice && <Message text={starPassNotice} />}
+      {gifts.length === 0 && starPassGifts.length === 0 ? (
         errorMessage ? null : (
-          <Message text="No gifts yet. Your friends can send you coins, gems, and seeds." />
+          <Message text="No gifts yet. Your friends can send you coins, gems, seeds, and Star Passes." />
         )
       ) : (
         gifts.map((gift) => {

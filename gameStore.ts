@@ -1,3 +1,4 @@
+import { recordStarPassAction } from './starPassActions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -740,6 +741,7 @@ export const useGameStore = create<GameState>()(
         if (!watered) return 'dry';
         set({ plots: { ...state.plots, [key]: watered } });
         get().recordDailyTask('water', now);
+        recordStarPassAction('water');
         return 'watered';
       },
       plantOrHarvest: (context, now = Date.now()) => {
@@ -765,6 +767,7 @@ export const useGameStore = create<GameState>()(
               },
             },
           }));
+          recordStarPassAction('plant');
           return 'planted';
         }
         const grown = advanceGrowth(plot, now);
@@ -801,6 +804,7 @@ export const useGameStore = create<GameState>()(
           }),
         });
         get().recordDailyTask('harvest', now);
+        recordStarPassAction('harvest');
         return goldenHarvest ? 'golden-harvested' : 'harvested';
       },
       fertilizeFacingPlot: (fertilizer, context, now = Date.now()) => {
@@ -830,6 +834,7 @@ export const useGameStore = create<GameState>()(
             [fertilizer]: state.fertilizerInventory[fertilizer] - 1,
           },
         });
+        recordStarPassAction('fertilize');
         return 'fertilized';
       },
       selectSeed: (crop) => {
@@ -1204,6 +1209,7 @@ export const useGameStore = create<GameState>()(
             },
           },
         });
+        recordStarPassAction('plant');
         return 'planted';
       },
       waterFarmCrop: (cell, now = Date.now()) => {
@@ -1224,6 +1230,7 @@ export const useGameStore = create<GameState>()(
             },
           },
         });
+        recordStarPassAction('farm_water');
         return 'watered';
       },
       fertilizeFarmCrop: (cell, fertilizer, now = Date.now()) => {
@@ -1248,6 +1255,7 @@ export const useGameStore = create<GameState>()(
             },
           },
         });
+        recordStarPassAction('fertilize');
         return 'fertilized';
       },
       harvestFarmCrop: (cell, now = Date.now()) => {
@@ -1273,6 +1281,8 @@ export const useGameStore = create<GameState>()(
           }),
         });
         get().recordDailyTask('harvest', now);
+        recordStarPassAction('farm_harvest');
+        recordStarPassAction('harvest');
         return 'harvested';
       },
       plantFarmTree: (spot, type) => {
@@ -1303,6 +1313,7 @@ export const useGameStore = create<GameState>()(
             ),
           },
         });
+        recordStarPassAction('farm_water');
         return 'watered';
       },
       harvestFarmTree: (spot, now = Date.now()) => {
@@ -1324,6 +1335,7 @@ export const useGameStore = create<GameState>()(
             },
           },
         });
+        recordStarPassAction('harvest');
         return 'harvested';
       },
       toggleChristmasTheme: (enabled) =>
@@ -1366,11 +1378,13 @@ export const useGameStore = create<GameState>()(
           goldenCarrots: goldenSale.remaining,
           seeds,
         });
+        const totalSold = sale.totalSold + goldenSale.sold;
+        if (totalSold > 0) recordStarPassAction('sell', totalSold);
         return {
           coinsEarned: sale.coinsEarned + goldenSale.coinsEarned,
           sold: sale.sold,
           goldenCarrotsSold: goldenSale.sold,
-          totalSold: sale.totalSold + goldenSale.sold,
+          totalSold,
         };
       },
       buyOutfit: (id) => {
@@ -1450,7 +1464,10 @@ export const useGameStore = create<GameState>()(
         const item = getDecorationItem(id);
         if (!item) return 'missing';
         const state = get();
-        if (!state.ownedDecorations.includes(id) && !isHolidayDecorationOnSale(id, new Date())) {
+        if (
+          !state.ownedDecorations.includes(id) &&
+          (item.rewardOnly || !isHolidayDecorationOnSale(id, new Date()))
+        ) {
           return 'missing';
         }
         const purchase = purchaseDecorationItem(state.ownedDecorations, state.coins, item);
@@ -1512,6 +1529,7 @@ export const useGameStore = create<GameState>()(
           level: progression.level,
           xp: progression.xp,
         });
+        recordStarPassAction('animal');
         return delivery;
       },
       tickPetCare: (now = Date.now()) => {
@@ -1527,6 +1545,7 @@ export const useGameStore = create<GameState>()(
           petCare: restorePetCare(state.petCare, 'hunger', 25, now),
         });
         get().recordDailyTask('care', now);
+        recordStarPassAction('care');
         return true;
       },
       payFriendGift: (contents) => {
@@ -1577,16 +1596,19 @@ export const useGameStore = create<GameState>()(
         const state = get();
         set({ petCare: restorePetCare(state.petCare, 'cleanliness', 100, now) });
         get().recordDailyTask('care', now);
+        recordStarPassAction('care');
       },
       sleepCapy: (now = Date.now()) => {
         const state = get();
         set({ petCare: restorePetCare(state.petCare, 'energy', 100, now) });
         get().recordDailyTask('care', now);
+        recordStarPassAction('care');
       },
       cuddleCapy: (now = Date.now()) => {
         const state = get();
         set({ petCare: restorePetCare(state.petCare, 'mood', 12, now) });
         get().recordDailyTask('care', now);
+        recordStarPassAction('care');
       },
       startFishingCast: (now = Date.now()) => {
         const state = get();
@@ -1605,6 +1627,7 @@ export const useGameStore = create<GameState>()(
           fishing: progress,
           petCare: restorePetCare(state.petCare, 'mood', getFishingMoodBoost(record.id), now),
         });
+        recordStarPassAction('fish');
       },
       buyFishingRod: (rodId) => {
         const state = get();
@@ -1639,6 +1662,7 @@ export const useGameStore = create<GameState>()(
           },
           coins: state.coins + delivery.rewardCoins,
         });
+        recordStarPassAction('animal');
         return delivery;
       },
       sellFishingCatch: (selection) => {

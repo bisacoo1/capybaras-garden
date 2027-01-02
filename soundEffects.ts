@@ -39,6 +39,8 @@ const SOUND_EFFECTS = {
   snow_scrape: require('./assets_new/farm_lot/xmas/sfx/snow_scrape.wav'),
   sleep: require('./assets/audio/sfx/sleep.wav'),
   snowman_tap: require('./assets/audio/sfx/snowman_tap.wav'),
+  star_pass_level_up: require('./assets/starpass/sfx/level_up.mp3'),
+  unlock_premium: require('./assets/starpass/sfx/unlock_premium.mp3'),
   torotot: require('./assets_new/capybara_newyear/sfx/torotot.wav'),
   tractor_engine_loop: require('./assets_new/farm_lot/sfx/tractor_engine_loop.wav'),
   truck_engine_loop: require('./assets_new/farm_lot/xmas/sfx/truck_engine_loop.wav'),

@@ -21,10 +21,7 @@ export function useIsTestingAccount(): boolean {
   const [isTestingAccount, setIsTestingAccount] = useState(false);
 
   useEffect(() => {
-    if (!isSupabaseConfigured()) {
-      setIsTestingAccount(false);
-      return undefined;
-    }
+    if (!isSupabaseConfigured()) return undefined;
 
     const client = getSupabaseClient();
     let mounted = true;

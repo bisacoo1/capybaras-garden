@@ -1,5 +1,6 @@
 import type { WardrobePose } from './wardrobe';
 import { isNewYearSeason } from './seasonalTheme';
+import { STAR_PASS_GIRL_ITEMS } from './starPassCatalog';
 
 export const GIRL_WARDROBE_SLOTS = ['dress', 'accessory', 'head'] as const;
 
@@ -11,6 +12,8 @@ export type GirlWardrobeItem = {
   price: number;
   currency: 'coins' | 'gems';
   seasonal?: 'christmas' | 'newyear';
+  // Reward items (Star Pass) are never sold in the regular wardrobe shop.
+  rewardOnly?: boolean;
 };
 export type GirlEquippedOutfits = Record<GirlWardrobeSlot, string | null>;
 
@@ -40,7 +43,9 @@ export const GIRL_WARDROBE_OUTFITS: GirlWardrobeItem[] = [
   { id: 'party_hat_blue', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
   { id: 'party_hat_purple', slot: 'head', price: 250, currency: 'coins', seasonal: 'newyear' },
   { id: 'gold_crown_2027', slot: 'head', price: 150, currency: 'gems', seasonal: 'newyear' },
-];
+] as GirlWardrobeItem[];
+
+GIRL_WARDROBE_OUTFITS.push(...STAR_PASS_GIRL_ITEMS);
 
 const girlWardrobeItemsById = new Map(
   GIRL_WARDROBE_OUTFITS.map((item) => [item.id, item]),
@@ -70,6 +75,7 @@ export const isGirlWardrobeItemOnSale = (
   item: GirlWardrobeItem,
   date: Date = new Date(),
 ) => {
+  if (item.rewardOnly) return false;
   // New Year items follow the Manila-time event window (Dec 30 8 PM - Jan 3),
   // mirroring the boy catalog. Owned items stay wearable all year.
   if (item.seasonal === 'newyear') return isNewYearSeason(date);
@@ -103,6 +109,9 @@ export const purchaseGirlWardrobeItem = (
 } => {
   if (ownedItems.includes(item.id)) {
     return { result: 'owned', ownedItems: [...ownedItems], coins, gems };
+  }
+  if (item.rewardOnly) {
+    return { result: 'unavailable', ownedItems: [...ownedItems], coins, gems };
   }
   if (!bypassSeasonalGate && !isGirlWardrobeItemOnSale(item, date)) {
     return { result: 'unavailable', ownedItems: [...ownedItems], coins, gems };

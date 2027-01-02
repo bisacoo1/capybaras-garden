@@ -1,4 +1,6 @@
 import decorCatalog from './assets_new/decoration/decor.json';
+import { STAR_PASS_DECOR_ITEMS } from './starPassCatalog';
+import { STAR_PASS_WEEK_ASSETS } from './starPassAssets';
 
 export type DecorationCategory =
   | 'wallpapers'
@@ -56,16 +58,22 @@ export const DECORATION_ASSETS: Record<string, number> = {
   gift_box: require('./assets_new/decoration/christmas/gift_box.png'),
 };
 
+for (const item of STAR_PASS_DECOR_ITEMS) {
+  DECORATION_ASSETS[item.id] = STAR_PASS_WEEK_ASSETS[item.weekId].decor;
+}
+
 export type DecorationItem = {
   id: string;
   category: DecorationCategory;
   price: number;
+  rewardOnly?: boolean;
 };
 
 const isDecorationCategory = (category: string): category is DecorationCategory =>
   DECORATION_SPOTS.some((spot) => spot.category === category);
 
-export const DECORATION_ITEMS: DecorationItem[] = decorCatalog.flatMap((item) => {
+export const DECORATION_ITEMS: DecorationItem[] = [
+  ...decorCatalog.flatMap((item) => {
   if (
     !isDecorationCategory(item.category) ||
     !Object.prototype.hasOwnProperty.call(DECORATION_ASSETS, item.id)
@@ -73,13 +81,22 @@ export const DECORATION_ITEMS: DecorationItem[] = decorCatalog.flatMap((item) =>
     return [];
   }
   return [{ id: item.id, category: item.category, price: item.price }];
-});
+  }),
+  ...STAR_PASS_DECOR_ITEMS.map((item) => ({
+    id: item.id,
+    category: item.category as DecorationCategory,
+    price: item.price,
+    rewardOnly: true,
+  })),
+];
 
 export const getDecorationItem = (id: string) =>
   DECORATION_ITEMS.find((item) => item.id === id);
 
 export const createStarterDecorations = () => ({
-  owned: DECORATION_ITEMS.filter((item) => item.price === 0).map((item) => item.id),
+  owned: DECORATION_ITEMS.filter((item) => item.price === 0 && !item.rewardOnly).map(
+    (item) => item.id,
+  ),
   placed: {
     wallpapers: 'cream_stripes',
     floors: 'oak',

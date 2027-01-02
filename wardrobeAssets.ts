@@ -1,4 +1,7 @@
 import type { WardrobePose } from './wardrobe';
+import { STAR_PASS_WEEK_ASSETS } from './starPassAssets';
+import { getStarPassItemId, STAR_PASS_WEEK_IDS } from './starPassRules';
+
 
 export const WARDROBE_BODY_ASSETS: Record<WardrobePose, number> = {
   back_1: require('./assets_new/wardrobe/body/back_1.png'),
@@ -481,3 +484,17 @@ export const WARDROBE_ICON_ASSETS: Record<string, number> = {
   star_glasses: require('./assets_new/wardrobe/icons/newyear_star_glasses.png'),
   gold_crown_2027: require('./assets_new/wardrobe/icons/newyear_gold_crown_2027.png'),
 };
+
+// Weekly Star Pass reward outfits. The same 384x384 pose art is registered for
+// both capybaras; it is only wearable once earned from the pass.
+
+for (const weekId of STAR_PASS_WEEK_IDS) {
+  const weekAssets = STAR_PASS_WEEK_ASSETS[weekId];
+  for (const tier of ['normal', 'deluxe'] as const) {
+    for (const slot of ['head', 'dress'] as const) {
+      const id = getStarPassItemId(weekId, tier, slot);
+      WARDROBE_ITEM_ASSETS[id] = weekAssets.outfits[tier][slot];
+      WARDROBE_ICON_ASSETS[id] = weekAssets.icons[`${tier}_${slot}`];
+    }
+  }
+}

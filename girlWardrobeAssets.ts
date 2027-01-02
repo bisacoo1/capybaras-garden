@@ -1,3 +1,6 @@
+import { STAR_PASS_WEEK_ASSETS } from './starPassAssets';
+import { getStarPassItemId, STAR_PASS_WEEK_IDS } from './starPassRules';
+
 import type { WardrobePose } from './wardrobe';
 import type { GirlWardrobeAssets } from './girlWardrobe';
 
@@ -210,3 +213,16 @@ export const GIRL_WARDROBE_ICON_ASSETS: Record<string, number> = {
   star_glasses: require('./assets_new/wardrobe/icons/newyear_star_glasses.png'),
   gold_crown_2027: require('./assets_new/wardrobe/icons/newyear_gold_crown_2027.png'),
 };
+
+// Weekly Star Pass reward outfits (shared art, fits the girl capybara too).
+
+for (const weekId of STAR_PASS_WEEK_IDS) {
+  const weekAssets = STAR_PASS_WEEK_ASSETS[weekId];
+  for (const tier of ['normal', 'deluxe'] as const) {
+    for (const slot of ['head', 'dress'] as const) {
+      const id = getStarPassItemId(weekId, tier, slot);
+      GIRL_WARDROBE_ITEM_ASSETS[id] = weekAssets.outfits[tier][slot];
+      GIRL_WARDROBE_ICON_ASSETS[id] = weekAssets.icons[`${tier}_${slot}`];
+    }
+  }
+}
