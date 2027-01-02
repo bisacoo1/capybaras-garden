@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -41,6 +41,17 @@ import {
   FISHING_SILHOUETTE_ASSETS,
   FISHING_UI_ASSETS,
 } from './fishingAssets';
+import {
+  Animator,
+  ParticleSystem,
+  TimerQueue,
+  World,
+  TRANSFORM,
+  VELOCITY,
+  type Particle,
+  type Vec2,
+} from './engine/index.ts';
+import { useGameLoop } from './engine/useGameLoop.ts';
 
 const DESIGN_W = 2304;
 const DESIGN_H = 1296;
@@ -76,6 +87,106 @@ const SHADOWS = [
   { y: 1080, speed: 54, offset: 0.8 },
 ];
 
+const SHADOW_SPAN = 1300;
+const SHADOW_MIN_X = 150;
+
+const WATER_DROPLET_COLORS = ['#bfe9ff', '#ffffff', '#7fd4ff', '#2e9cca'] as const;
+const GOLDEN_DROPLET_COLORS = ['#ffd54a', '#ffe9a8', '#ffffff', '#ffb74d'] as const;
+
+// Engine-driven runtime for the pond scene: drifting fish shadows, the
+// bobber ripple cycle, splash droplets and every delayed sequence (cast
+// poses, bite window, messages) live here and advance on the fixed-step
+// loop. Gameplay decisions (what was caught, difficulty, rewards) stay in
+// fishingRules.ts / gameStore — the simulation only moves pixels.
+// Positions are in 2304×1296 design coordinates, same as the layout below.
+type FishingSimSnapshot = {
+  rippleFrame: number;
+  shadows: readonly Vec2[];
+  particles: readonly Particle[];
+};
+
+type FishingSimulation = {
+  timers: TimerQueue;
+  particles: ParticleSystem;
+  /**
+   * Advance one fixed step. `shadowsActive` (true only while waiting for a
+   * bite) gates the drifting shadows and ripple, matching the old behavior
+   * where their clock stopped outside the waiting/bite phases.
+   */
+  update: (dt: number, shadowsActive: boolean) => void;
+  burstAtBobber: (options?: { count?: number; colors?: readonly string[] }) => void;
+  snapshot: () => FishingSimSnapshot;
+};
+
+const createFishingSimulation = (): FishingSimulation => {
+  const world = new World();
+  const timers = new TimerQueue();
+  const particles = new ParticleSystem({ seed: 11 });
+  // Old timing: ripple frame switches every 12 ticks of a 50ms tick
+  // (0.6s per frame). Preserved exactly as an Animator clip.
+  const ripple = new Animator({
+    clips: [{ id: 'ripple', frames: 3, fps: 5 / 3, loop: 'loop' }],
+    initialClip: 'ripple',
+  });
+
+  const shadowIds = SHADOWS.map((shadow) => {
+    const startX = SHADOW_MIN_X + (shadow.offset * SHADOW_SPAN) % SHADOW_SPAN;
+    return world.spawn({
+      [TRANSFORM]: { x: startX, y: shadow.y },
+      [VELOCITY]: { x: shadow.speed, y: 0 },
+    });
+  });
+
+  let shadowsActive = false;
+
+  const simulation: FishingSimulation = {
+    timers,
+    particles,
+    update: (dt, active) => {
+      shadowsActive = active;
+      world.update(dt);
+    },
+    burstAtBobber: (options) => {
+      particles.burst(
+        { x: BOBBER_X, y: BOBBER_Y + 40 },
+        {
+          count: options?.count ?? 14,
+          speed: [140, 420],
+          life: [0.35, 0.75],
+          size: [5, 11],
+          colors: options?.colors ?? WATER_DROPLET_COLORS,
+          gravity: 1150,
+          drag: 0.5,
+        },
+      );
+    },
+    snapshot: () => ({
+      rippleFrame: ripple.frame,
+      shadows: shadowIds.map((id) => {
+        const transform = world.requireComponent<Vec2>(id, TRANSFORM);
+        return { x: transform.x, y: transform.y };
+      }),
+      particles: [...particles.particles],
+    }),
+  };
+
+  world.addSystem((w, dt) => {
+    if (shadowsActive) {
+      for (const id of shadowIds) {
+        const transform = w.requireComponent<Vec2>(id, TRANSFORM);
+        const velocity = w.requireComponent<Vec2>(id, VELOCITY);
+        transform.x += velocity.x * dt;
+        if (transform.x >= SHADOW_MIN_X + SHADOW_SPAN) transform.x -= SHADOW_SPAN;
+      }
+      ripple.update(dt);
+    }
+    particles.update(dt);
+    timers.update(dt);
+  });
+
+  return simulation;
+};
+
 export default function FishingScreen({ onExit }: { onExit: () => void }) {
   const { width, height } = useWindowDimensions();
   const fishing = useGameStore((state) => state.fishing);
@@ -98,15 +209,23 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   const [pending, setPending] = useState<FishingPendingCatch | null>(null);
   const [caughtRecord, setCaughtRecord] = useState<FishingPendingCatch | null>(null);
   const [modal, setModal] = useState<'album' | 'upgrade' | null>(null);
-  const [marker, setMarker] = useState(0.15);
   const [zoneStart, setZoneStart] = useState(0.4);
   const [hits, setHits] = useState(0);
   const [misses, setMisses] = useState(0);
   const [struggle, setStruggle] = useState<FishingStruggle | null>(null);
   const [struggleTaps, setStruggleTaps] = useState(0);
-  const [struggleTimeLeft, setStruggleTimeLeft] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
-  const [shadowTick, setShadowTick] = useState(0);
+
+  // Engine simulation (shadows, ripple, droplets, delayed sequences). The
+  // per-frame snapshot publishes exactly what the render reads each tick:
+  // reel marker position and the struggle countdown fraction, alongside the
+  // ambient animation state.
+  const sim = useMemo(() => createFishingSimulation(), []);
+  const [simFrame, setSimFrame] = useState(() => ({
+    ...sim.snapshot(),
+    marker: 0.15,
+    struggleTimeLeft: 1,
+  }));
 
   const phaseRef = useRef<Phase>('idle');
   const pendingRef = useRef<FishingPendingCatch | null>(null);
@@ -116,40 +235,40 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   const hitsRef = useRef(0);
   const missesRef = useRef(0);
   const struggleTapsRef = useRef(0);
-  const struggleDeadlineRef = useRef(0);
-  const struggleFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reelFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const struggleRemainingRef = useRef(0);
+  const struggleDurationRef = useRef(0);
+  const struggleFlashTimerRef = useRef<number | null>(null);
+  const messageTimerRef = useRef<number | null>(null);
+  const reelFlashTimerRef = useRef<number | null>(null);
 
   const setPhaseBoth = useCallback((next: Phase) => {
     phaseRef.current = next;
     setPhase(next);
   }, []);
 
-  const later = useCallback((fn: () => void, ms: number) => {
-    const timer = setTimeout(fn, ms);
-    timersRef.current.push(timer);
-    return timer;
-  }, []);
+  // Delayed sequences run on the engine timer queue (loop time) instead of
+  // setTimeout: same delays, but they pause with the game and are dropped
+  // together on unmount. Returns a handle so callers can cancel (messages,
+  // rod-pose flashes).
+  const later = useCallback(
+    (fn: () => void, ms: number) => sim.timers.after(ms / 1000, fn),
+    [sim],
+  );
 
   const showMessage = useCallback(
     (text: string) => {
       setMessage(text);
-      if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
-      messageTimerRef.current = setTimeout(() => setMessage(null), 2400);
+      if (messageTimerRef.current !== null) sim.timers.cancel(messageTimerRef.current);
+      messageTimerRef.current = later(() => setMessage(null), 2400);
     },
-    [],
+    [later, sim],
   );
 
   useEffect(
     () => () => {
-      timersRef.current.forEach(clearTimeout);
-      if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
-      if (reelFlashTimerRef.current) clearTimeout(reelFlashTimerRef.current);
-      if (struggleFlashTimerRef.current) clearTimeout(struggleFlashTimerRef.current);
+      sim.timers.clear();
     },
-    [],
+    [sim],
   );
 
   // Keep the displayed rod in step if the equipped rod changes while this
@@ -157,13 +276,6 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   useEffect(() => {
     rodRef.current = fishing.equippedRod;
   }, [fishing.equippedRod]);
-
-  // Drifting fish shadows while the scene is waiting for a bite.
-  useEffect(() => {
-    if (phase !== 'waiting' && phase !== 'bite') return;
-    const timer = setInterval(() => setShadowTick((tick) => tick + 1), 50);
-    return () => clearInterval(timer);
-  }, [phase]);
 
   const resetToIdle = useCallback(() => {
     pendingRef.current = null;
@@ -173,7 +285,8 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     setStruggle(null);
     struggleTapsRef.current = 0;
     setStruggleTaps(0);
-    setStruggleTimeLeft(1);
+    struggleRemainingRef.current = 0;
+    struggleDurationRef.current = 0;
     setPhaseBoth('idle');
   }, [setPhaseBoth]);
 
@@ -196,7 +309,11 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     const rare = definition.stars >= 4 || current.id === 'treasure_chest';
     playSoundEffect(rare ? 'fishing_rare_catch' : 'fishing_catch');
     playSoundEffect('fishing_splash');
-  }, [completeFishingCatch, setPhaseBoth]);
+    sim.burstAtBobber({
+      count: rare ? 26 : 18,
+      colors: rare ? GOLDEN_DROPLET_COLORS : WATER_DROPLET_COLORS,
+    });
+  }, [completeFishingCatch, setPhaseBoth, sim]);
 
   const startReeling = useCallback(() => {
     const current = pendingRef.current;
@@ -210,7 +327,6 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     hitsRef.current = 0;
     missesRef.current = 0;
     setZoneStart(zoneRef.current.start);
-    setMarker(markerRef.current.position);
     setHits(0);
     setMisses(0);
     setRodPose('rod_idle');
@@ -226,10 +342,10 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
       return;
     }
     struggleTapsRef.current = 0;
-    struggleDeadlineRef.current = Date.now() + struggleConfig.timeLimitMs;
+    struggleDurationRef.current = struggleConfig.timeLimitMs / 1000;
+    struggleRemainingRef.current = struggleDurationRef.current;
     setStruggle(struggleConfig);
     setStruggleTaps(0);
-    setStruggleTimeLeft(1);
     setRodPose('rod_bite');
     setPhaseBoth('struggling');
     playSoundEffect('fishing_splash');
@@ -240,9 +356,11 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     struggleTapsRef.current += 1;
     setStruggleTaps(struggleTapsRef.current);
     playSoundEffect('fishing_splash');
+    sim.burstAtBobber({ count: 6 });
     setRodPose('rod_reel');
-    if (struggleFlashTimerRef.current) clearTimeout(struggleFlashTimerRef.current);
-    struggleFlashTimerRef.current = setTimeout(() => {
+    if (struggleFlashTimerRef.current !== null)
+      sim.timers.cancel(struggleFlashTimerRef.current);
+    struggleFlashTimerRef.current = later(() => {
       if (phaseRef.current === 'struggling') setRodPose('rod_bite');
     }, 260);
     if (struggleTapsRef.current >= struggle.requiredTaps) {
@@ -250,44 +368,55 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
       playSoundEffect('fishing_reel');
       startReeling();
     }
-  }, [startReeling, struggle]);
+  }, [later, sim, startReeling, struggle]);
 
-  // Struggle countdown: run out of time and the heavy fish slips away.
-  useEffect(() => {
-    if (phase !== 'struggling' || !struggle) return;
-    const timer = setInterval(() => {
-      const remaining = struggleDeadlineRef.current - Date.now();
-      if (remaining <= 0) {
-        escapeCatch();
-        return;
+  // One fixed-step engine loop drives everything that used to be separate
+  // intervals: the reel marker sweep, the struggle countdown/fish shadows
+  // (inside the simulation), and every delayed sequence on the timer queue.
+  // Marker speed and struggle limits still come from fishingRules — only
+  // the clock changed, so 60Hz and 120Hz screens now play identically.
+  useGameLoop({
+    onUpdate: (dt) => {
+      // Marker sweep while reeling (fixed dt replaces the 16ms interval).
+      if (phaseRef.current === 'reeling') {
+        const current = pendingRef.current;
+        if (current) {
+          const difficulty = getFishingReelDifficulty(current.id);
+          markerRef.current = advanceFishingMarker(
+            markerRef.current.position,
+            markerRef.current.direction,
+            dt,
+            difficulty.markerSpeedPerSecond,
+          );
+        }
       }
-      setStruggleTimeLeft(remaining / struggle.timeLimitMs);
-    }, 50);
-    return () => clearInterval(timer);
-  }, [escapeCatch, phase, struggle]);
-
-  // Marker sweep while reeling.
-  useEffect(() => {
-    if (phase !== 'reeling') return;
-    const current = pendingRef.current;
-    if (!current) return;
-    const difficulty = getFishingReelDifficulty(current.id);
-    let lastTimestamp = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      const deltaSeconds = Math.min(0.1, (now - lastTimestamp) / 1000);
-      lastTimestamp = now;
-      const advanced = advanceFishingMarker(
-        markerRef.current.position,
-        markerRef.current.direction,
-        deltaSeconds,
-        difficulty.markerSpeedPerSecond,
-      );
-      markerRef.current = advanced;
-      setMarker(advanced.position);
-    }, 16);
-    return () => clearInterval(timer);
-  }, [phase]);
+      // Struggle countdown: run out of time and the heavy fish slips away.
+      if (phaseRef.current === 'struggling') {
+        struggleRemainingRef.current -= dt;
+        if (struggleRemainingRef.current <= 0) escapeCatch();
+      }
+      sim.update(dt, phaseRef.current === 'waiting' || phaseRef.current === 'bite');
+    },
+    onRender: () => {
+      const currentPhase = phaseRef.current;
+      const animating =
+        currentPhase === 'waiting' ||
+        currentPhase === 'bite' ||
+        currentPhase === 'casting2' ||
+        currentPhase === 'struggling' ||
+        currentPhase === 'reeling' ||
+        sim.particles.count > 0;
+      if (!animating) return;
+      setSimFrame({
+        ...sim.snapshot(),
+        marker: markerRef.current.position,
+        struggleTimeLeft:
+          struggleDurationRef.current > 0
+            ? Math.max(0, struggleRemainingRef.current / struggleDurationRef.current)
+            : 1,
+      });
+    },
+  });
 
   const beginWaiting = useCallback(() => {
     setRodPose('rod_idle');
@@ -298,12 +427,13 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
       setRodPose('rod_bite');
       setPhaseBoth('bite');
       playSoundEffect('fishing_bite');
+      sim.burstAtBobber({ count: 10 });
       later(() => {
         if (phaseRef.current !== 'bite') return;
         escapeCatch();
       }, 1000);
     }, biteDelay);
-  }, [escapeCatch, later, setPhaseBoth]);
+  }, [escapeCatch, later, setPhaseBoth, sim]);
 
   const handleCast = useCallback(() => {
     if (phaseRef.current !== 'idle') return;
@@ -328,9 +458,10 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     later(() => {
       if (phaseRef.current !== 'casting2') return;
       playSoundEffect('fishing_splash');
+      sim.burstAtBobber({ count: 14 });
       beginWaiting();
     }, 880);
-  }, [beginWaiting, later, setPhaseBoth, showMessage, startFishingCast]);
+  }, [beginWaiting, later, setPhaseBoth, showMessage, sim, startFishingCast]);
 
   const handleReelTap = useCallback(() => {
     if (phaseRef.current !== 'reeling') return;
@@ -344,9 +475,10 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
       setHits(hitsRef.current);
       playSoundEffect('fishing_reel');
       playSoundEffect('fishing_splash');
+      sim.burstAtBobber({ count: 8 });
       setRodPose('rod_reel');
-      if (reelFlashTimerRef.current) clearTimeout(reelFlashTimerRef.current);
-      reelFlashTimerRef.current = setTimeout(() => {
+      if (reelFlashTimerRef.current !== null) sim.timers.cancel(reelFlashTimerRef.current);
+      reelFlashTimerRef.current = later(() => {
         if (phaseRef.current === 'reeling') setRodPose('rod_idle');
       }, 380);
       const current = pendingRef.current;
@@ -362,7 +494,7 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
       playSoundEffect('error');
       if (missesRef.current >= 2) escapeCatch();
     }
-  }, [escapeCatch, finishCatch]);
+  }, [escapeCatch, finishCatch, later, sim]);
 
   const handleSceneTap = useCallback(() => {
     if (phaseRef.current === 'bite') beginStruggleOrReel();
@@ -390,13 +522,15 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     return source === undefined ? [] : [source];
   });
 
-  const shadowPositions = SHADOWS.map((shadow, index) => {
-    const elapsedSeconds = shadowTick * 0.05;
-    const span = 1300;
-    const raw = ((elapsedSeconds * shadow.speed + shadow.offset * span) % span) / span;
-    const x = 150 + raw * span;
-    return { ...shadow, x, key: `shadow-${index}` };
-  });
+  // Per-frame engine snapshot: reel marker, struggle countdown, shadows,
+  // ripple frame and splash droplets.
+  const marker = simFrame.marker;
+  const struggleTimeLeft = simFrame.struggleTimeLeft;
+  const shadowPositions = simFrame.shadows.map((shadow, index) => ({
+    x: shadow.x,
+    y: shadow.y,
+    key: `shadow-${index}`,
+  }));
 
   const difficulty = pending
     ? getFishingReelDifficulty(pending.id)
@@ -519,7 +653,11 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
               resizeMode="contain"
             />
             <Image
-              source={shadowTick % 36 < 12 ? FISHING_EFFECT_ASSETS.ripple1 : shadowTick % 36 < 24 ? FISHING_EFFECT_ASSETS.ripple2 : FISHING_EFFECT_ASSETS.ripple3}
+              source={
+                [FISHING_EFFECT_ASSETS.ripple1, FISHING_EFFECT_ASSETS.ripple2, FISHING_EFFECT_ASSETS.ripple3][
+                  simFrame.rippleFrame
+                ] ?? FISHING_EFFECT_ASSETS.ripple1
+              }
               style={[
                 styles.absolute,
                 { left: X(BOBBER_X - 90), top: X(BOBBER_Y + 30), width: X(180), height: X(70), opacity: 0.8 },
@@ -677,6 +815,26 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
             </View>
           </View>
         )}
+
+        {/* Engine splash droplets (cast landing, bite, reel hits, catches). */}
+        {simFrame.particles.map((particle, index) => (
+          <View
+            key={index}
+            pointerEvents="none"
+            style={[
+              styles.particle,
+              {
+                left: X(particle.position.x - particle.size),
+                top: X(particle.position.y - particle.size),
+                width: X(particle.size * 2),
+                height: X(particle.size * 2),
+                borderRadius: X(particle.size),
+                backgroundColor: particle.color,
+                opacity: particle.alpha,
+              },
+            ]}
+          />
+        ))}
 
         {phase === 'escaped' && (
           <View style={[styles.absoluteFillCenter]} pointerEvents="none">
@@ -1120,6 +1278,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     overflow: 'hidden',
     borderRadius: 18,
+  },
+  particle: {
+    position: 'absolute',
   },
   absolute: {
     position: 'absolute',
