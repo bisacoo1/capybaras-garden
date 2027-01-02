@@ -556,6 +556,8 @@ function AppContent({
           <GardenScreen
             onPreviewMusicVolume={previewMusicVolume}
             onOpenTutorial={openTutorial}
+            serverOffsetMs={serverOffsetMs}
+            overlaysBlocked={tutorialVisible || showMaintenanceNote}
           />
         ) : (
           <>

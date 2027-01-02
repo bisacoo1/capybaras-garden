@@ -606,6 +606,76 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: { server_time: string; maintenance: boolean }[];
       };
+      star_pass_get_state: {
+        Args: { p_expected_save?: Json | null };
+        Returns: Json;
+      };
+      star_pass_mark_seen: {
+        Args: { p_kind: string; p_expected_save?: Json | null };
+        Returns: Json;
+      };
+      star_pass_buy: {
+        Args: { p_tier: string; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_buy_level: {
+        Args: { p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_claim: {
+        Args: { p_level: number; p_track: string; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_claim_all: {
+        Args: { p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_claim_task: {
+        Args: { p_task_key: string; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_refresh_task: {
+        Args: { p_task_key: string; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_buy_shop: {
+        Args: { p_item_id: string; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_claim_growth: {
+        Args: { p_level: number; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_record_action: {
+        Args: { p_action: string; p_count: number; p_expected_save?: Json | null };
+        Returns: Json;
+      };
+      star_pass_equip_frame: {
+        Args: { p_frame_id: string | null; p_expected_save?: Json | null };
+        Returns: Json;
+      };
+      star_pass_gift: {
+        Args: { p_recipient_id: string; p_tier: string; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_list_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          gift_id: string;
+          sender_nickname: string;
+          tier: 'star' | 'premium';
+          week_id: string;
+          sent_at: string;
+        }[];
+      };
+      star_pass_claim_gift: {
+        Args: { p_gift_id: string; p_expected_save: Json | null };
+        Returns: Json;
+      };
+      star_pass_leaderboard: {
+        Args: { p_week_id: string };
+        Returns: { user_id: string; nickname: string; points: number }[];
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

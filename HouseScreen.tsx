@@ -259,7 +259,8 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
     ? DECORATION_ITEMS.filter(
         (item) =>
           item.category === decorationSpot &&
-          (ownedDecorations.includes(item.id) || isHolidayDecorationOnSale(item.id, now)),
+          (ownedDecorations.includes(item.id) ||
+            (!item.rewardOnly && isHolidayDecorationOnSale(item.id, now))),
       )
     : [];
 

@@ -129,6 +129,17 @@ import {
   hasClaimedNewYearReward,
 } from './newYearRules';
 import HouseScreen from './HouseScreen';
+import StarPassHub from './StarPassHub';
+import StarPassHud from './StarPassHud';
+import StarPassNewWeekModal from './StarPassNewWeekModal';
+import { useStarPassStore } from './starPassStore';
+import {
+  getStarPassFrameId,
+  hasClaimableStarPassRewards,
+  STAR_PASS_GROWTH_REWARDS,
+  STAR_PASS_WEEKS,
+} from './starPassRules';
+import { STAR_PASS_WEEK_ASSETS } from './starPassAssets';
 import FarmLotScene from './FarmLotScene';
 import { FARM_LOT_PRICE } from './farmLotRules';
 import { useGardenCamera } from './useGardenCamera';
@@ -1354,9 +1365,13 @@ function CharacterLayer({
 export default function GardenScreen({
   onPreviewMusicVolume,
   onOpenTutorial,
+  serverOffsetMs = 0,
+  overlaysBlocked = false,
 }: {
   onOpenTutorial: () => void;
   onPreviewMusicVolume: (volume: number) => void;
+  serverOffsetMs?: number;
+  overlaysBlocked?: boolean;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -1465,6 +1480,14 @@ export default function GardenScreen({
   const farmEntryRequestedRef = useRef(false);
   const fishingEntryRequestedRef = useRef(false);
   const [fishingOpen, setFishingOpen] = useState(false);
+  const [starPassOpen, setStarPassOpen] = useState(false);
+  const [newWeekPopupDismissed, setNewWeekPopupDismissed] = useState<string | null>(null);
+  const [newWeekPopupActive, setNewWeekPopupActive] = useState<string | null>(null);
+  const starPassWeek = useStarPassStore((state) => state.week);
+  const starPassData = useStarPassStore((state) => state.data);
+  const setStarPassUser = useStarPassStore((state) => state.setUser);
+  const setStarPassServerOffset = useStarPassStore((state) => state.setServerOffset);
+  const markStarPassPopupSeen = useStarPassStore((state) => state.markPopupSeen);
   const [newYearPanelOpen, setNewYearPanelOpen] = useState(false);
   const [celebrationDismissed, setCelebrationDismissed] = useState(false);
   const [claimRewardBusy, setClaimRewardBusy] = useState(false);
@@ -1547,13 +1570,25 @@ export default function GardenScreen({
         if (mounted) setPendingFriendGiftCount(0);
         return;
       }
+      let friendGiftCount = 0;
+      let starPassGiftCount = 0;
       try {
         const { data, error } = await client.rpc('list_my_friend_gifts');
         if (error) throw new Error(error.message);
         if (!data) throw new Error('The mailbox count could not be loaded.');
-        if (mounted && targetUserId === currentUserId) setPendingFriendGiftCount(data.length);
+        friendGiftCount = data.length;
       } catch (error) {
         if (reportError) console.error('Unable to refresh the gift mailbox indicator.', error);
+      }
+      try {
+        const { data, error } = await client.rpc('star_pass_list_gifts');
+        if (error) throw new Error(error.message);
+        starPassGiftCount = data?.length ?? 0;
+      } catch (error) {
+        if (reportError) console.error('Unable to refresh the Star Pass gift indicator.', error);
+      }
+      if (mounted && targetUserId === currentUserId) {
+        setPendingFriendGiftCount(friendGiftCount + starPassGiftCount);
       }
     };
     const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
@@ -2304,6 +2339,14 @@ export default function GardenScreen({
   const leftToolTop = Math.max(
     leftCrewTop + controlSize + controlGap,
     drawerToggleTop + drawerToggleHeight + controlGap,
+  );
+  const passTop = insets.top + topHudMargin + settingsSize + 12;
+  const actionStackHeight = 4 * controlSize + 11 + 3 * controlGap;
+  const passRoom =
+    height - insets.bottom - margin - actionStackHeight - passTop - controlGap;
+  const passButtonSize = Math.max(
+    64,
+    Math.min(160 * layout.uiScale, passRoom - 44 * layout.uiScale),
   );
   const hudIconSize = 14 * topHudScale;
   const hudTextSize = 9 * topHudScale;
@@ -3109,6 +3152,60 @@ export default function GardenScreen({
   const pad2 = (value: number) => String(value).padStart(2, '0');
 
   useEffect(() => {
+    setStarPassUser(signedInUserId);
+  }, [setStarPassUser, signedInUserId]);
+
+  useEffect(() => {
+    setStarPassServerOffset(serverOffsetMs);
+  }, [serverOffsetMs, setStarPassServerOffset]);
+
+  useEffect(() => {
+    const timer = setInterval(() => useStarPassStore.getState().tick(), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const starPassClaimable =
+    hasClaimableStarPassRewards(
+      starPassData.level,
+      starPassData.tier,
+      starPassData.claimedFree,
+      starPassData.claimedPass,
+    ) ||
+    starPassData.tasks.some((task) => !task.claimed && task.progress >= task.target) ||
+    STAR_PASS_GROWTH_REWARDS.some(
+      (milestone) =>
+        starPassData.lifetimeLevels >= milestone.level &&
+        !starPassData.growthClaimed.includes(milestone.level),
+    );
+  const equippedFrameWeek = starPassData.equippedFrame
+    ? STAR_PASS_WEEKS.find(
+        (week) => getStarPassFrameId(week.id) === starPassData.equippedFrame,
+      )
+    : undefined;
+  const showNewWeekPopup =
+    starPassWeek !== null &&
+    daily.giftClaimed &&
+    starPassData.popupSeenWeekId !== starPassWeek.id &&
+    newWeekPopupDismissed !== starPassWeek.id &&
+    !overlaysBlocked &&
+    !starPassOpen &&
+    !fishingOpen &&
+    !insideHouse &&
+    !farmActive &&
+    !farmTransitioning &&
+    !newYearPanelOpen &&
+    panel === null;
+
+  useEffect(() => {
+    if (!showNewWeekPopup || !starPassWeek) return;
+    // Remember that this week's popup was shown even if the app is closed
+    // before the player chooses View or Later.
+    setNewWeekPopupActive(starPassWeek.id);
+    setNewWeekPopupDismissed(starPassWeek.id);
+    void markStarPassPopupSeen();
+  }, [markStarPassPopupSeen, showNewWeekPopup, starPassWeek]);
+
+  useEffect(() => {
     if (showCelebration) markNewYearCelebrationSeen(celebrationYearKey);
   }, [celebrationYearKey, markNewYearCelebrationSeen, showCelebration]);
 
@@ -3616,6 +3713,19 @@ export default function GardenScreen({
           ]}
         >
           <CapybaraPortrait size={17 * topHudScale} />
+          {equippedFrameWeek && (
+            <Image
+              source={STAR_PASS_WEEK_ASSETS[equippedFrameWeek.id].frame}
+              style={{
+                position: 'absolute',
+                width: 34 * topHudScale,
+                height: 34 * topHudScale,
+                left: -5.5 * topHudScale,
+                top: -5.5 * topHudScale,
+              }}
+              resizeMode="contain"
+            />
+          )}
         </View>
         <View style={[styles.levelDetails, { marginLeft: 5 * topHudScale, gap: topHudScale }]}>
           <Text style={[styles.levelLabel, { fontSize: 9 * topHudScale, lineHeight: 10 * topHudScale }]}>Lv. {level}</Text>
@@ -3741,6 +3851,25 @@ export default function GardenScreen({
           <PixelIcon source={require('./assets_new/ui/action_settings.png')} size={settingsSize} style={{ width: settingsSize, height: settingsSize }} />
         </Pressable>
       </View>
+      {!gardenPlacementMode && !insideHouse && !fishingOpen && (
+        <View
+          style={{
+            position: 'absolute',
+            right: insets.right + margin,
+            top: passTop,
+            zIndex: 30,
+          }}
+        >
+          <StarPassHud
+            size={passButtonSize}
+            claimable={starPassClaimable}
+            onPress={() => {
+              playSoundEffect('button_tap');
+              setStarPassOpen(true);
+            }}
+          />
+        </View>
+      )}
       {!gardenPlacementMode && (
         <Pressable
           accessibilityRole="button"
@@ -4903,7 +5032,7 @@ export default function GardenScreen({
             {panel === 'requests' && (
               <>
                 <Text style={styles.requestIntro}>
-                  Deliver crops (25% bonus + XP) or today's fish request (50% bonus coins). Wen and Jen ask for different crops each visit — only ones you have unlocked.
+                  Deliver crops (25% bonus + XP) or today&apos;s fish request (50% bonus coins). Wen and Jen ask for different crops each visit — only ones you have unlocked.
                 </Text>
                 {ANIMAL_IDS.map((animal) => {
                   const animalInfo = ANIMAL_REQUESTS[animal];
@@ -5097,6 +5226,46 @@ export default function GardenScreen({
       </PanelOverlay>
       {insideHouse && <HouseScreen onExit={() => setInsideHouse(false)} />}
       {fishingOpen && <FishingScreen onExit={() => setFishingOpen(false)} />}
+      <StarPassHub
+        visible={starPassOpen}
+        onClose={() => setStarPassOpen(false)}
+        onNavigateTask={(action) => {
+          setStarPassOpen(false);
+          if (action === 'fish') {
+            setFishingOpen(true);
+            return;
+          }
+          if (action === 'sell') {
+            changePanel('market');
+            return;
+          }
+          if (action === 'animal') {
+            openAnimalRequests('bunny', 'animal_request');
+            return;
+          }
+          if (action === 'farm_water' || action === 'farm_harvest') {
+            if (farmOwned) switchFarmScene(true);
+            else showHint('Buy the farm lot to work on farm crops.');
+            return;
+          }
+          if (action === 'care') {
+            showHint('Feed, bathe, cuddle or tuck Cappy in to make progress.');
+            return;
+          }
+          showHint('Head into the garden to make progress on this task.');
+        }}
+      />
+      {starPassWeek && (
+        <StarPassNewWeekModal
+          visible={newWeekPopupActive === starPassWeek.id}
+          week={starPassWeek}
+          onView={() => {
+            setNewWeekPopupActive(null);
+            setStarPassOpen(true);
+          }}
+          onLater={() => setNewWeekPopupActive(null)}
+        />
+      )}
       {showFullscreenCountdown && !fishingOpen && !insideHouse && (
         <View pointerEvents="none" style={styles.fullscreenCountdown}>
           <Image
