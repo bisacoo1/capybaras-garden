@@ -194,6 +194,11 @@ import {
   GIRL_WARDROBE_ICON_ASSETS,
   GIRL_WARDROBE_ITEM_ASSETS,
 } from './girlWardrobeAssets';
+import HeroCharacter from './HeroCharacter';
+import { HERO_ASSETS, type HeroFrame, type HeroId } from './heroAssets';
+import { getHeroFrame, HERO_ANIMATION_FRAME_MS } from './heroRules';
+import HeroDrawPanel, { HeroDrawEntry, HeroDrawEventsList } from './HeroDrawPanel';
+import { useHeroDrawStore } from './heroDrawStore';
 
 type Panel = 'inventory' | 'shop' | 'market' | 'requests' | 'daily' | 'settings' | 'friends' | 'mail' | null;
 type ShopTab = 'seeds' | 'garden' | 'wardrobe';
@@ -525,6 +530,9 @@ function GardenCanvas({
   player,
   facing,
   walkFrame,
+  heroWalkFrame,
+  heroId,
+  heroActionFrame,
   isMoving,
   isWatering,
   equippedOutfits,
@@ -561,6 +569,9 @@ function GardenCanvas({
   player: PlayerPosition;
   facing: Direction;
   walkFrame: number;
+  heroWalkFrame: number;
+  heroId: HeroId | null;
+  heroActionFrame: HeroFrame | null;
   isMoving: boolean;
   isWatering: boolean;
   equippedOutfits: EquippedOutfits;
@@ -906,6 +917,8 @@ function GardenCanvas({
   const wetCells = plotCells.filter(({ col, row }) => plots[`${col},${row}`]?.wateredUntil !== null);
   const walkingFrame = isMoving ? (walkFrame + 3) % 4 : 1;
   const pose = isWatering ? 'watering' : CHARACTER_POSES[facing][walkingFrame];
+  const heroFrame: HeroFrame = heroActionFrame ??
+    getHeroFrame(isWatering ? 'watering' : isMoving ? 'walk' : 'idle', heroWalkFrame, facing);
   const facingDelta: Record<Direction, { col: number; row: number }> = {
     up: { col: 0, row: -1 },
     down: { col: 0, row: 1 },
@@ -1034,7 +1047,6 @@ function GardenCanvas({
           `fertilizer-overlay-${col}-${row}`,
         );
       })}
-
       {!removedObstacles.includes('left-tree') && drawImage(appleTree, 0, 12, 2.75, 2.75, 'tree-left')}
       {!removedObstacles.includes('right-tree') && drawImage(appleTree, 328, 42, 2.25, 2.25, 'tree-right')}
       {!removedObstacles.includes('well') && drawImage(well, 132, 10, 2, 2, 'well')}
@@ -1288,12 +1300,20 @@ function GardenCanvas({
           1,
           'facing-plot',
         )}
+      {heroId ? (
+        <HeroCharacter
+          folder={heroId}
+          frame={heroFrame}
+          x={offsetX + player.col * TILE_SIZE * scale}
+          y={offsetY + player.row * TILE_SIZE * scale}
+          width={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
+          height={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
+          flipX={facing === 'right'}
+        />
+      ) : (
+        <>
       <CharacterLayer
-        source={
-          capybaraType === 'girl'
-            ? GIRL_WARDROBE_BODY_ASSETS[pose]
-            : WARDROBE_BODY_ASSETS[pose]
-        }
+        source={capybaraType === 'girl' ? GIRL_WARDROBE_BODY_ASSETS[pose] : WARDROBE_BODY_ASSETS[pose]}
         x={offsetX + player.col * TILE_SIZE * scale}
         y={offsetY + player.row * TILE_SIZE * scale}
         width={TILE_SIZE * CHARACTER_SIZE_TILES * scale}
@@ -1333,6 +1353,8 @@ function GardenCanvas({
               />
             );
           })}
+        </>
+      )}
     </Canvas>
   );
 }
@@ -1439,6 +1461,11 @@ export default function GardenScreen({
   const [playerPositionOverride, setPlayerPositionOverride] = useState<PlayerPosition | null>(null);
   const [facingOverride, setFacingOverride] = useState<Direction | null>(null);
   const [walkFrame, setWalkFrame] = useState(0);
+  const [heroWalkFrame, setHeroWalkFrame] = useState(0);
+  const [heroActionFrame, setHeroActionFrame] = useState<HeroFrame | null>(null);
+  const [powerCoolingUntil, setPowerCoolingUntil] = useState(0);
+  const [powerCooldownNow, setPowerCooldownNow] = useState(0);
+  const heroPowerTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [isPathActive, setIsPathActive] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const [isWatering, setIsWatering] = useState(false);
@@ -1475,6 +1502,7 @@ export default function GardenScreen({
   const isMovingRef = useRef(false);
   const lastFrameTime = useRef<number | null>(null);
   const walkAnimationElapsed = useRef(0);
+  const heroWalkAnimationElapsed = useRef(0);
   const walkStepFrame = useRef(0);
   const stalledSeconds = useRef(0);
   const finishPathRef = useRef<() => void>(() => {});
@@ -1492,6 +1520,16 @@ export default function GardenScreen({
   const fishingEntryRequestedRef = useRef(false);
   const [fishingOpen, setFishingOpen] = useState(false);
   const [starPassOpen, setStarPassOpen] = useState(false);
+  const [heroDrawOpen, setHeroDrawOpen] = useState(false);
+  const [eventListOpen, setEventListOpen] = useState(false);
+  const heroDrawInfo = useHeroDrawStore((state) => state.info);
+  const heroDrawNow = useHeroDrawStore((state) => state.now);
+  const heroDrawTimeLeft = Math.max(0, (heroDrawInfo?.endsAt ?? heroDrawNow) - heroDrawNow);
+  const heroDrawTimerText = heroDrawInfo?.isLive
+    ? `${Math.floor(heroDrawTimeLeft / 86_400_000)}d ${Math.floor((heroDrawTimeLeft % 86_400_000) / 3_600_000)}h ${Math.floor((heroDrawTimeLeft % 3_600_000) / 60_000)}m left`
+    : heroDrawInfo ? 'Ended' : 'Event';
+  const refreshHeroDraw = useHeroDrawStore((state) => state.refresh);
+  const tickHeroDraw = useHeroDrawStore((state) => state.tick);
   const [newWeekPopupDismissed, setNewWeekPopupDismissed] = useState<string | null>(null);
   const [newWeekPopupActive, setNewWeekPopupActive] = useState<string | null>(null);
   const starPassWeek = useStarPassStore((state) => state.week);
@@ -1507,6 +1545,17 @@ export default function GardenScreen({
   const prevCountdownSecondRef = useRef<number | null>(null);
   const marketPanelRef = useRef<Panel>(null);
   const [marketCoinProgress] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return undefined;
+    void refreshHeroDraw();
+    const timer = setInterval(tickHeroDraw, 1000);
+    const refreshTimer = setInterval(() => void refreshHeroDraw(), 60_000);
+    return () => {
+      clearInterval(timer);
+      clearInterval(refreshTimer);
+    };
+  }, [refreshHeroDraw, tickHeroDraw]);
 
   useEffect(() => {
     if (marketSaleAnimation === 0) return;
@@ -1674,6 +1723,9 @@ export default function GardenScreen({
   const ownedOutfits = useGameStore((state) => state.ownedOutfits);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   const selectedCapybara = useGameStore((state) => state.selectedCapybara);
+  const selectedHero = useGameStore((state) => state.selectedHero);
+  const ownedHeroes = useGameStore((state) => state.ownedHeroes);
+  const selectHero = useGameStore((state) => state.selectHero);
   const girlOwnedOutfits = useGameStore((state) => state.girlOwnedOutfits);
   const girlEquippedOutfits = useGameStore((state) => state.girlEquippedOutfits);
   const selectCapybara = useGameStore((state) => state.selectCapybara);
@@ -1726,6 +1778,33 @@ export default function GardenScreen({
   );
   const playerPosition = playerPositionOverride ?? resolvedSavedPlayer;
   const facing = facingOverride ?? savedFacing;
+
+  useEffect(() => {
+    if (powerCoolingUntil <= Date.now()) return undefined;
+    const timer = setInterval(() => setPowerCooldownNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [powerCoolingUntil]);
+  useEffect(
+    () => () => {
+      heroPowerTimers.current.forEach(clearTimeout);
+    },
+    [],
+  );
+  const activateHeroPower = () => {
+    if (!displayedHeroId || Date.now() < powerCoolingUntil) return;
+    setPowerCoolingUntil(Date.now() + 10_000);
+    setPowerCooldownNow(Date.now());
+    setHeroActionFrame(getHeroFrame('power', 0));
+    [1, 2, 3].forEach((frame) => {
+      heroPowerTimers.current.push(setTimeout(() => {
+        setHeroActionFrame(getHeroFrame('power', frame));
+      }, HERO_ANIMATION_FRAME_MS.power * frame));
+    });
+    heroPowerTimers.current.push(setTimeout(
+      () => setHeroActionFrame(null),
+      HERO_ANIMATION_FRAME_MS.power * 3 + HERO_ANIMATION_FRAME_MS.powerHold,
+    ));
+  };
   const xpLimit = level * 50;
   const panelWidth = Math.min(width * 0.9, 520);
   const dailyGiftReady = !daily.giftClaimed;
@@ -1744,7 +1823,8 @@ export default function GardenScreen({
       );
     });
   const isGirlCapybara = selectedCapybara === 'girl';
-  const activeWardrobeItems = isGirlCapybara
+  const displayedHeroId = selectedHero && ownedHeroes.includes(selectedHero) ? selectedHero : null;
+  const activeWardrobeItems = displayedHeroId ? [] : isGirlCapybara
     ? GIRL_WARDROBE_OUTFITS.filter(
         (item) =>
           girlOwnedOutfits.includes(item.id) ||
@@ -1853,6 +1933,7 @@ export default function GardenScreen({
     setIsMoving(false);
     lastFrameTime.current = null;
     walkAnimationElapsed.current = 0;
+    heroWalkAnimationElapsed.current = 0;
     walkStepFrame.current = 0;
     setPlayerPositionOverride(null);
     setFacingOverride(null);
@@ -1995,6 +2076,13 @@ export default function GardenScreen({
             playFootstep();
           }
           setWalkFrame((frame) => (frame + frames) % 4);
+        }
+        heroWalkAnimationElapsed.current += deltaSeconds;
+        const heroFrameSeconds = HERO_ANIMATION_FRAME_MS.walk / 1000;
+        if (heroWalkAnimationElapsed.current >= heroFrameSeconds) {
+          const frames = Math.floor(heroWalkAnimationElapsed.current / heroFrameSeconds);
+          heroWalkAnimationElapsed.current %= heroFrameSeconds;
+          setHeroWalkFrame((frame) => (frame + frames) % 4);
         }
 
         if (remaining < 0.02) {
@@ -2352,16 +2440,12 @@ export default function GardenScreen({
     drawerToggleTop + drawerToggleHeight + controlGap,
   );
   const passTop = insets.top + topHudMargin + settingsSize + 12;
-  const actionStackHeight = 4 * controlSize + 11 + 3 * controlGap;
-  const passRoom =
-    height - insets.bottom - margin - actionStackHeight - passTop - controlGap;
-  // The Star Pass HUD art is a fixed 160×160 control like the top-bar icons.
-  // Only shrink it when a short landscape screen cannot fit the full button
-  // above the right-side action stack.
-  const passButtonSize = Math.max(
-    64,
-    Math.min(160, passRoom - 44 * layout.uiScale),
-  );
+  const heroDrawEntrySize = 40 * layout.uiScale;
+  const heroDrawEntryHeight = heroDrawEntrySize + 22;
+  const heroDrawEntryGap = 4 * layout.uiScale;
+  const showHeroDrawEntry =
+    !gardenPlacementMode && !insideHouse && !fishingOpen && !farmActive;
+  const starPassTop = passTop + (showHeroDrawEntry ? heroDrawEntryHeight + heroDrawEntryGap : 0);
   const hudIconSize = 14 * topHudScale;
   const hudTextSize = 9 * topHudScale;
 
@@ -3266,6 +3350,9 @@ export default function GardenScreen({
         player={playerPosition}
         facing={facing}
         walkFrame={walkFrame}
+        heroWalkFrame={heroWalkFrame}
+        heroId={displayedHeroId}
+        heroActionFrame={heroActionFrame}
         isMoving={isMoving}
         isWatering={isWatering}
         equippedOutfits={displayEquippedOutfits}
@@ -3884,16 +3971,35 @@ export default function GardenScreen({
           style={{
             position: 'absolute',
             right: insets.right + margin,
-            top: passTop,
+            top: starPassTop,
             zIndex: 30,
           }}
         >
           <StarPassHud
-            size={passButtonSize}
+            size={heroDrawEntrySize}
             claimable={starPassClaimable}
             onPress={() => {
               playSoundEffect('button_tap');
               setStarPassOpen(true);
+            }}
+          />
+        </View>
+      )}
+      {showHeroDrawEntry && (
+        <View
+          style={{
+            position: 'absolute',
+            right: insets.right + margin,
+            top: passTop,
+            zIndex: 30,
+          }}
+        >
+          <HeroDrawEntry
+            size={heroDrawEntrySize}
+            timerText={heroDrawTimerText}
+            onPress={() => {
+              playSoundEffect('button_tap');
+              setEventListOpen(true);
             }}
           />
         </View>
@@ -3936,9 +4042,28 @@ export default function GardenScreen({
               right: insets.right + margin,
               bottom: insets.bottom + margin,
               gap: controlGap,
+              zIndex: 40,
             },
           ]}
         >
+          {displayedHeroId && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={powerCoolingUntil > powerCooldownNow
+                ? `Power move cooling down for ${Math.ceil((powerCoolingUntil - powerCooldownNow) / 1000)} seconds`
+                : 'Use hero power move'}
+              disabled={powerCoolingUntil > powerCooldownNow}
+              onPress={activateHeroPower}
+              style={[styles.heroPowerButton, { width: controlSize, height: controlSize }]}
+            >
+              <Text style={styles.heroPowerIcon}>⚡</Text>
+              <Text style={[styles.heroPowerText, { fontSize: Math.max(8, 9 * layout.uiScale) }]}>
+                {powerCoolingUntil > powerCooldownNow
+                  ? `${Math.ceil((powerCoolingUntil - powerCooldownNow) / 1000)}s`
+                  : 'POWER'}
+              </Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Feed guard dog; currently ${dogStatus.isAwake ? 'awake' : 'asleep'}, ${dogStatus.freeFeedAvailable ? 'first bone today is free' : 'costs 100 coins'}`}
@@ -4655,21 +4780,59 @@ export default function GardenScreen({
 
             {panel === 'shop' && shopTab === 'wardrobe' && (
               <>
+                <Text style={styles.sectionLabel}>Character</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.heroPickerRow}
+                >
+                  {[
+                    { id: null, label: isGirlCapybara ? 'Girl capybara' : 'Boy capybara' },
+                    ...ownedHeroes.map((id) => ({
+                      id,
+                      label: id === 'mochi_thunder' ? 'Thunder Mochi' : 'Moon Witch Plum',
+                    })),
+                  ].map(({ id, label }) => (
+                    <Pressable
+                      key={id ?? 'capybara'}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select ${label}`}
+                      accessibilityState={{ selected: id === displayedHeroId }}
+                      onPress={() => {
+                        playSoundEffect('button_tap');
+                        selectHero(id);
+                      }}
+                      style={[
+                        styles.heroPickerOption,
+                        id === displayedHeroId && styles.heroPickerSelected,
+                      ]}
+                    >
+                      <Image
+                        source={
+                          id
+                            ? HERO_ASSETS[id].front_2
+                            : isGirlCapybara
+                              ? GIRL_WARDROBE_BODY_ASSETS.front_2
+                              : WARDROBE_BODY_ASSETS.front_2
+                        }
+                        resizeMode="contain"
+                        style={[styles.heroPickerPortrait, PIXEL_IMAGE_STYLE]}
+                      />
+                      <Text style={styles.heroPickerLabel}>{label}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
                 <View style={styles.wardrobePreview}>
                   <Canvas style={styles.wardrobePreviewCanvas}>
-                    <CharacterLayer
-                      source={
-                        isGirlCapybara
-                          ? GIRL_WARDROBE_BODY_ASSETS.walk_2
-                          : WARDROBE_BODY_ASSETS.walk_2
-                      }
+                    {!displayedHeroId && <CharacterLayer
+                      source={isGirlCapybara ? GIRL_WARDROBE_BODY_ASSETS.walk_2 : WARDROBE_BODY_ASSETS.walk_2}
                       x={0}
                       y={0}
                       width={96}
                       height={96}
                       flipX={false}
-                    />
-                    {previewOutfitLayers.map((source, index) => (
+                    />}
+                    {!displayedHeroId && previewOutfitLayers.map((source, index) => (
                       <CharacterLayer
                         key={`preview-${index}-${selectedOutfit?.id ?? 'equipped'}`}
                         source={source}
@@ -4681,16 +4844,31 @@ export default function GardenScreen({
                       />
                     ))}
                   </Canvas>
+                  {displayedHeroId && (
+                    <Image
+                      source={HERO_ASSETS[displayedHeroId].sitting}
+                      resizeMode="contain"
+                      style={[styles.wardrobePreviewCanvas, PIXEL_IMAGE_STYLE]}
+                    />
+                  )}
                   <View style={styles.wardrobePreviewCopy}>
                     <Text style={styles.shopName}>
-                      {isGirlCapybara ? 'Girl capybara · side view' : 'Side-view preview'}
+                      {displayedHeroId === 'mochi_thunder'
+                        ? 'Thunder Mochi · Rune Hammer'
+                        : displayedHeroId === 'plum_moonwitch'
+                          ? 'Moon Witch Plum · Crescent Staff'
+                          : isGirlCapybara ? 'Girl capybara · side view' : 'Side-view preview'}
                     </Text>
                     <Text style={styles.shopDetail}>
                       {selectedOutfit
                         ? `${outfitLabel(selectedOutfit.id)} · ${selectedOutfit.slot}`
                         : 'Select an item to try it on'}
                     </Text>
-                    <Text style={styles.shopDetail}>Your equipped look appears throughout the garden.</Text>
+                    <Text style={styles.shopDetail}>
+                      {displayedHeroId
+                        ? 'Hero costumes are part of the character.'
+                        : 'Your equipped look appears throughout the garden.'}
+                    </Text>
                     <View style={styles.wardrobeBalance}>
                       <PixelIcon
                         source={require('./assets_new/items/coin.png')}
@@ -5281,6 +5459,25 @@ export default function GardenScreen({
             return;
           }
           showHint('Head into the garden to make progress on this task.');
+        }}
+      />
+      {heroDrawOpen && (
+        <HeroDrawPanel
+          visible={heroDrawOpen}
+          onClose={() => setHeroDrawOpen(false)}
+          onOpenStarPass={() => {
+            setHeroDrawOpen(false);
+            setStarPassOpen(true);
+          }}
+        />
+      )}
+      <HeroDrawEventsList
+        visible={eventListOpen}
+        timerText={heroDrawTimerText}
+        onClose={() => setEventListOpen(false)}
+        onSelect={() => {
+          setEventListOpen(false);
+          setHeroDrawOpen(true);
         }}
       />
       {starPassWeek && (
@@ -5889,6 +6086,9 @@ function FriendGardenVisitModal({
             player={garden.player}
             facing={garden.facing}
             walkFrame={0}
+            heroWalkFrame={0}
+            heroId={null}
+            heroActionFrame={null}
             isMoving={false}
             isWatering={false}
             equippedOutfits={garden.equippedOutfits}
@@ -6314,6 +6514,16 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignItems: 'center',
   },
+  heroPowerButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderColor: '#684018',
+    borderRadius: 12,
+    backgroundColor: '#ffd43b',
+  },
+  heroPowerIcon: { color: '#6f341d', fontSize: 20, lineHeight: 21, fontWeight: '900' },
+  heroPowerText: { color: '#4b2b1d', fontSize: 9, lineHeight: 10, fontWeight: '900' },
   chatDrawerToggle: {
     position: 'absolute',
     left: 0,
@@ -6853,6 +7063,19 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffe7c7',
   },
   wardrobePreviewCanvas: { width: 96, height: 96, borderRadius: 12, backgroundColor: '#e8f4c9' },
+  heroPickerRow: { gap: 8, paddingVertical: 4 },
+  heroPickerOption: {
+    minWidth: 96,
+    alignItems: 'center',
+    padding: 6,
+    borderWidth: 2,
+    borderColor: '#d3a66c',
+    borderRadius: 10,
+    backgroundColor: '#fff1cf',
+  },
+  heroPickerSelected: { borderColor: '#648c3f', backgroundColor: '#e7f2c8' },
+  heroPickerPortrait: { width: 56, height: 56 },
+  heroPickerLabel: { color: '#51331f', fontSize: 10, fontWeight: '900', textAlign: 'center' },
   wardrobePreviewCopy: { flex: 1, gap: 3 },
   wardrobeBalance: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   wardrobeBalanceText: { color: '#68452f', fontSize: 11, fontWeight: '900' },

@@ -28,6 +28,7 @@ import {
 import { normalizeFarmLotSave } from './farmLotRules';
 import { normalizeFishingProgress } from './fishingRules';
 import { sanitizeNewYearProgress } from './newYearRules';
+import { HERO_FOLDERS, type HeroId } from './heroIds';
 import {
   getGirlWardrobeItem,
   normalizeSavedCapybaraType,
@@ -281,6 +282,15 @@ const normalizeGameSaveSnapshot = (value: unknown): GameSaveSnapshot | null => {
       (value as Partial<GameSaveSnapshot>).selectedCapybara,
       Object.prototype.hasOwnProperty.call(value, 'selectedCapybara'),
     ),
+    ownedHeroes: repairedStringList(record.ownedHeroes).filter(
+      (id): id is HeroId => (HERO_FOLDERS as readonly string[]).includes(id),
+    ),
+    selectedHero:
+      typeof record.selectedHero === 'string' &&
+      (HERO_FOLDERS as readonly string[]).includes(record.selectedHero) &&
+      repairedStringList(record.ownedHeroes).includes(record.selectedHero)
+        ? record.selectedHero as HeroId
+        : null,
     player: repairedPlayer(record.player),
     facing: (['up', 'down', 'left', 'right'] as const).includes(
       value.facing as 'up' | 'down' | 'left' | 'right',

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Pressable, StyleSheet, View } from 'react-native';
 import {
   STAR_PASS_HUB_ASSETS,
   STAR_PASS_HUD_ASSETS,
@@ -81,20 +81,11 @@ export default function StarPassHud({
     return () => animation.stop();
   }, [bounce, claimable, showNew]);
 
-  const remaining = week ? Math.max(0, week.endsAt - now) : 0;
-  const totalMinutes = Math.floor(remaining / 60000);
-  const days = Math.floor(totalMinutes / 1440);
-  const hours = Math.floor((totalMinutes % 1440) / 60);
-  const timerText = !week
-    ? 'Coming soon'
-    : days > 0
-      ? `${days}d ${hours}h`
-      : `${hours}h ${totalMinutes % 60}m`;
   const button = week ? STAR_PASS_WEEK_BUTTON_ASSETS[week.id] : STAR_PASS_UI_ASSETS.btnPass;
   const tag = !week || claimable ? null : showLastDay ? 'lastDay' : showNew ? 'new' : null;
 
   return (
-    <View style={[styles.wrap, { width: size, height: size + 56 }]}>
+    <View style={[styles.wrap, { width: size, height: size }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Open Star Pass"
@@ -162,14 +153,6 @@ export default function StarPassHud({
           />
         )}
       </Pressable>
-      <View style={[styles.timer, { width: size * 0.9, height: size * 0.26 }]}>
-        <Image
-          source={STAR_PASS_HUD_ASSETS.timerPill}
-          style={StyleSheet.absoluteFill}
-          resizeMode="stretch"
-        />
-        <Text style={[styles.timerText, { fontSize: Math.max(11, size * 0.13) }]}>{timerText}</Text>
-      </View>
     </View>
   );
 }
@@ -178,12 +161,6 @@ const styles = StyleSheet.create({
   wrap: { alignItems: 'center' },
   tag: { position: 'absolute' },
   redDot: { position: 'absolute' },
-  timer: {
-    marginTop: -4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  timerText: { color: '#fff7e8', fontWeight: '900' },
 });
 
 export { STAR_PASS_HUD_ASSETS };

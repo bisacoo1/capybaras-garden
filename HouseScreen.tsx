@@ -23,6 +23,8 @@ import {
   useImage,
 } from '@shopify/react-native-skia';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import HeroCharacter from './HeroCharacter';
+import { getHeroFrame, HERO_ANIMATION_FRAME_MS } from './heroRules';
 import { CROPS, CROP_TYPES_LIST, type CropType } from './gameRules';
 import { useGameStore } from './gameStore';
 import {
@@ -133,6 +135,7 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
   const [wardrobeFlightProgress] = useState(() => new Animated.Value(0));
   const wardrobeFlightGeneration = useRef(0);
   const motionTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heroFeedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bowlTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heartsTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sparklesTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -142,6 +145,7 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
   const harvests = useGameStore((state) => state.harvests);
   const care = useGameStore((state) => state.petCare);
   const selectedCapybara = useGameStore((state) => state.selectedCapybara);
+  const selectedHero = useGameStore((state) => state.selectedHero);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   const ownedOutfits = useGameStore((state) => state.ownedOutfits);
   const girlEquippedOutfits = useGameStore((state) => state.girlEquippedOutfits);
@@ -233,8 +237,20 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
     : bathing
       ? { x: 168, y: 560 }
       : { x: 660, y: 690 };
-  const cappyWidth = displayedCappy ? displayedCappy.width() * ART_SCALE : 320;
-  const cappyHeight = displayedCappy ? displayedCappy.height() * ART_SCALE : 320;
+  const heroAnimation = sleeping
+    ? 'sleep'
+    : bathing
+      ? 'bath'
+      : motion === 'eat' || motion === 'happy'
+        ? motion
+        : 'idle';
+  const heroFrame = getHeroFrame(heroAnimation, motionFrame);
+  const cappyWidth = selectedHero
+    ? (sleeping ? 462 : 384) * ART_SCALE
+    : displayedCappy ? displayedCappy.width() * ART_SCALE : 320;
+  const cappyHeight = selectedHero
+    ? 384 * ART_SCALE
+    : displayedCappy ? displayedCappy.height() * ART_SCALE : 320;
   const bowl = bowlFull ? foodBowlFull : foodBowlEmpty;
   const muddy = care.cleanliness < 40 && !bathing && !sleeping;
   const isGirlCapybara = selectedCapybara === 'girl';
@@ -305,14 +321,23 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
     if (motion === 'idle') return;
     const interval = setInterval(
       () => setMotionFrame((frame) => (frame === 0 ? 1 : 0)),
-      motion === 'sleep' ? 650 : 260,
+      selectedHero
+        ? motion === 'sleep'
+          ? HERO_ANIMATION_FRAME_MS.sleep
+          : motion === 'bath'
+            ? HERO_ANIMATION_FRAME_MS.bath
+            : motion === 'eat'
+              ? HERO_ANIMATION_FRAME_MS.eat
+              : HERO_ANIMATION_FRAME_MS.happy
+        : motion === 'sleep' ? 650 : 260,
     );
     return () => clearInterval(interval);
-  }, [motion]);
+  }, [motion, selectedHero]);
 
   useEffect(
     () => () => {
       if (motionTimeout.current) clearTimeout(motionTimeout.current);
+      if (heroFeedTimeout.current) clearTimeout(heroFeedTimeout.current);
       if (bowlTimeout.current) clearTimeout(bowlTimeout.current);
       if (heartsTimeout.current) clearTimeout(heartsTimeout.current);
       if (sparklesTimeout.current) clearTimeout(sparklesTimeout.current);
@@ -522,10 +547,14 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
       setBowlFull(true);
       if (bowlTimeout.current) clearTimeout(bowlTimeout.current);
       bowlTimeout.current = setTimeout(() => setBowlFull(false), 1100);
-      playMotion('eat', 1100);
+      playMotion('eat', selectedHero ? 500 : 1100);
+      if (selectedHero) {
+        if (heroFeedTimeout.current) clearTimeout(heroFeedTimeout.current);
+        heroFeedTimeout.current = setTimeout(() => playMotion('happy', 500), 500);
+      }
       showHint(`Cappy enjoyed the ${CROPS[crop].label.toLowerCase()}!`);
     },
-    [bathing, feedCapy, playMotion, showHint, sleeping],
+    [bathing, feedCapy, playMotion, selectedHero, showHint, sleeping],
   );
 
   const dropCropInBowl = useCallback(
@@ -756,8 +785,18 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
         {drawImage(closet, 1430, 240, 'closet')}
         {drawImage(bed, 820, 600, 'bed')}
         {drawImage(bathtubBack, 40, 700, 'bathtub-back')}
-        {drawImage(displayedCappy, cappyPosition.x, cappyPosition.y, 'cappy')}
-        {!sleeping &&
+        {selectedHero ? (
+          <HeroCharacter
+            folder={selectedHero}
+            frame={heroFrame}
+            x={offsetX + cappyPosition.x * scale}
+            y={offsetY + cappyPosition.y * scale}
+            width={cappyWidth * scale}
+            height={cappyHeight * scale}
+            flipX={false}
+          />
+        ) : drawImage(displayedCappy, cappyPosition.x, cappyPosition.y, 'cappy')}
+        {!selectedHero && !sleeping &&
           !bathing &&
           outfitLayers.map((source, index) => (
             <HouseLayer
@@ -779,7 +818,7 @@ export default function HouseScreen({ onExit }: { onExit: () => void }) {
         )}
         {heartsVisible && drawImage(heart, cappyPosition.x + 150, cappyPosition.y - 130, 'heart', 0.42)}
         {sparklesVisible && drawImage(sparkle, 770, 550, 'sparkle', 0.35)}
-        {sleeping && drawImage(bedBlanket, 820, 600, 'bed-blanket')}
+        {sleeping && !selectedHero && drawImage(bedBlanket, 820, 600, 'bed-blanket')}
         {sleeping && drawImage(zzz, 1110, 515, 'zzz', 0.34)}
         {drawImage(bathtubFront, 40, 700, 'bathtub-front')}
         {drawImage(bowl, 560, 790, 'food-bowl')}

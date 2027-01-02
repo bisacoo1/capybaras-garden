@@ -154,6 +154,7 @@ import {
   sanitizeNewYearProgress,
   type NewYearProgressState,
 } from './newYearRules';
+import { HERO_FOLDERS, type HeroId } from './heroIds';
 
 export const DEFAULT_MUSIC_VOLUME = 0.4;
 
@@ -191,6 +192,8 @@ export type GameSaveSnapshot = Pick<
   | 'selectedSeed'
   | 'settings'
   | 'selectedCapybara'
+  | 'selectedHero'
+  | 'ownedHeroes'
   | 'ownedOutfits'
   | 'equippedOutfits'
   | 'girlOwnedOutfits'
@@ -232,6 +235,8 @@ type GameState = {
   selectedSeed: CropType;
   settings: Settings;
   selectedCapybara: CapybaraType | null;
+  selectedHero: HeroId | null;
+  ownedHeroes: HeroId[];
   ownedOutfits: string[];
   equippedOutfits: EquippedOutfits;
   girlOwnedOutfits: string[];
@@ -288,6 +293,8 @@ type GameState = {
   equipGirlOutfit: (id: string) => 'equipped' | 'not-owned' | 'missing';
   removeGirlOutfit: (id: string) => 'removed' | 'not-equipped' | 'missing';
   selectCapybara: (type: CapybaraType) => void;
+  selectHero: (hero: HeroId | null) => void;
+  unlockHero: (hero: HeroId) => void;
   buyDecoration: (id: string) => 'bought' | 'owned' | 'poor' | 'missing';
   placeDecoration: (id: string) => 'placed' | 'not-owned' | 'missing';
   refreshAnimalRequests: (now?: number) => void;
@@ -399,6 +406,8 @@ const selectPersistedGameState = (state: GameState): GameSaveSnapshot => ({
   selectedSeed: state.selectedSeed,
   settings: state.settings,
   selectedCapybara: state.selectedCapybara,
+  selectedHero: state.selectedHero,
+  ownedHeroes: state.ownedHeroes,
   ownedOutfits: state.ownedOutfits,
   equippedOutfits: state.equippedOutfits,
   girlOwnedOutfits: state.girlOwnedOutfits,
@@ -468,6 +477,8 @@ const initialState = () => {
       christmasThemeEnabled: true,
     },
     selectedCapybara: null as CapybaraType | null,
+    selectedHero: null as HeroId | null,
+    ownedHeroes: [] as HeroId[],
     ownedOutfits: [],
     equippedOutfits: createEmptyEquippedOutfits(),
     girlOwnedOutfits: [],
@@ -1460,6 +1471,15 @@ export const useGameStore = create<GameState>()(
         return 'removed';
       },
       selectCapybara: (type) => set({ selectedCapybara: type }),
+      selectHero: (hero) => {
+        if (hero === null || get().ownedHeroes.includes(hero)) set({ selectedHero: hero });
+      },
+      unlockHero: (hero) =>
+        set((state) => ({
+          ownedHeroes: state.ownedHeroes.includes(hero)
+            ? state.ownedHeroes
+            : [...state.ownedHeroes, hero],
+        })),
       buyDecoration: (id) => {
         const item = getDecorationItem(id);
         if (!item) return 'missing';
@@ -1753,9 +1773,9 @@ export const useGameStore = create<GameState>()(
     {
       name: 'capybaras-garden-save',
       storage: createJSONStorage(() => AsyncStorage),
-      version: 10,
+      version: 11,
       migrate: (persistedState, version) => {
-        if (version >= 10) return persistedState as PersistedGameState;
+        if (version >= 11) return persistedState as PersistedGameState;
         const savedState =
           persistedState && typeof persistedState === 'object' && !Array.isArray(persistedState)
             ? (persistedState as Partial<PersistedGameState>)
@@ -1763,6 +1783,8 @@ export const useGameStore = create<GameState>()(
         const starterDecorations = createStarterDecorations();
         return {
           ...savedState,
+          selectedHero: null,
+          ownedHeroes: [],
           goldenCarrots: savedState.goldenCarrots ?? 0,
           eventTickets: savedState.eventTickets ?? 0,
           fertilizerInventory: {
@@ -1892,6 +1914,19 @@ export const useGameStore = create<GameState>()(
             savedState.selectedCapybara,
             Object.prototype.hasOwnProperty.call(savedState, 'selectedCapybara'),
           ),
+          ownedHeroes: Array.isArray(savedState.ownedHeroes)
+            ? savedState.ownedHeroes.filter(
+                (hero): hero is HeroId =>
+                  typeof hero === 'string' &&
+                  (HERO_FOLDERS as readonly string[]).includes(hero),
+              )
+            : currentState.ownedHeroes,
+          selectedHero:
+            typeof savedState.selectedHero === 'string' &&
+            (HERO_FOLDERS as readonly string[]).includes(savedState.selectedHero) &&
+            (savedState.ownedHeroes ?? currentState.ownedHeroes).includes(savedState.selectedHero as HeroId)
+              ? (savedState.selectedHero as HeroId)
+              : currentState.selectedHero,
           girlOwnedOutfits: sanitizeOwnedIds(
             savedState.girlOwnedOutfits,
             currentState.girlOwnedOutfits,
@@ -2011,13 +2046,13 @@ export const readDeviceGameSave = async (deviceId: string): Promise<GameSaveSnap
 export const writeDeviceGameSave = async (deviceId: string, save: GameSaveSnapshot) =>
   AsyncStorage.setItem(
     `${DEVICE_SAVE_STORAGE_PREFIX}${deviceId}`,
-    JSON.stringify({ state: save, version: 10 }),
+    JSON.stringify({ state: save, version: 11 }),
   );
 
 export const installGameSaveSnapshot = async (save: GameSaveSnapshot) => {
   await AsyncStorage.setItem(
     GAME_SAVE_STORAGE_KEY,
-    JSON.stringify({ state: save, version: 10 }),
+    JSON.stringify({ state: save, version: 11 }),
   );
   await useGameStore.persist.rehydrate();
 };

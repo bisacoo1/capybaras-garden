@@ -9,6 +9,9 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useGameStore } from './gameStore';
+import HeroCharacter from './HeroCharacter';
+import { getHeroFrame } from './heroRules';
+import { Canvas } from '@shopify/react-native-skia';
 import { playSoundEffect } from './soundEffects';
 import { WARDROBE_SLOTS } from './wardrobe';
 import { WARDROBE_ITEM_ASSETS } from './wardrobeAssets';
@@ -192,6 +195,7 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
   const fishing = useGameStore((state) => state.fishing);
   const coins = useGameStore((state) => state.coins);
   const selectedCapybara = useGameStore((state) => state.selectedCapybara);
+  const selectedHero = useGameStore((state) => state.selectedHero);
   const equippedOutfits = useGameStore((state) => state.equippedOutfits);
   const girlEquippedOutfits = useGameStore((state) => state.girlEquippedOutfits);
   const startFishingCast = useGameStore((state) => state.startFishingCast);
@@ -507,6 +511,7 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
     : 'bamboo';
   const rodAssets = FISHING_ROD_ASSETS[equippedRod];
   const isGirl = selectedCapybara === 'girl';
+  const heroFishingFrame = getHeroFrame(phase === 'caught' ? 'fishing-happy' : 'fishing-idle', 0);
   const counts = getFishingInventoryCounts(fishing);
 
   const outfitLayers = (
@@ -599,23 +604,38 @@ export default function FishingScreen({ onExit }: { onExit: () => void }) {
         )}
 
         {/* Capybara + outfit, then the rod aligned so its right half matches the capybara canvas. */}
-        <Image
-          source={
-            phase === 'caught'
-              ? isGirl
-                ? FISHING_SCENE_ASSETS.girlHappy
-                : FISHING_SCENE_ASSETS.happy
-              : isGirl
-                ? FISHING_SCENE_ASSETS.girlIdle
-                : FISHING_SCENE_ASSETS.idle
-          }
-          style={[
-            styles.absolute,
-            { left: X(CAPY_X), top: X(CAPY_Y), width: X(CAPY_SIZE), height: X(CAPY_SIZE) },
-          ]}
-          resizeMode="contain"
-        />
-        {outfitLayers.map((source, index) => (
+        {selectedHero ? (
+          <Canvas
+            style={[
+              styles.absolute,
+              { left: X(CAPY_X), top: X(CAPY_Y), width: X(CAPY_SIZE), height: X(CAPY_SIZE) },
+            ]}
+          >
+            <HeroCharacter
+              folder={selectedHero}
+              frame={heroFishingFrame}
+              x={0}
+              y={0}
+              width={X(CAPY_SIZE)}
+              height={X(CAPY_SIZE)}
+              flipX={false}
+            />
+          </Canvas>
+        ) : (
+          <Image
+            source={
+              phase === 'caught'
+                ? isGirl ? FISHING_SCENE_ASSETS.girlHappy : FISHING_SCENE_ASSETS.happy
+                : isGirl ? FISHING_SCENE_ASSETS.girlIdle : FISHING_SCENE_ASSETS.idle
+            }
+            style={[
+              styles.absolute,
+              { left: X(CAPY_X), top: X(CAPY_Y), width: X(CAPY_SIZE), height: X(CAPY_SIZE) },
+            ]}
+            resizeMode="contain"
+          />
+        )}
+        {!selectedHero && outfitLayers.map((source, index) => (
           <Image
             key={`${source}-${index}`}
             source={source}

@@ -26,6 +26,9 @@ on cloud social progress.
    - `supabase/migrations/202612240011_username_sign_in.sql`
    - `supabase/migrations/202612240012_allow_username_claim.sql`
    - `supabase/migrations/202612250004_fireworks_tickets.sql`
+   - `supabase/migrations/202701020001_star_pass.sql`
+   - `supabase/migrations/202701020002_thunder_moon_hero_draw.sql`
+   - `supabase/migrations/202701030001_hero_draw_drop_rates.sql`
 4. In Authentication settings, enable email/password sign-in. If email
    confirmation is enabled, configure email delivery and confirm the address
    before signing in. The app tells new players to check their inbox.
@@ -34,6 +37,16 @@ on cloud social progress.
    to resolve usernames; never put that key in the app or an `EXPO_PUBLIC_`
    variable.
 6. Restart Expo after changing `.env.local`.
+
+The Thunder & Moon Hero Draw schedule starts when its migration first runs and
+ends 14 days later, using Supabase server time. For deployment verification,
+sign in with a test account, confirm the event timer and ticket/gem balances,
+then verify one single draw, one ten-draw, duplicate-request retry behavior,
+and the daily single-draw discount across the Asia/Manila date boundary. The
+event's ticket spending, reward roll, rewards, and discount use are applied
+atomically by the `hero_draw` RPC; do not grant client-side event rewards.
+The current roll gives each hero a 0.1% chance; non-hero rewards are scaled
+proportionally to keep the total drop rate at 100%.
 
 New accounts use a username, email, and password; sign-in accepts the username
 and password. The email is used for account confirmation and recovery, not

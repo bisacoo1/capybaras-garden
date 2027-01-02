@@ -676,6 +676,18 @@ export type Database = {
         Args: { p_week_id: string };
         Returns: { user_id: string; nickname: string; points: number }[];
       };
+      hero_draw_info: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      hero_draw_buy_tickets: {
+        Args: { p_request_id: string; p_bundle: number };
+        Returns: Json;
+      };
+      hero_draw: {
+        Args: { p_request_id: string; p_draw_count: number };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

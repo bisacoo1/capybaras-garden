@@ -74,6 +74,19 @@ test('owned farm state survives synced-save normalization', async () => {
   assert.equal(loaded.farmLot.owned, true);
 });
 
+test('unlocked heroes and the selected hero survive synced-save normalization', async () => {
+  const userId = 'user-hero-unlocks';
+  const save = {
+    ...makeSave({}),
+    ownedHeroes: ['mochi_thunder', 'plum_moonwitch', 'not-a-hero'],
+    selectedHero: 'plum_moonwitch',
+  };
+  await AsyncStorage.setItem(storageKey(userId), JSON.stringify(save));
+  const loaded = await getLastSyncedSave(userId);
+  assert.deepEqual(loaded.ownedHeroes, ['mochi_thunder', 'plum_moonwitch']);
+  assert.equal(loaded.selectedHero, 'plum_moonwitch');
+});
+
 test('expanded garden coordinates survive synced-save normalization', async () => {
   const userId = 'user-expanded-garden';
   const save = {
