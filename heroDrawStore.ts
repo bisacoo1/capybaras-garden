@@ -143,7 +143,10 @@ export const useHeroDrawStore = create<HeroDrawStore>((set, get) => ({
   busy: false,
   error: '',
   refresh: async () => {
-    set({ loading: true, error: '' });
+    // Background polls (every 60s, and after draws/purchases) must not flash
+    // the lobby's "Checking event time…" state or wipe a visible draw error;
+    // only the first load, before any info exists, counts as loading.
+    if (!get().info) set({ loading: true, error: '' });
     try {
       const { client } = await requireUserAndSave();
       const { data, error } = await client.rpc('hero_draw_info');

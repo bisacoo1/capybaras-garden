@@ -1521,6 +1521,15 @@ export default function GardenScreen({
   const [fishingOpen, setFishingOpen] = useState(false);
   const [starPassOpen, setStarPassOpen] = useState(false);
   const [heroDrawOpen, setHeroDrawOpen] = useState(false);
+  // Bumped when the Hero Draw closes so the main garden Skia canvas remounts
+  // and recreates its surface. If anything knocked out its WebGL context while
+  // the event was open, a lost context never recovers on its own (the garden
+  // would stay a solid green screen); remounting forces a fresh context.
+  const [gardenCanvasEpoch, setGardenCanvasEpoch] = useState(0);
+  const closeHeroDraw = () => {
+    setHeroDrawOpen(false);
+    setGardenCanvasEpoch((value) => value + 1);
+  };
   const [eventListOpen, setEventListOpen] = useState(false);
   const heroDrawInfo = useHeroDrawStore((state) => state.info);
   const heroDrawNow = useHeroDrawStore((state) => state.now);
@@ -3341,6 +3350,7 @@ export default function GardenScreen({
   return (
     <View style={styles.game}>
       <GardenCanvas
+        key={gardenCanvasEpoch}
         scale={layout.scale}
         offsetX={layout.offsetX}
         offsetY={layout.offsetY}
@@ -5464,7 +5474,7 @@ export default function GardenScreen({
       {heroDrawOpen && (
         <HeroDrawPanel
           visible={heroDrawOpen}
-          onClose={() => setHeroDrawOpen(false)}
+          onClose={closeHeroDraw}
           onOpenStarPass={() => {
             setHeroDrawOpen(false);
             setStarPassOpen(true);
