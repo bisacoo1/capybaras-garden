@@ -95,6 +95,7 @@ import { setWebChromeColor } from './webChrome';
 import { LAND_PARCELS, OBSTACLES } from './landRules';
 import MidnightCelebration from './MidnightCelebration';
 import FishingScreen from './FishingScreen';
+import GardenAmbience from './GardenAmbience';
 import MusicVolumeControl from './MusicVolumeControl';
 import {
   getLocalNewYearKey,
@@ -798,10 +799,20 @@ function GardenCanvas({
   const dogAsleepStatus = useImage(DOG_ART.asleepStatus);
   const dogZzz = useImage(DOG_ART.zzz);
   const [dogAnimationFrame, setDogAnimationFrame] = useState(0);
+  // The 450ms dog clock only runs while something actually animates: an
+  // awake/barking dog, or a ripe golden carrot whose sparkles alternate
+  // frames. A sleeping dog with no golden carrot holds its pose — ticking
+  // forever would rebuild this whole canvas ~2x a second for nothing
+  // (same gating the ripe-sparkle clock below already uses).
+  const hasRipeGoldenCarrot = Object.values(plots).some(
+    (plot) => plot?.crop === 'carrot' && plot.stage === 2 && plot.isGolden === true,
+  );
+  const dogAnimationActive = dogAwake || dogBarking || hasRipeGoldenCarrot;
   useEffect(() => {
+    if (!dogAnimationActive) return;
     const frameTimer = setInterval(() => setDogAnimationFrame((frame) => (frame + 1) % 2), 450);
     return () => clearInterval(frameTimer);
-  }, []);
+  }, [dogAnimationActive]);
 
   // One 100 ms clock drives the ripe sway (600 ms), sparkle (400 ms), and
   // stage-change bounce phases computed during render. The clock only runs
@@ -3281,6 +3292,14 @@ export default function GardenScreen({
         dogAwake={dogStatus.isAwake}
         dogBarking={false}
         dogHappy={dogHappy}
+      />
+      <GardenAmbience
+        width={width}
+        height={height}
+        scale={layout.scale}
+        offsetX={layout.offsetX}
+        offsetY={layout.offsetY}
+        plots={plots}
       />
       {cropGrowthIndicators.map(({ key, col, row, crop, isGolden, progress, needsWater }) => (
         <View
