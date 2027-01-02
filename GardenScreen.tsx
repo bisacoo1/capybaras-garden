@@ -2344,9 +2344,12 @@ export default function GardenScreen({
   const actionStackHeight = 4 * controlSize + 11 + 3 * controlGap;
   const passRoom =
     height - insets.bottom - margin - actionStackHeight - passTop - controlGap;
+  // The Star Pass HUD art is a fixed 160×160 control like the top-bar icons.
+  // Only shrink it when a short landscape screen cannot fit the full button
+  // above the right-side action stack.
   const passButtonSize = Math.max(
     64,
-    Math.min(160 * layout.uiScale, passRoom - 44 * layout.uiScale),
+    Math.min(160, passRoom - 44 * layout.uiScale),
   );
   const hudIconSize = 14 * topHudScale;
   const hudTextSize = 9 * topHudScale;
@@ -3197,12 +3200,18 @@ export default function GardenScreen({
     panel === null;
 
   useEffect(() => {
-    if (!showNewWeekPopup || !starPassWeek) return;
-    // Remember that this week's popup was shown even if the app is closed
-    // before the player chooses View or Later.
-    setNewWeekPopupActive(starPassWeek.id);
-    setNewWeekPopupDismissed(starPassWeek.id);
-    void markStarPassPopupSeen();
+    if (!showNewWeekPopup || !starPassWeek) return undefined;
+    const weekId = starPassWeek.id;
+    // Defer the one-time activation out of the effect body so opening the
+    // popup cannot cause a synchronous cascading render.
+    const timer = setTimeout(() => {
+      // Remember that this week's popup was shown even if the app is closed
+      // before the player chooses View or Later.
+      setNewWeekPopupActive(weekId);
+      setNewWeekPopupDismissed(weekId);
+      void markStarPassPopupSeen();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [markStarPassPopupSeen, showNewWeekPopup, starPassWeek]);
 
   useEffect(() => {
